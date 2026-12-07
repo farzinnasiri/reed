@@ -1,0 +1,132 @@
+# Reed: the plan
+
+Written 2026-12-07. This is the current plan. It draws on two independent visions (`docs/vision/opus.md`, `docs/vision/gemini.md`), the owner's decisions, and what was measured in the code and on the dev deployment that day. When this plan and the code disagree, the code is the truth about today and this file is the intent; update the file when the intent changes.
+
+## The product
+
+**Reed is a coach who keeps the whole thread of one person's movement life, across every sport and season, and does the remembering, noticing and re-planning so the person only has to move.**
+
+It is not a tracker, a plan generator, a dashboard, a streak app or a chatbot with a gym log attached. The conversation is the interface. Widgets appear in the conversation when they beat prose. The workout logger is the one place where precise capture matters, and there Reed stays quiet unless something is worth a line.
+
+The first user is the owner: bursty, multi-sport (wakeboarding, salsa, snowboarding, calisthenics and handstand, some gym), a bit ADHD, no watch, logging is the first habit to die, challenges with a finish line work for him. Building for him is building for the hardest case. Traits like his belong in what Reed learns about a person, never hard-coded into prompts.
+
+## What the owner has decided
+
+1. **Use what data there is.** Reed works from whatever evidence exists and draws the logical conclusion. More data is not automatically better. More sources (watches, Health, Strava) come later through one evidence record.
+2. **Say "I don't know" and go get it.** When evidence is inconclusive, Reed says so and asks for the cheapest thing that would settle it, through a widget: "show me your handstand line" opens the camera, the person shoots, marks it up, sends. Extrapolate that to quick tests, choices, screenshots.
+3. **Read between the lines.** Reed notices a shift in focus (gym to wakeboarding season) without being told. That is the magic. Unconfirmed shifts are offered as hypotheses the person can confirm or correct in one tap.
+4. **The journey map is visible** to the person.
+5. **Collaborative cadence**, like Dots, Grok's companion or Claude Duet: Reed thinks, reacts, sometimes sends one message and sometimes two or three; sometimes brief, sometimes elaborate.
+6. **The discipline layer matters and should be built**: bounded challenges, commitments that actually wake Reed up, learning what moves this person, an anti-entropy layer so nothing turns into a guilt graveyard, backing off when ignored.
+7. **Active context, not compaction**: skills and history slices are loaded when relevant, kept for a few turns, and dropped.
+8. **Voice model: Gemini 4 Neon at low thinking**, told never to use em dashes. Done on 2026-12-07.
+9. **Consent and coaching-control edge cases are not a priority** while the owner is the only user.
+10. **The UI design is good enough.** What feels bad is implementation: edge cases, bugs, jank. Fix those at the root. Add or remove UI only when a feature needs it, within the current design system.
+11. **Breaking changes are fine.** Re-architect, delete, change schemas. Migrate the owner's data and the test accounts.
+
+## Where Reed is today (measured 2026-12-07)
+
+- **Code:** about 65k lines of TypeScript plus 10k of tests. Typecheck, lint, 344 unit tests and 94 Convex tests pass. Everything is committed on `main`.
+- **Engine:** `reed.sendMessage` → `reedEngine.respond` → `reed-engine/turns/coach-turn.ts`. A thinker (GPT-6.1 Terra, medium, with data, memory, skill and action tools) writes a brief; a voice (Gemini 4 Neon, low) writes one message. Both get the full 3,100-word `SOUL.md`. All models go through OpenRouter.
+- **Two real turns as John** (the seeded test persona) after the switch: 18.8 s on the GLM backup and **33.6 s** on Terra + Gemini. Replies were sound but long and padded with safety caveats. In one turn the thinker quoted numbers without calling a data tool; in another it never looked at the workout notes that held the answer.
+- **Keys:** the dev OpenAI key has **no credits** (so dictation transcription, which only OpenAI offers, fails) and the dev Google key is **invalid**. OpenRouter works and carries every model now. Before that, every "Terra" role had been silently running on the GLM backup.
+- **Memory is spread over nine tables** that overlap: `reedMemorySummaries`, `reedCoachStates`, `reedCoachMentalModels`, `reedCoachingJourneys`, `reedMemoryNotes`, `reedJournalEntries`, `reedCoachingMemoryStates`, `reedJourneySnapshots`, `profileInsights`. Some hold the owner's real history from the summer (wakeboarding, the pull-up regression, the restart plan). That history must survive any consolidation.
+- **Intent is spread too:** `trainingTargets` (goals, which can sit `missed` forever), `plannedSessions` (can sit `ready` forever), memory notes of kind `commitment` with a `dueOn` that nothing wakes up for, and `coachingAgreements` (tone dials).
+- **Proactivity is a poll:** outreach runs on a 3/7/10-day cadence, and `SOUL.md` says "he doesn't chase people".
+- **Non-gym activity** exists only as quick-log presets or sentences in notes; load, consistency and goals don't see a wakeboarding day.
+- **Frontend:** the AGENTS.md traps show where the bugs come from. Seven are about gorhom bottom sheets, seven about the hand-placed mascot portal, several about thread scroll anchoring on web and the composer and keyboard on iOS. These are structural causes, not one-off bugs.
+- **No evals.** Nothing tells us whether a prompt or model change made Reed smarter or dumber. `.scratch/reed-red-team/john.md` has 53 manual probes against John's data with answers, never run.
+
+## How we work
+
+- **Evals gate every prompt and model change.** No prompt rewrite or model swap ships without running the eval set before and after.
+- **Move complexity into the system; remove what is redundant.** One concept per idea (one evidence record, one place for intent). Prefer deleting a concept over adding a setting.
+- **Phone is the truth for UX.** Browser and unit tests check mechanics; the owner checks feel on iPhone and Android. Every frontend change lists what to check on the phone.
+- **Small vertical slices.** Each milestone ends with something the owner uses daily.
+
+## The model we are moving to
+
+Six concepts, taken from where the two visions agree:
+
+| Concept | What it is | Replaces today |
+| --- | --- | --- |
+| **Evidence** | Anything that happened or was observed, with source, time and confidence: a logged set, a wakeboarding afternoon from chat, a photo, a screenshot, an import. Append-only, correctable. | quick-log presets as a separate idea, sentences-in-notes for sports, assessments |
+| **Session** | Evidence with structure: the workout logger the owner likes. Kept as is. | (kept) |
+| **Journey** | A long-running thread: wakeboarding, handstand, body composition, salsa. Status inferred (leading, supporting, seasonal, dormant). Holds the current limiter and the number that tracks it. Visible as the Map. | `trainingTargets`, `reedCoachingJourneys`, `reedJourneySnapshots` |
+| **Belief** | What Reed thinks, with confidence and the evidence for it. "Grip is the wakeboarding limiter." "Gym is support work this season." Inspectable and correctable. | mental models, coach states, summaries, profile insight, most memory notes |
+| **Commitment** | A bounded promise: finish line, dose, end date, a few reserve skips, at most two active. Resolves itself (finished / partly / released). Challenges are commitments. | `plannedSessions` as persistent objects, `commitment` notes, open-ended goals |
+| **Person** | Values, what moves them, how to talk to them, constraints and injuries. Beliefs that change slowly and are always loaded. Editable in plain words. | `coachingAgreements` dials, onboarding answers as the source of truth |
+
+Chapters (compressed summaries of a season) are how Reed remembers a year without rereading it; today's `reedJournalEntries` and chat chapters are the seed of that.
+
+Refused: streaks, points and badges, readiness scores, persistent multi-week programs, standalone reminders, tags and folders, a dashboard tab.
+
+## Milestones
+
+### M0: ground truth (first, about one week)
+
+Without this, every later change is a guess.
+
+1. **Eval harness** (`evals/`): replay scripted conversations against a fixed persona snapshot without writing to anyone's real chat or memory. Start from John (the seed generator knows every true fact) and add a founder-like persona. Hard checks: no em dashes, no number that doesn't trace to a tool result, at most one open question, word budget, latency. An LLM judge with a written rubric for usefulness, brevity and tone, checked against 20–30 replies the owner labels by hand. Store transcripts, so diffs between runs are readable. Fold the 53 red-team probes in as cases.
+2. **Baseline** the current engine on it: score, latency and cost per turn.
+3. **An "off" reaction** on any Reed message in the app that saves the turn and the owner's correction as a new eval case.
+4. **Keys:** top up the OpenAI key or move dictation to another provider; remove the dead Google, xAI and Langfuse variables from the deployment.
+
+### M1: Reed notices
+
+The bet: from sparse evidence, Reed keeps an accurate picture of a scattered life and brings up the one relevant thing at the right time.
+
+1. **Consolidate memory into evidence, beliefs, journeys and person** (schema change with a migration; the owner's and test accounts' data must come across, including the legacy summaries).
+2. **Record any activity from conversation** as evidence ("wakeboarded two hours Saturday" becomes evidence with an inferred load and body regions, shown as a correctable card).
+3. **The Map:** a calm view of journeys (leading, supporting, dormant) with Reed's one-line belief about each, correctable in one tap. It opens from home; it is not a tab.
+4. **Prompt rework against the evals:** shrink `SOUL.md` to the character and the convictions that change behaviour (drop the book-by-book citations the model will parrot); move situational rules into skills; tell the newer models less and test more. Decide with evals whether the thinker/voice split earns its latency: try a single agent that can send one to three messages, with the voice model writing.
+5. **Latency budget:** first visible response under about 8 s for a simple message. Stream or show the first message while deeper work continues.
+6. **Speaking gate with an attention budget:** a background thinker runs on events (new evidence, a quiet week, a season boundary), writes candidate messages, and a gate decides whether to send. Ignored messages shrink the budget. Silence is the most common output. This replaces the 3/7/10-day outreach poll.
+
+Measure: weekly belief audit by the owner (at least 80% right), proactive messages answered or rated useful (at least 50%), zero invented numbers in evals.
+
+### M2: Reed asks
+
+The bet: asking for the right evidence beats passive tracking.
+
+1. **A fixed widget catalogue** the model chooses from (it never writes UI): camera with markup (the image editor exists), short video, quick test (timed hang, max reps, hold), choices, quick log, commitment card, the Map, screenshot import. Each has a schema, a text fallback, and a result that lands as evidence. Completed widgets collapse to a receipt.
+2. **"I don't know" behaviour**: when confidence is low, name what's missing and offer the cheapest probe that would change the recommendation.
+3. **Active context**: skills and history slices mounted by relevance, kept for a few turns, dropped on topic change; a per-conversation scratchpad of what Reed established and still needs to ask.
+
+Measure: probe completion rate (at least 60%), how often a probe changed the recommendation, whether the stalled handstand moves within six weeks.
+
+### M3: commitments that don't rot
+
+The bet: a system for the system keeps a bursty person in rhythm.
+
+1. **Commitments** with finish line, dose, end date and reserve skips; at most two active; automatic resolution when the person goes quiet, with one blame-free line on return.
+2. **WOOP at creation** in two or three messages; if-then plans brought up when the trigger happens.
+3. **Fresh starts** at natural landmarks (season, trip, month, end of a festival).
+4. **Lever beliefs**: which framings actually moved this person (deadline, absurd challenge, harsh tone, quiet), learned from outcomes. Rewrite `SOUL.md`'s "doesn't chase" as an explicit agreement: how should Reed pull you back if you vanish?
+5. **Proof card** when a challenge finishes.
+6. Retire `trainingTargets` and persistent `plannedSessions` into commitments and journeys (with migration).
+
+Measure: active weeks per month across all sports, zero silently abandoned commitments, time to return after a lapse.
+
+### Frontend reliability (parallel to M1–M3, with phone QA)
+
+Fix the classes of bugs, not instances. In order:
+
+1. **Sheets.** Seven traps come from `@gorhom/bottom-sheet`. Evaluate a native sheet (Expo Router `formSheet` presentation, or `@expo/ui`'s bottom sheet on SDK 58) for the simple sheets, keeping gorhom only where a sheet must host complex scrolling content. Goal: delete the guards that exist only to work around it.
+2. **The mascot.** Reed is drawn once in a portal and positioned by measured "slots" across screens, which produced seven traps (double mascots, stale anchors, shaking). Prototype rendering the mascot inside each owner (home hero, dock, workout header) with a shared animation state, and transitioning between owners with a shared-element-style handoff. Keep the portal only if that fails on the phone.
+3. **Thread scrolling.** Replace the hand-kept web anchoring with an inverted list or a list library that maintains position (verify FlashList v2 on SDK 58 for web support) so loading older pages never jumps.
+4. **Reply latency UX.** Until M1 lands faster turns, show progress honestly: the first message as soon as it exists, then follow-ups.
+5. **A short phone QA script** (cold start, sign-in, send, dictate, photo, start/finish workout, rest timer, background/resume) the owner runs on each release.
+
+## Smaller cleanups worth doing
+
+- Clear leftover dev tables that are in neither the schema nor the code: `globalSettings`, `reedCoachingMemoryRuns` and `reedSessionScratchpads` are empty; `backendEvents` still has rows (look before deleting).
+- `getRangeOfMotionWorkMultiplier` always returns 1: decide the rule or remove the field.
+- The red-team file's known seed mistakes (2 Jan outlier, pull-ups 8 → 14 with nothing between) should be fixed in `convex/devSeedAthlete.ts` before John becomes an eval fixture.
+- `DESIGN.md` is 14,000 words; split the token reference from the narrative so agents read what they need.
+
+## Open questions for the owner
+
+1. Nutrition: does Reed stay movement-first with a weight trend, or does the next cut need real nutrition awareness?
+2. What should Reed do when you vanish for three weeks: stay silent, pitch one challenge, or call you out? (This becomes your first lever belief.)
+3. MCP access for other assistants: read-only beliefs and commitments with scopes you grant, after M1. Agreed?
