@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPermissionCoordinator, type PermissionSnapshot } from '../lib/permission-coordinator';
-import { permissionPromptCopy, type PermissionPrompt, type PermissionPromptChoice } from '../lib/permission-prompts';
+import type { PermissionPrompt, PermissionPromptChoice } from '../lib/permission-prompts';
 import { platformModule } from './helpers/platform-module';
 
 const granted = { granted: true, canAskAgain: true, status: 'granted' };
@@ -76,17 +76,6 @@ test('only blocked access offers Settings, returning never captures or requests 
   assert.equal(await f.coordinator.ensure('camera', f.adapter), true);
 });
 
-test('browser blocked microphone explains site settings without opening native Settings', async () => {
-  const f = fixture(blocked, 'settings');
-  assert.equal(await f.coordinator.ensure('microphone', { ...f.adapter, browser: true }), false);
-  assert.equal(f.state().settings, 0);
-  assert.equal(f.state().requests, 0);
-  const copy = permissionPromptCopy(f.prompts[0]);
-  assert.match(copy.body, /browser's site settings/);
-  assert.equal(copy.primary, null);
-  assert.equal(copy.cancel, 'Keep typing');
-});
-
 test('background work and read-only resume cannot show permission requests', async () => {
   const f = fixture();
   f.background();
@@ -149,29 +138,19 @@ test('Android 7-9 camera alone requests legacy write-only storage', async () => 
   assert.deepEqual(calls, [['read', true], ['request', true]]);
 });
 
-test('web microphone never invokes Expo status-check fallback; explicit action handles query-unavailable browsers', async () => {
-  const prior = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  let requests = 0;
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
-    mediaDevices: { getUserMedia() {} },
-    permissions: { query: async () => { throw new Error('Not implemented'); } },
-  } });
-  try {
-    const modules = platformModule<typeof import('../lib/app-permissions')>('lib/app-permissions.ts', {
-      'react-native': { Platform: { OS: 'web' }, AppState: { currentState: 'active' } },
-      'expo-audio': {
-        getRecordingPermissionsAsync: () => { throw new Error('Status getter may prompt'); },
-        requestRecordingPermissionsAsync: async () => { requests++; return granted; },
-      },
-      'expo-image-picker': {},
-    });
-    assert.equal(requests, 0);
-    assert.equal(await modules.ensureMicrophonePermissionAsync(), true);
-    assert.equal(requests, 1);
-    assert.equal(await modules.ensureCameraPermissionAsync(), true);
-    assert.equal(requests, 1);
-  } finally {
-    if (prior) Object.defineProperty(globalThis, 'navigator', prior);
-    else Reflect.deleteProperty(globalThis, 'navigator');
-  }
+test('web offers no dictation: the microphone is never checked, requested or explained', async () => {
+  let touched = 0;
+  const modules = platformModule<typeof import('../lib/app-permissions')>('lib/app-permissions.ts', {
+    'react-native': { Platform: { OS: 'web' }, AppState: { currentState: 'active' } },
+    'expo-audio': {
+      getRecordingPermissionsAsync: () => { touched++; throw new Error('Status getter may prompt'); },
+      requestRecordingPermissionsAsync: async () => { touched++; return granted; },
+    },
+    'expo-image-picker': {},
+    './permission-runtime': { appPermissionCoordinator: { ensure: async () => { touched++; return true; } } },
+  });
+  assert.equal(await modules.ensureMicrophonePermissionAsync(), false);
+  assert.equal(touched, 0);
+  assert.equal(await modules.ensureCameraPermissionAsync(), true);
+  assert.equal(touched, 0);
 });

@@ -9,6 +9,7 @@ import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
+import { isDictationSupported } from '@/lib/speech/dictation-support';
 import { SpeechFeedback } from '@/lib/speech/speech-feedback';
 import { useSpeechDraft } from '@/lib/speech/use-speech-draft';
 
@@ -89,7 +90,7 @@ function NotesBody({ initialNotes, sessionId, isSaving, onClose, onSave }: Omit<
     <View style={{ gap: theme.spacing.md, paddingTop: theme.spacing.xs }}>
       <View style={styles.header}>
         <ReedText style={styles.title} variant="title">Session notes</ReedText>
-        <ReedIconButton
+        {isDictationSupported() ? <ReedIconButton
           accessibilityLabel={isListening ? 'Stop note dictation' : 'Start note dictation'}
           disabled={isSaving || (!isListening && !speechState.canStart)}
           onPress={handleVoicePress}
@@ -103,7 +104,7 @@ function NotesBody({ initialNotes, sessionId, isSaving, onClose, onSave }: Omit<
             />
             {isListening ? <VoiceButtonMeter level={speechState.voiceLevel} /> : null}
           </View>
-        </ReedIconButton>
+        </ReedIconButton> : null}
         <ReedIconButton accessibilityLabel="Close session notes" onPress={() => { void stopVoice().then(onClose); }} variant="ghost">
           <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
         </ReedIconButton>

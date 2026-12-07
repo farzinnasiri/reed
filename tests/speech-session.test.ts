@@ -81,7 +81,7 @@ test('full overflow and raw transcript survive suspension/reopen at both existin
     const h = harness({ maxLength, initialText: 'manual note' }); await h.session.resume();
     await h.session.addClip('a', recording('a'));
     const text = 'spoken '.repeat(900);
-    h.requests.get('a')!.resolve({ text, rawText: 'original '+text, formatting: 'fallback' }); await settle();
+    h.requests.get('a')!.resolve({ text, rawText: 'original '+text }); await settle();
     const before = h.session.getSnapshot();
     assert.equal(before.journal.text, 'manual note');
     assert.equal(before.journal.jobs[0].status, 'overflow');
@@ -158,7 +158,7 @@ test('the session deadline also bounds time waiting for a transport slot and ret
 
 test('formatted text fitting a note does not silently discard a longer raw transcript', async () => {
   const h = harness({ maxLength: 2000 }); await h.session.resume(); await h.session.addClip('a', recording('a'));
-  h.requests.get('a')!.resolve({ text: 'short formatting', rawText: 'raw speech '.repeat(600), formatting: 'complete' }); await settle();
+  h.requests.get('a')!.resolve({ text: 'short formatting', rawText: 'raw speech '.repeat(600) }); await settle();
   assert.equal(h.session.getSnapshot().journal.jobs[0].status, 'overflow'); assert.deepEqual(h.removed, []);
   await h.session.resolveOverflow('a', 'user shortened note'); await settle();
   assert.equal(h.session.getSnapshot().journal.text, 'user shortened note');
@@ -176,4 +176,17 @@ test('a clip the provider hears no speech in leaves quietly: no failure to resol
   assert.equal(snapshot.journal.text, 'after silence');
   assert.equal(snapshot.blocked, false);
   assert.ok(h.removed.includes('file:///silent.m4a'));
+});
+
+test('failed clips show authored transcription copy, never a raw platform message', async () => {
+  const h = harness(); await h.session.resume();
+  await h.session.addClip('a', recording('a')); await h.session.addClip('b', recording('b'));
+  h.requests.get('a')!.reject(Object.assign(new Error("On-device dictation isn't available on this device."), {
+    code: 'unavailable', retryable: false, userMessage: "On-device dictation isn't available on this device.",
+  }));
+  h.requests.get('b')!.reject(new Error('PRIVATE PLATFORM ERROR')); await settle();
+  const [a, b] = h.session.getSnapshot().journal.jobs;
+  assert.equal(a.error, "On-device dictation isn't available on this device.");
+  assert.equal(a.retryable, false);
+  assert.equal(b.error, 'Could not transcribe this clip. Retry or discard it.');
 });

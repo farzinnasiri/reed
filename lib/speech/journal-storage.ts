@@ -86,7 +86,7 @@ export function createSpeechJournalStorage(ownerId: string, destination: string)
     },
   };
 }
-export async function readSpeechBlob(uri: string, signal?: AbortSignal): Promise<Blob> {
+async function readSpeechBlob(uri: string, signal?: AbortSignal): Promise<Blob> {
   if (uri.startsWith('speech-blob:')) {
     const blob = await idb<Blob | undefined>('audio', 'readonly', store => store.get(uri));
     if (!blob) throw new Error('Missing saved audio');

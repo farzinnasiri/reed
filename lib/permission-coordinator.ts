@@ -5,7 +5,6 @@ export type PermissionSnapshot = { granted: boolean; canAskAgain: boolean; statu
 type PermissionAdapter = {
   get: () => Promise<PermissionSnapshot>;
   request: () => Promise<PermissionSnapshot>;
-  browser?: boolean;
   explainRetry?: boolean;
   context?: 'rest_timer' | 'coach_updates';
 };
@@ -23,7 +22,7 @@ export function createPermissionCoordinator({ isActive, openSettings, present, o
 
   async function run(kind: PermissionKind, adapter: PermissionAdapter): Promise<boolean> {
     const prompt = (reason: PermissionPrompt['reason']) => present({
-      kind, reason, browser: adapter.browser === true, context: adapter.context,
+      kind, reason, context: adapter.context,
     });
     try {
       if (!isActive()) return false;
@@ -31,7 +30,7 @@ export function createPermissionCoordinator({ isActive, openSettings, present, o
       if (permission.granted) return true;
       if (!permission.canAskAgain) {
         const choice = await prompt('blocked');
-        if (choice === 'settings' && !adapter.browser && isActive()) await openSettings();
+        if (choice === 'settings' && isActive()) await openSettings();
         // Returning from Settings never starts capture or another prompt.
         return false;
       }

@@ -10,6 +10,7 @@ import { getTapScaleStyle, reedMotion, reedReanimatedEasing, reedSprings } from 
 import { useReedTheme } from '@/design/provider';
 import { reedComposerMetrics as metrics, withColorAlpha } from '@/design/system';
 import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
+import { isDictationSupported } from '@/lib/speech/dictation-support';
 import { restoreHiddenComposerAncestors, useComposerFocusRetention } from './use-composer-focus-retention';
 import { styles } from './reed.styles';
 import type { ReedDraftAttachment, VoiceComposerState } from './reed.types';
@@ -62,6 +63,8 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
   const geometry = useFoldGeometry();
   const [row, setRow] = useState({ width: 0, height: 0 });
   const clearAccent = withColorAlpha(String(theme.colors.accent), 0);
+  // Web has no on-device recognizer, so it renders no mic and no voice fold.
+  const dictation = isDictationSupported();
   // Fold: capture takes the field; the keyboard control brings the draft back beside a compact wave.
   const capturing = voice.state.capture === 'starting' || voice.state.capture === 'recording';
   const { mode, setTypingWhileCapturing } = layout;
@@ -351,7 +354,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
             <CaptureTime elapsedMs={voice.state.elapsedMs ?? 0} quiet={!!voice.state.quiet} remainingMs={voice.state.remainingMs ?? 0} warning={capturing ? voice.state.warning ?? null : null} />
           </Animated.View>
         </Animated.View>
-        <MicControl
+        {dictation ? <MicControl
           capturing={capturing}
           fullWave={fullWave}
           pending={pending && !fullWave}
@@ -359,7 +362,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
           disabled={!capturing && (voice.state.capture === 'finalizing' || voice.state.canStart === false)}
           onShowWave={() => { setTypingWhileCapturing(false); inputRef.current?.blur(); }}
           onStart={startVoice}
-        />
+        /> : null}
         {showAction ? (
           <ActionControl
             capturing={capturing}
@@ -372,7 +375,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
             onSend={() => { if (draft.send(text) && interaction.focused) inputRef.current?.focus(); }}
           />
         ) : null}
-        <FoldStrokes geometry={geometry} mode={fullWave ? 'full' : capturing ? 'typing' : 'idle'} tone={tone} />
+        {dictation ? <FoldStrokes geometry={geometry} mode={fullWave ? 'full' : capturing ? 'typing' : 'idle'} tone={tone} /> : null}
       </View>
     </Animated.View>
     </View>

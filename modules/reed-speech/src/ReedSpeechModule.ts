@@ -1,5 +1,5 @@
 import type { ReedSpeechNative } from './ReedSpeech.types';
 
-// Web and Android retain the cloud transcriber and never load an Apple module.
+// Web has no on-device recognizer and offers no dictation.
 const nativeSpeech: ReedSpeechNative | null = null;
 export default nativeSpeech;

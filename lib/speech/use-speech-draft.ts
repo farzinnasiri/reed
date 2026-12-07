@@ -7,6 +7,7 @@ import { clearLocalSpeechRecording, startLocalSpeechRecording, stopLocalSpeechRe
 import { transcribeLocalSpeechRecording, type SpeechTranscriptionActor } from './transcription-api';
 import { withTranscriptionSlot } from './transcription-slots';
 import { createSpeechJournalStorage } from './journal-storage';
+import { isDictationSupported } from './dictation-support';
 import { DictationSession, newSpeechId, type ClipJob } from './dictation-session';
 import { MAX_SPEECH_BYTES, MAX_RECORDING_MS } from './limits';
 
@@ -26,8 +27,9 @@ const SILENT_LEVEL = 0.2;
 const QUIET_AFTER_MS = 2500;
 // Only judge silence when the platform actually reported levels; never drop audio for a missing meter.
 const MIN_METER_SAMPLES = 5;
+// Android's on-device recognizer reads 16 kHz PCM; recording at that rate spares the native module a resample.
 const RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true,
-  android: { ...RecordingPresets.HIGH_QUALITY.android, maxFileSize: MAX_SPEECH_BYTES } };
+  android: { ...RecordingPresets.HIGH_QUALITY.android, sampleRate: 16_000, maxFileSize: MAX_SPEECH_BYTES } };
 type Options = {
   destinationId?: string; initialText?: string; maxLength?: number; separator?: string;
   onDraftChange?: (text: string, source: 'typed' | 'voice') => void;
@@ -40,11 +42,11 @@ type CaptureOperation = {
 };
 
 export function useSpeechDraft(actor: SpeechTranscriptionActor, onText: (text: string) => void, options: Options = {}) {
-  const { getToken, userId, isSignedIn } = useAuth();
+  const { userId, isSignedIn } = useAuth();
   const ownerId = isSignedIn === false ? null : userId ?? null;
   const destination = options.destinationId ?? actor;
-  const current = useRef({ getToken, ownerId, destination, onText, options });
-  useLayoutEffect(() => { current.current = { getToken, ownerId, destination, onText, options }; });
+  const current = useRef({ ownerId, destination, onText, options });
+  useLayoutEffect(() => { current.current = { ownerId, destination, onText, options }; });
   const session = useMemo(() => new DictationSession({
     ownerId: ownerId ?? 'signed-out', destination, initialText: options.initialText ?? '', maxLength: options.maxLength, separator: options.separator,
     storage: createSpeechJournalStorage(ownerId ?? 'signed-out', destination),
@@ -52,13 +54,8 @@ export function useSpeechDraft(actor: SpeechTranscriptionActor, onText: (text: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [ownerId, destination, actor]);
   useLayoutEffect(() => {
-    session.setTranscriber((job, signal) => withTranscriptionSlot(signal, () => transcribeLocalSpeechRecording({ actor, recording: job.recording, clipId: job.id, signal,
-      getToken: async () => {
-        if (!ownerId || current.current.ownerId !== ownerId || current.current.destination !== destination) return null;
-        const token = await current.current.getToken({ template: 'convex', skipCache: true });
-        return current.current.ownerId === ownerId && current.current.destination === destination ? token : null;
-      } })));
-  }, [session, ownerId, destination, actor]);
+    session.setTranscriber((job, signal) => withTranscriptionSlot(signal, () => transcribeLocalSpeechRecording({ actor, recording: job.recording, signal })));
+  }, [session, actor]);
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const operation = useRef<CaptureOperation | null>(null);
   const finishEvent = useRef<(status: RecordingStatus) => void>(() => {});
@@ -76,7 +73,7 @@ export function useSpeechDraft(actor: SpeechTranscriptionActor, onText: (text: s
         const capture = op.capture ?? await op.start;
         const recording = await stopLocalSpeechRecording(recorder, capture, op.terminal);
         if (op.samples >= MIN_METER_SAMPLES && op.peak < SILENT_LEVEL) {
-          // Nothing above room level the whole time: no upload, no failed clip to resolve.
+          // Nothing above room level the whole time: no transcription, no failed clip to resolve.
           await clearLocalSpeechRecording(recording);
           op.session.markSilent();
           AccessibilityInfo.announceForAccessibility('No sound was recorded. Nothing was added.');
@@ -125,7 +122,8 @@ export function useSpeechDraft(actor: SpeechTranscriptionActor, onText: (text: s
   };
   }, [finalize, recorder]);
   const start = useCallback(async () => {
-    if (!ownerId || !sameOwner() || !session.canStart() || operation.current) return;
+    // Web has no on-device recognizer: never open the microphone or ask for its permission there.
+    if (!isDictationSupported() || !ownerId || !sameOwner() || !session.canStart() || operation.current) return;
     session.setCapture('starting'); setCaptureError(null);
     const id = newSpeechId();
     const controller = new AbortController();
@@ -246,7 +244,7 @@ export function useSpeechDraft(actor: SpeechTranscriptionActor, onText: (text: s
     changeText: useCallback((text: string, source: 'typed' | 'voice' = 'typed') => session.changeText(text, source), [session]),
     canSend: useCallback(() => sameOwner() && !session.getSnapshot().blocked, [session, sameOwner]),
     state: { error: snapshot.storageError ?? failed?.error ?? captureError, status,
-      capture: snapshot.capture, jobs, blocked: !ownerId || snapshot.blocked, canStart: !!ownerId && session.canStart(),
+      capture: snapshot.capture, jobs, blocked: !ownerId || snapshot.blocked, canStart: isDictationSupported() && !!ownerId && session.canStart(),
       elapsedMs: snapshot.elapsedMs, remainingMs: Math.max(0, MAX_RECORDING_MS - snapshot.elapsedMs), warning: snapshot.warning,
       loaded: snapshot.loaded, saving: snapshot.saving, storageError: snapshot.storageError, notice: snapshot.notice,
       quiet: quiet && snapshot.capture === 'recording', silentClips: snapshot.silent,

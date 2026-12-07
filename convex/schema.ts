@@ -36,12 +36,6 @@ import {
 } from './targetValidators';
 
 export default defineSchema({
-  speechAdmission: defineTable({
-    owner: v.string(),
-    windowStart: v.number(),
-    attempts: v.number(),
-    leases: v.array(v.object({ id: v.string(), expiresAt: v.number() })),
-  }).index('by_owner', ['owner']),
   profiles: defineTable({
     authUserId: v.string(),
     avatarUrl: v.optional(v.string()),

@@ -136,7 +136,8 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 
 ### Native platform
 - Expo audio mode is global. Sound cues restore `allowsRecording: false`, `playsInSilentMode: false` and `mixWithOthers` each time, and are suppressed while recording. Android rest-alert channels are versioned because installed channel sounds can't change.
-- Microphone permission is requested only from a Dictate action via `ensureMicrophonePermissionAsync` (`lib/app-permissions.ts`); `expo-audio`'s web status check can prompt. `AppPermissionProvider` owns explanations.
+- Microphone permission is requested only from a Dictate action via `ensureMicrophonePermissionAsync` (`lib/app-permissions.ts`). `AppPermissionProvider` owns explanations.
+- Dictation is on-device only (`modules/reed-speech`: Apple `SpeechAnalyzer`, Android on-device `SpeechRecognizer`). Web has none: gate every dictation entry point with `isDictationSupported()` (`lib/speech/dictation-support.ts`), and never touch `expo-audio` permissions on web (its status check can prompt). Never add a cloud transcription path.
 - ImagePicker's camera needs write-storage below API 29 only (`plugins/with-picker-permissions.cjs`). Don't set `microphonePermission: false`: it blocks dictation's `RECORD_AUDIO`.
 - Android gives no touches to a child outside its parent's bounds: the dock container is as tall as Reed with `pointerEvents: 'box-none'`; pages keep `DOCK_HEIGHT` clear.
 - Reed targets Expo SDK 58; keep Expo Go aligned and align React Native, Reanimated and Worklets together with `pnpm exec expo install --fix`. `expo-localization` needs its explicit plugin entry in `app.config.ts`.

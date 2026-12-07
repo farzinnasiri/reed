@@ -12,7 +12,7 @@ test('session notes clear their recovered draft only after an explicit successfu
   const container = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
   const { WorkoutSessionNotesSheet } = platformModule<typeof import('../components/workout/workout-session-notes-sheet')>('components/workout/workout-session-notes-sheet.tsx', {
     '@expo/vector-icons/Ionicons': () => null,
-    'react-native': { StyleSheet: { create: (value: unknown) => value }, View: container },
+    'react-native': { Platform: { OS: 'ios' }, StyleSheet: { create: (value: unknown) => value }, View: container },
     '@/components/ui/focus': { bareInputStyle: {}, blurActiveElementOnWeb() {} },
     '@/components/ui/reed-sheet': { ReedSheet: container },
     '@/components/ui/reed-text': { ReedText: container },

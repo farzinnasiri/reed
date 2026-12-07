@@ -3,7 +3,6 @@ import type { PermissionKind } from './permission-coordinator';
 export type PermissionPrompt = {
   kind: PermissionKind;
   reason: 'retry' | 'denied' | 'blocked' | 'unavailable';
-  browser?: boolean;
   context?: 'rest_timer' | 'coach_updates';
 };
 export type PermissionPromptChoice = 'continue' | 'settings' | 'cancel';
@@ -49,18 +48,16 @@ export function permissionPromptCopy(prompt: PermissionPrompt) {
     },
   }[prompt.kind];
   const body = prompt.reason === 'blocked'
-    ? prompt.browser
-      ? `Microphone access is off for this site. You can change it in your browser's site settings. ${feature.fallback}`
-      : `${feature.permission} access is off for Reed. You can change it in your device settings. ${feature.fallback}`
+    ? `${feature.permission} access is off for Reed. You can change it in your device settings. ${feature.fallback}`
     : prompt.reason === 'unavailable'
       ? `Reed could not access ${feature.permission.toLowerCase()} on this device. ${feature.fallback}`
       : prompt.reason === 'denied'
-        ? `${feature.permission} access was not granted. ${feature.fallback}${prompt.browser ? ' You can check microphone access in your browser\'s site settings before trying again.' : ''}`
+        ? `${feature.permission} access was not granted. ${feature.fallback}`
         : `${feature.benefit} ${feature.fallback}`;
   return {
     title: feature.title, body,
     primary: prompt.reason === 'retry' ? 'Continue'
-      : prompt.reason === 'blocked' && !prompt.browser ? 'Open settings' : null,
+      : prompt.reason === 'blocked' ? 'Open settings' : null,
     cancel: feature.cancel,
   };
 }

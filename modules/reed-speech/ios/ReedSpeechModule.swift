@@ -30,7 +30,7 @@ private final class SpeechRequests: @unchecked Sendable {
 
   func start(id: String, uri: String, promise: Promise) {
     guard !closed, tasks[id] == nil else {
-      promise.reject("ERR_LOCAL_SPEECH_BUSY", "On-device transcription is unavailable.")
+      promise.reject("ERR_LOCAL_SPEECH_BUSY", "On-device transcription is busy.")
       return
     }
     tasks[id] = Task {
@@ -43,9 +43,13 @@ private final class SpeechRequests: @unchecked Sendable {
         promise.resolve(text)
       } catch is CancellationError {
         promise.reject("ERR_LOCAL_SPEECH_CANCELED", "On-device transcription was canceled.")
+      } catch LocalSpeechError.emptyTranscript {
+        promise.reject("ERR_LOCAL_SPEECH_EMPTY", "No speech was detected.")
+      } catch LocalSpeechError.unavailable {
+        promise.reject("ERR_LOCAL_SPEECH_UNAVAILABLE", "On-device transcription is unavailable.")
       } catch {
         // Platform errors can contain file paths or speech. Only a stable error crosses the bridge.
-        promise.reject("ERR_LOCAL_SPEECH_UNAVAILABLE", "On-device transcription is unavailable.")
+        promise.reject("ERR_LOCAL_SPEECH_FAILED", "On-device transcription failed.")
       }
     }
   }

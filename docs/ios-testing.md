@@ -32,43 +32,54 @@ The owner's iPhone was registered with Apple and included in an active ad hoc pr
 
 ## Dictation
 
-Chat, session notes and onboarding notes record first, then transcribe after Stop. On iOS,
-`lib/speech/transcription-api.ts` tries the local `modules/reed-speech` bridge before the
-existing cloud transport. The module uses Apple `SpeechAnalyzer` / `SpeechTranscriber`
-on iOS 26+ and resolves the device's preferred language to a supported speech locale.
-Older iOS versions, unsupported hardware/languages, missing native modules, empty
-local results and local errors fall back to the same cloud model as web and Android.
+Chat, session notes and onboarding notes record first, then transcribe after Stop.
+`lib/speech/transcription-api.ts` calls only the local `modules/reed-speech` bridge;
+there is no cloud transport or fallback, and web shows no microphone
+(`lib/speech/dictation-support.ts`).
 
-Apple manages the on-device language models and may download one on first use.
-The local attempt, including model installation, is limited to 60 seconds; cloud
-fallback uses the remainder of the existing four-minute job deadline. Successful
-local recognition sends no audio to Reed's backend and returns editable raw text,
-including for session notes. Cloud session-note fallback retains the existing polishing.
-The normal microphone permission remains; this bridge does not request the separate
-`SFSpeechRecognizer` authorization or use Apple's server recognizer.
+- **iOS** uses Apple `SpeechAnalyzer` / `SpeechTranscriber` on iOS 26+ and resolves the
+  device's preferred language to a supported speech locale. Apple manages the language
+  models and may download one on first use. Older iOS versions report on-device
+  dictation as unavailable. The normal microphone permission is enough; the bridge does
+  not request the separate `SFSpeechRecognizer` authorization or use Apple's server
+  recognizer.
+- **Android** uses `SpeechRecognizer.createOnDeviceSpeechRecognizer` on Android 13+. The
+  saved clip (recorded at 16 kHz on Android) is decoded with `MediaCodec` to 16 kHz mono
+  16-bit PCM and streamed through a pipe as `EXTRA_AUDIO_SOURCE`, in a segmented session
+  that ends when the pipe closes. Android 12 and older, or a phone without an on-device
+  recognition service, report dictation as unavailable. A supported language that is not
+  installed starts the system model download and leaves the clip for retry.
 
-A new EAS development-client/TestFlight build and reinstall is required to include
-the module. An older installed client keeps using the cloud rather than crashing.
+Each attempt, including a first-use model download, is bounded by the four-minute job
+deadline. Failures keep the saved clip for retry or discard and show Reed's own copy,
+never a platform message. Native error codes are listed in
+`modules/reed-speech/src/ReedSpeech.types.ts`.
+
+A new EAS development-client/TestFlight build and reinstall is required to include the
+module. An older installed client reports dictation as unavailable rather than crashing.
 No native compilation or physical-device verification is implied by a Metro export.
 
-After installing the rebuilt client, verify on a physical iPhone:
+After installing the rebuilt client, verify on a physical iPhone and an Android 13+ phone:
 
-1. Dictate exercise names, loads, reps and a longer passage in chat and both note editors.
-   Check punctuation and mixed-language speech manually; a plausible but incorrect
-   transcript does not automatically trigger fallback. The operational event
-   `speech.transcription` records `speech.engine` as `apple_on_device` or `cloud`,
-   without transcripts, file paths or audio.
-2. After the language model is installed, repeat in airplane mode: local transcription
-   should fill the editable draft. Sending a chat message still requires the backend.
-3. Exercise cloud fallback with an unsupported device/language or a client missing
-   the module. When both paths are unavailable, the saved clip must remain retryable.
-4. Cancel/discard while transcribing, leave the editor and switch accounts. Late local
-   results must not append or start a cloud upload. Retry the same clip and start
-   another clip to verify that an old cancel does not stop the new attempt.
+1. Dictate exercise names, loads, reps and a longer passage with pauses in chat and both
+   note editors. Check punctuation and mixed-language speech manually. The operational
+   event `speech.transcription` records `speech.engine` (`apple_on_device` or
+   `android_on_device`) and the error code, without transcripts, file paths or audio.
+2. After the language model is installed, repeat in airplane mode: transcription should
+   fill the editable draft. Sending a chat message still requires the backend.
+3. On Android, dictate a clip of several minutes and compare the transcript's end with
+   what was said, and how long it took against the four-minute deadline: this confirms
+   the recognizer honors the segmented session and keeps up with a long file.
+4. Check an unsupported device (Android 12, iOS 18) and an uninstalled language: the
+   clip must stay retryable with calm copy.
+5. Cancel/discard while transcribing, leave the editor and switch accounts. Late results
+   must not append. Retry the same clip and start another clip to verify that an old
+   cancel does not stop the new attempt.
 
 References: [Apple SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer),
 [model assets](https://developer.apple.com/documentation/speech/assetinventory),
-[authorization scope](https://developer.apple.com/documentation/speech/asking-permission-to-use-speech-recognition).
+[Android RecognizerIntent](https://developer.android.com/reference/android/speech/RecognizerIntent),
+[Android SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer).
 
 ## Standalone testing with TestFlight
 

@@ -3,10 +3,8 @@ export const MAX_SPEECH_BYTES = 12 * 1024 * 1024;
 export const RECORDING_WARNING_MS = 5 * 60_000;
 export const RECORDING_FINAL_WARNING_MS = 10 * 60_000;
 export const MAX_RECORDING_MS = 10.5 * 60_000;
+// Bounds one on-device attempt, including first-use speech model installation.
 export const SPEECH_JOB_DEADLINE_MS = 240_000;
-// Includes first-use Apple language model installation; leave time for the cloud fallback.
-export const SPEECH_LOCAL_ATTEMPT_TIMEOUT_MS = 60_000;
-export const SPEECH_ATTEMPT_TIMEOUT_MS = 110_000;
 export const MAX_TRANSCRIPTION_JOBS = 2;
 export const MAX_PENDING_CLIPS = 12;
 

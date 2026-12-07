@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseTranscriptionResponse } from '../lib/speech/transcription-response';
 import { readQuickLogCache } from '../components/home/quick-log-cache';
-
-test('transcription payloads reject malformed values before string operations', () => {
-  assert.equal(parseTranscriptionResponse({ text: 123 }), null);
-  assert.equal(parseTranscriptionResponse(null), null);
-  assert.equal(parseTranscriptionResponse([]), null);
-  assert.deepEqual(parseTranscriptionResponse({ text: 'A transcript' }), { text: 'A transcript' });
-});
 
 test('quick-log cache rejects valid JSON with invalid preset fields', () => {
   assert.throws(() => readQuickLogCache('{"cachedAt":1,"presets":[{"label":"Bad preset"}]}'));

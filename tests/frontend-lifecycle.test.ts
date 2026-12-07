@@ -120,7 +120,7 @@ test('speech discard rejects late transcripts; repeated stop transcribes once', 
   const { useSpeechDraft } = platformModule<typeof import('../lib/speech/use-speech-draft')>(
     'lib/speech/use-speech-draft.ts', {
       '@clerk/expo': { useAuth: () => ({ getToken, userId: 'synthetic-account', isSignedIn: true }) },
-      'react-native': { Platform: { OS: 'web' }, AccessibilityInfo: { announceForAccessibility() {} }, AppState: { addEventListener: () => ({ remove() {} }) } },
+      'react-native': { Platform: { OS: 'ios' }, AccessibilityInfo: { announceForAccessibility() {} }, AppState: { addEventListener: () => ({ remove() {} }) } },
       '@/design/sounds': { soundPolicy: { setRecording: (_owner: symbol, value: boolean) => recordingStates.push(value) } },
       'expo-audio': { RecordingPresets: { HIGH_QUALITY: {} }, useAudioRecorder: () => recorder, useAudioRecorderState: () => ({}) },
       './journal-storage': { createSpeechJournalStorage: () => ({ load: async () => null, save: async () => {}, retain: async (_id: string, audio: unknown) => audio, remove: async () => {} }) },

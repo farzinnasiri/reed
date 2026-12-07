@@ -7,14 +7,6 @@ export function withAbort<T>(operation: Promise<T>, signal: AbortSignal): Promis
     operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
-export function abortableDelay(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) { reject(signal.reason); return; }
-    const abort = () => { clearTimeout(timer); reject(signal.reason); };
-    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
 export function deadline(parent: AbortSignal | undefined, milliseconds: number) {
   const controller = new AbortController();
   const abort = () => controller.abort(parent?.reason);

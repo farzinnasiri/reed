@@ -18,7 +18,11 @@ Gemini 4 Neon is the voice because it is the most natural model to talk to. It u
 
 To try another model for one role, set its environment variable on the deployment (`REED_VOICE_MODEL`, `REED_VOICE_REASONING_EFFORT`, and so on; the full list is in the engine README). Leave them unset to use the defaults. Changes apply on the next turn.
 
-Keys: `OPENROUTER_API_KEY` for every model. `OPENAI_API_KEY` is only used for dictation transcription (`gpt-transcribe`), which OpenRouter does not offer; that key currently has no credits, so server transcription fails until it is topped up. Production is not configured.
+Keys: `OPENROUTER_API_KEY` for every model. `OPENAI_API_KEY` is not required anywhere: the default roles all go through OpenRouter, and dictation no longer uses a cloud model. The provider still sends a bare `gpt-*` name straight to OpenAI, so only an explicit override of that kind would need the key. Production is not configured.
+
+## Dictation
+
+Dictation never leaves the phone. iOS transcribes the saved clip with Apple `SpeechAnalyzer` (iOS 26+ on supported hardware and languages); Android uses its on-device `SpeechRecognizer` (Android 13+ with an on-device recognition service). Both run in the local Expo module `modules/reed-speech`. Web offers no dictation: it shows no microphone and never asks for microphone access. There is no server transcription endpoint and no fallback: if the phone cannot transcribe, the clip stays on the device for retry or discard. Removed 2026-12-07 together with the `/speech/transcribe` endpoint and its `gpt-transcribe` call.
 
 ## Recovery
 

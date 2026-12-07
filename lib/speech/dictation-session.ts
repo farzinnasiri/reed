@@ -179,8 +179,9 @@ export class DictationSession {
         await this.discard(job.id);
         return;
       }
-      // Do not echo arbitrary provider/platform exception messages.
-      this.updateJob(job.id, { status: 'failed', error: 'Could not transcribe this clip. Retry or discard it.',
+      // Only authored copy reaches the editor, never an arbitrary platform exception message.
+      const authored = error && typeof error === 'object' && 'userMessage' in error && typeof error.userMessage === 'string' ? error.userMessage : null;
+      this.updateJob(job.id, { status: 'failed', error: authored ?? 'Could not transcribe this clip. Retry or discard it.',
         retryable: bounded.signal.aborted || !!(error && typeof error === 'object' && 'retryable' in error && error.retryable) });
       await this.persist();
     } finally {

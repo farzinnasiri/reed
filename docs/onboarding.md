@@ -6,7 +6,7 @@ Onboarding is the main Reed app’s signup flow. The old wizard, direction scree
 
 `profiles.onboardingVersion === ONBOARDING_SCHEMA_VERSION` plus its completion timestamp unlocks the app. The stored revision remains 2; it is an internal data revision, not a second product flow. Saves are authenticated, validated and transactional. A failed save retains the draft for retry. The You sheet opens focused profile editors with Save and Cancel, reusing the answer controls without the onboarding navigator or letter. `onboarding.updateField` merges only the edited field into current answers and preserves newer body measurements. Weight edits alone record a new weight measurement.
 
-The optional coach-notes step follows the overview and precedes the letter. Users can type or transcribe a voice note, review its text, or skip it. Notes are limited to 4,000 characters, saved as text or null, editable from the overview, and included in Reed’s coaching context. The existing authenticated `/speech/transcribe` endpoint accepts `onboarding_notes` for plain transcription. UI, telemetry and reports must not log notes or audio content.
+The optional coach-notes step follows the overview and precedes the letter. Users can type or transcribe a voice note, review its text, or skip it. Notes are limited to 4,000 characters, saved as text or null, editable from the overview, and included in Reed’s coaching context. Voice notes are transcribed on the phone (iOS and Android only); web shows no microphone. UI, telemetry and reports must not log notes or audio content.
 
 ## Development migration completed — 2026-10-06
 
