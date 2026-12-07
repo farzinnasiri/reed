@@ -255,7 +255,7 @@ function ReedThreadComponent({ layout, history, interaction, messages, scrollRef
           return (
             <MessageCluster anchorId={message.serverId ?? message.id} id={message.id} settledIds={settledIds} onCommit={index === messages.length - 1 ? handleLatestCommit : undefined}>
               {shouldShowDateIndicator ? <MemoDateIndicator createdAt={message.createdAt} timeZone={history.timeZone} /> : null}
-              <MemoMessageRow fresh={Boolean(active && isReady && initialNewestMessageAt !== null && message.createdAt > initialNewestMessageAt && !readingHistoryRef.current && !settledIds.has(message.id))} message={message} onOpenSession={onOpenSession} onRetryAssistantMessage={onRetryAssistantMessage} onRetryUserMessage={onRetryUserMessage} isOffline={isOffline} />
+              <MemoMessageRow inSheet={Boolean(layout.sheet)} fresh={Boolean(active && isReady && initialNewestMessageAt !== null && message.createdAt > initialNewestMessageAt && !readingHistoryRef.current && !settledIds.has(message.id))} message={message} onOpenSession={onOpenSession} onRetryAssistantMessage={onRetryAssistantMessage} onRetryUserMessage={onRetryUserMessage} isOffline={isOffline} />
             </MessageCluster>
           );
         }}
@@ -290,8 +290,9 @@ function MessageCluster({
   return <View nativeID={`reed-message-${anchorId}`} style={styles.messageCluster}>{children}</View>;
 }
 
-function MessageRow({ fresh, message, onOpenSession, onRetryAssistantMessage, onRetryUserMessage, isOffline }: {
+function MessageRow({ fresh, inSheet, message, onOpenSession, onRetryAssistantMessage, onRetryUserMessage, isOffline }: {
   fresh: boolean;
+  inSheet: boolean;
   message: ReedMessage;
   onOpenSession: (sessionId: string) => void;
   onRetryAssistantMessage: (message: ReedMessage) => void;
@@ -305,6 +306,7 @@ function MessageRow({ fresh, message, onOpenSession, onRetryAssistantMessage, on
   return (
     <AssistantMessage
       fresh={fresh}
+      inSheet={inSheet}
       message={message}
       onOpenSession={onOpenSession}
       onRetry={() => {
@@ -349,11 +351,14 @@ function SharedText({ text }: { text: string }) {
 // corner is Reed.
 function AssistantMessage({
   fresh,
+  inSheet,
   message,
   onOpenSession,
   onRetry,
 }: {
   fresh: boolean;
+  /** In the workout sheet a note field must be the sheet's own input to stay above the keyboard. */
+  inSheet: boolean;
   message: ReedMessage;
   onOpenSession: (sessionId: string) => void;
   onRetry: () => void;
@@ -411,7 +416,7 @@ function AssistantMessage({
   );
 
   return <Animated.View style={[styles.messageRowLeft, styles.assistantMessage, entry]}>
-    {showActionBar ? <MessageActions text={messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction}>{content}</MessageActions> : content}
+    {showActionBar ? <MessageActions text={messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction} offFlag={message.offFlag} inSheet={inSheet}>{content}</MessageActions> : content}
   </Animated.View>;
 }
 

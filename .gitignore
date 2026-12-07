@@ -86,3 +86,7 @@ output/
 !.scratch/**/
 !.scratch/**/*.md
 .scratch/**/node_modules/
+
+# Eval runs and personal flagged cases (contain live chat/health snapshots)
+evals/runs/
+evals/cases/flagged/*.json

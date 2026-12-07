@@ -24,6 +24,10 @@ export function useReedConversation() {
   const history = useReedHistory(presence);
   const { fetchedMessages } = history;
   const effectiveFetchedMessages = fetchedMessages;
+  // Every loaded message is in the active thread; its replies marked "off" come in one subscription.
+  const threadId = fetchedMessages?.[0]?.threadId;
+  const offFlags = useQuery(api.reedEvalFlags.listForThread, threadId ? { threadId } : 'skip');
+  const offFlagByMessage = useMemo(() => new Map((offFlags ?? []).map(flag => [flag.assistantMessageId as string, { note: flag.note }])), [offFlags]);
   const sendReedMessage = useMutation(api.reed.sendMessage);
   const retryReedAssistantMessage = useMutation(api.reed.retryAssistantMessage);
   const [optimisticMessages, setOptimisticMessages] = useState<ReedMessage[]>([]);
@@ -70,6 +74,7 @@ export function useReedConversation() {
         replyRecovery: message.replyRecovery,
         role: message.role,
         reaction: message.reaction,
+        offFlag: message.role === 'assistant' ? offFlagByMessage.get(message._id) : undefined,
         serverId: message._id,
         source: rawSource === 'system' || rawSource === 'background_coach' || rawSource === 'shared' ? 'typed' : (rawSource as ComposerSource),
         status: message.status,
@@ -78,7 +83,7 @@ export function useReedConversation() {
         ui: sanitizeReedUi(message.ui) ?? undefined,
       };
     });
-  }, [effectiveFetchedMessages]);
+  }, [effectiveFetchedMessages, offFlagByMessage]);
 
   const messages = useMemo(() => {
     if (history.isLoadingInitialMessages) return optimisticMessages;

@@ -444,6 +444,12 @@ async function deleteReedEngineRows(ctx: MutationCtx, profileId: Id<'profiles'>)
     for (const row of rows) await ctx.db.delete(row._id);
     if (rows.length < DELETE_BATCH_SIZE) break;
   }
+  // Replies marked off keep copies of the chat and of these notes.
+  while (true) {
+    const rows = await ctx.db.query('reedEvalFlags').withIndex('by_profile_id_and_flagged_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE);
+    for (const row of rows) await ctx.db.delete(row._id);
+    if (rows.length < DELETE_BATCH_SIZE) break;
+  }
   // The coaching agreement and its consent record go too.
   const agreement = await ctx.db.query('coachingAgreements').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique();
   if (agreement) await ctx.db.delete(agreement._id);

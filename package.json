@@ -35,7 +35,8 @@
     "web:build:dev": "REED_ENV_FILE=.env.dev pnpm run web:build",
     "icons": "tsx scripts/render-app-icons.ts",
     "web:preview": "pnpm run web:build && node scripts/prepare-web-preview.mjs && vercel deploy --prebuilt",
-    "engine:assets": "node scripts/build-reed-engine-assets.mjs"
+    "engine:assets": "node scripts/build-reed-engine-assets.mjs",
+    "evals:pull": "tsx scripts/pull-eval-flags.ts"
   },
   "dependencies": {
     "@clerk/expo": "^4.13.0",

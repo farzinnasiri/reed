@@ -6,6 +6,7 @@ import type { Id } from './_generated/dataModel';
 import { internalAction, type ActionCtx } from './_generated/server';
 import type { DataRequest } from './reedEngineData';
 import { JOB_BUDGET_MS, replySurface } from './reedEngineBudget';
+import { toEvalMeta } from './reedEvalFlagValues';
 import {
   createTracer,
   describeImage,
@@ -215,6 +216,7 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       ...(result.presentation.widget ? { widget: result.presentation.widget } : {}),
       ...(result.presentation.ui ? { ui: result.presentation.ui } : {}),
       ...(result.presentation.replies ? { replies: result.presentation.replies } : {}),
+      ...evalMetaArg(result),
     });
     return { ...result, surface, status: saved.status };
   } finally {
@@ -232,6 +234,12 @@ export function toEffectsArg(effects: TurnEffects) {
     ...(effects.workoutSwap ? { workoutSwap: effects.workoutSwap } : {}),
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
   };
+}
+
+/** The brief and tool calls behind a reply, kept so a reply flagged as off becomes an eval case. */
+function evalMetaArg(result: Pick<TurnResult, 'brief' | 'toolCalls'>) {
+  const evalMeta = toEvalMeta(result);
+  return evalMeta ? { evalMeta } : {};
 }
 
 /** Reads photos attached to the message. Returns true when something new was saved. */
@@ -295,6 +303,7 @@ export const runJob = internalAction({
         effects: toEffectsArg(result.effects),
         ...(result.presentation.widget ? { widget: result.presentation.widget } : {}),
         ...(result.presentation.ui ? { ui: result.presentation.ui } : {}),
+        ...evalMetaArg(result),
       });
     } catch (error) {
       console.error('[REED_JOB_FAILED]', error instanceof Error ? error.message : error);

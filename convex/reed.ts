@@ -15,6 +15,7 @@ import { sanitizeReedPresentation } from './reedWidgets';
 import { describeReedUi, sanitizeReedUi } from '../reed-engine/ui/types';
 import { applyTurnEffects } from './reedEngineWrites';
 import { turnEffectsValidator } from './reedEngineValues';
+import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
 import { EXPIRY_GRACE_MS, REPLY_BUDGET_MS, replySurface } from './reedEngineBudget';
 import schema from './schema';
 import { assignMessageChapter, chapterGapMinutes, chapterMetadata, startsNewChapter } from './reedChapters';
@@ -86,8 +87,10 @@ const reedImageAttachmentInputValidator = v.object({
   storageId: v.id('_storage'),
 });
 
+// evalMeta (the thinker's brief and tool calls) is for eval cases only; it never goes to the client.
+const { evalMeta: _evalMeta, ...clientMessageFields } = schema.tables.reedMessages.validator.fields;
 const messageFields = {
-  ...schema.tables.reedMessages.validator.fields,
+  ...clientMessageFields,
   _id: v.id('reedMessages'), _creationTime: v.number(),
   attachments: v.array(v.object({
     _id: v.id('reedMessageAttachments'), height: v.null(), width: v.null(),
@@ -568,6 +571,7 @@ export const completeAssistantMessage = internalMutation({
     replies: v.optional(v.any()),
     // What the turn wants to change. Applied here, with the message, or not at all.
     effects: turnEffectsValidator,
+    evalMeta: v.optional(evalMetaValidator),
   },
   returns: v.object({ status: v.union(v.literal('completed'), v.literal('stale')), widgetKind: v.union(v.string(), v.null()), replyCount: v.number(), hasUi: v.boolean(), proposalError: v.union(v.string(), v.null()) }),
   handler: async (ctx, args) => {
@@ -595,6 +599,7 @@ export const completeAssistantMessage = internalMutation({
       widget: presentation.widget,
       ui,
       replies: presentation.replies,
+      ...(args.evalMeta ? { evalMeta: args.evalMeta } : {}),
     });
     await ctx.db.patch(args.threadId, {
       updatedAt: args.completedAt,
@@ -644,6 +649,7 @@ export async function insertBackgroundMessage(ctx: MutationCtx, args: {
   widget?: unknown;
   ui?: unknown;
   replies?: unknown;
+  evalMeta?: EvalMeta;
 }) {
   const content = args.content.trim();
   if (!content) throw new ConvexError('Background Reed message cannot be empty.');
@@ -682,6 +688,7 @@ export async function insertBackgroundMessage(ctx: MutationCtx, args: {
     ...(relatedSessionId ? { relatedSessionId } : {}),
     ...presentation,
     ...(sanitizeReedUi(args.ui) ? { ui: sanitizeReedUi(args.ui) } : {}),
+    ...(args.evalMeta ? { evalMeta: args.evalMeta } : {}),
   });
 
   await ctx.db.patch(thread._id, {
@@ -933,8 +940,8 @@ async function attachRelatedSessions<T extends Doc<'reedMessages'>>(ctx: QueryCt
   }));
 }
 
-async function attachMessageImages(ctx: QueryCtx, messages: Doc<'reedMessages'>[]) {
-  return await Promise.all(messages.map(async message => {
+async function attachMessageImages(ctx: QueryCtx, rows: Doc<'reedMessages'>[]) {
+  return await Promise.all(rows.map(async ({ evalMeta: _evalMeta, ...message }) => {
     const attachments = await ctx.db
       .query('reedMessageAttachments')
       .withIndex('by_message_id_and_sort_order', q => q.eq('messageId', message._id))

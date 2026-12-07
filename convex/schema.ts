@@ -6,6 +6,7 @@ import { v } from 'convex/values';
 import { sessionActionFields } from './reedSessionActionValues';
 import { plannedExerciseValidator, plannedStatusValidator, targetSetValidator } from './plannedSessionValues';
 import { reedWidgetValidator } from './reedWidgets';
+import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
 import {
   activeProcessValidator,
   exerciseModifierCapabilitiesValidator,
@@ -304,6 +305,9 @@ export default defineSchema({
     // Generated UI from the engine, already validated by reed-engine/ui (ReedUi tree).
     ui: v.optional(v.any()),
     replies: v.optional(v.array(v.string())),
+    // What produced a finished reply (the thinker's brief and tool names), frozen into an eval case
+    // when the owner flags the reply as off. Never sent to the client.
+    evalMeta: v.optional(evalMetaValidator),
   })
     .index('by_thread_id_and_created_at', ['threadId', 'createdAt'])
     .index('by_thread_id_and_reaction_updated_at', ['threadId', 'reactionUpdatedAt'])
@@ -311,6 +315,21 @@ export default defineSchema({
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_created_at', ['createdAt'])
     .index('by_profile_id_and_client_nonce', ['profileId', 'clientNonce']),
+  // A Reed reply the owner marked as off, with their correction and the turn as it stood when
+  // flagged. Pulled into evals/cases/flagged by `pnpm evals:pull`.
+  reedEvalFlags: defineTable({
+    profileId: v.id('profiles'),
+    threadId: v.id('reedThreads'),
+    assistantMessageId: v.id('reedMessages'),
+    userMessageId: v.optional(v.id('reedMessages')),
+    note: v.optional(v.string()),
+    flaggedAt: v.number(),
+    updatedAt: v.number(),
+    snapshot: evalFlagSnapshotValidator,
+  })
+    .index('by_profile_id_and_flagged_at', ['profileId', 'flaggedAt'])
+    .index('by_assistant_message_id', ['assistantMessageId'])
+    .index('by_thread_id_and_flagged_at', ['threadId', 'flaggedAt']),
   reedMessageAttachments: defineTable({
     messageId: v.id('reedMessages'),
     threadId: v.id('reedThreads'),

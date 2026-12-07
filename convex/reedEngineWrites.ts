@@ -11,6 +11,7 @@ import { saveReconciliation } from './reedCoachingMemory';
 import { localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { EXPIRY_GRACE_MS, JOB_BUDGET_MS } from './reedEngineBudget';
+import { evalMetaValidator } from './reedEvalFlagValues';
 
 // Everything the engine may change. A turn records what it wants (notes, a proposal, a job, a
 // bodyweight reading); those effects are applied here, in the same mutation that saves the
@@ -236,6 +237,7 @@ export const completeJob = internalMutation({
     widget: v.optional(v.any()),
     ui: v.optional(v.any()),
     effects: turnEffectsValidator,
+    evalMeta: v.optional(evalMetaValidator),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -249,6 +251,7 @@ export const completeJob = internalMutation({
       clientNonce: `job:${args.jobId}`,
       ...(args.widget ? { widget: args.widget } : {}),
       ...(args.ui ? { ui: args.ui } : {}),
+      ...(args.evalMeta ? { evalMeta: args.evalMeta } : {}),
     });
     await ctx.db.patch(args.jobId, { status: 'done', resultMessageId: message.messageId, leaseUntil: undefined, updatedAt: Date.now() });
     return null;

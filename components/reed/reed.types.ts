@@ -52,6 +52,8 @@ export type ReedWidget = Doc<'reedMessages'>['widget'];
 
 export type ReedMessage = {
   reaction?: MessageReaction;
+  /** The owner marked this reply as off (an eval case), with their correction if they wrote one. */
+  offFlag?: { note: string | null };
   attachments?: Array<{
     id: string;
     mediaType: 'image/jpeg';

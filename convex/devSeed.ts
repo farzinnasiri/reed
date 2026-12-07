@@ -58,6 +58,7 @@ export const findProfile = internalQuery({
 // Tables with a profile index. Reed's conversation and memory, plans, training data, goals.
 const BY_PROFILE: Array<[TableNames, string]> = [
   ['reedMessages', 'by_profile_id_and_created_at'],
+  ['reedEvalFlags', 'by_profile_id_and_flagged_at'],
   ['reedMessageAttachments', 'by_profile_id_and_created_at'],
   ['reedImageAnalyses', 'by_profile_id_and_created_at'],
   ['reedMemorySummaries', 'by_profile_id_and_created_at'],

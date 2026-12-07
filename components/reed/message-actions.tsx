@@ -38,6 +38,7 @@ import { useEntryAnimation } from '@/design/use-entry-animation';
 import * as haptics from '@/design/haptics';
 import { useUserOperation } from '@/lib/use-user-operation';
 import { usePresenceActivity } from './presence/use-presence-activity';
+import { OffFlagButton, OffFlagEditor, useOffFlag, type OffFlag } from './message-off-flag';
 
 const MESSAGE_ACTIONS_HOST = 'reed-message-actions';
 
@@ -52,11 +53,15 @@ export function MessageActions({
   text,
   messageId,
   reaction,
+  offFlag,
+  inSheet = false,
 }: {
   children: ReactNode;
   text: string;
   messageId?: string;
   reaction?: MessageReaction;
+  offFlag?: OffFlag;
+  inSheet?: boolean;
 }) {
   const { theme } = useReedTheme();
   const { width, height } = useWindowDimensions();
@@ -95,6 +100,7 @@ export function MessageActions({
     'Could not copy the response. Try again.',
   );
   const canReact = Boolean(messageId);
+  const off = useOffFlag(messageId, offFlag);
   const padding = theme.spacing.xs;
   const pickerWidth = Math.min(
     width - theme.spacing.chromeGutter * 2,
@@ -369,10 +375,14 @@ export function MessageActions({
             )}
           />
         </Pressable>
+        {off.available ? <OffFlagButton state={off} /> : null}
       </View>
-      {errorMessage || copyError ? (
+      {off.available && off.editing ? (
+        <OffFlagEditor state={off} inSheet={inSheet} />
+      ) : null}
+      {errorMessage || copyError || off.errorMessage ? (
         <ReedText accessibilityRole="alert" tone="danger" variant="caption">
-          {errorMessage ?? copyError}
+          {errorMessage ?? copyError ?? off.errorMessage}
         </ReedText>
       ) : null}
       {anchor ? (
