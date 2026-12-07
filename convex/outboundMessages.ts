@@ -1,6 +1,6 @@
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type ObjectType } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalMutation } from './_generated/server';
+import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { actionClaimIsLive } from './actionLease';
 import { notificationKindValidator, type NotificationKind } from './notificationTypes';
@@ -37,72 +37,77 @@ type ClaimedOutboundMessage = {
   title?: string;
 };
 
+const enqueueArgs = {
+  body: v.optional(v.string()),
+  channels: outboundChannelsValidator,
+  chatMessageText: v.optional(v.string()),
+  data: v.optional(outboundDataValidator),
+  dedupeKey: v.string(),
+  expiresAt: v.optional(v.number()),
+  kind: v.string(),
+  notificationKind: v.optional(notificationKindValidator),
+  priority: outboundPriorityValidator,
+  profileId: v.id('profiles'),
+  scheduledFor: v.number(),
+  source: v.string(),
+  title: v.optional(v.string()),
+};
+
 export const enqueue = internalMutation({
-  args: {
-    body: v.optional(v.string()),
-    channels: outboundChannelsValidator,
-    chatMessageText: v.optional(v.string()),
-    data: v.optional(outboundDataValidator),
-    dedupeKey: v.string(),
-    expiresAt: v.optional(v.number()),
-    kind: v.string(),
-    notificationKind: v.optional(notificationKindValidator),
-    priority: outboundPriorityValidator,
-    profileId: v.id('profiles'),
-    scheduledFor: v.number(),
-    source: v.string(),
-    title: v.optional(v.string()),
-  },
+  args: enqueueArgs,
   returns: v.id('outboundMessages'),
-  handler: async (ctx, args) => {
-    assertOutboundMessage(args);
-
-    const now = Date.now();
-    const existing = await ctx.db
-      .query('outboundMessages')
-      .withIndex('by_profile_id_and_dedupe_key', q =>
-        q.eq('profileId', args.profileId).eq('dedupeKey', args.dedupeKey),
-      )
-      .first();
-    // A sent or in-flight row is the delivery. Inserting another one with the same key sends it twice.
-    if (existing && (existing.status === 'sent' || existing.status === 'cancelled' || (existing.status === 'sending' && actionClaimIsLive(existing.claimedAt, now)))) {
-      return existing._id;
-    }
-    const patch = {
-      body: args.body?.trim(),
-      channels: args.channels,
-      chatMessageText: args.chatMessageText?.trim(),
-      claimedAt: undefined,
-      completedAt: undefined,
-      data: args.data ?? {},
-      expiresAt: args.expiresAt,
-      failureReason: undefined,
-      kind: args.kind.trim(),
-      notificationKind: args.notificationKind,
-      priority: args.priority,
-      scheduledFor: args.scheduledFor,
-      source: args.source.trim(),
-      status: 'pending' as const,
-      title: args.title?.trim(),
-      updatedAt: now,
-    };
-
-    // reedMessageId and notificationIntentId stay. The chat may already have been posted before the row failed.
-    if (existing) {
-      await ctx.db.patch(existing._id, patch);
-      return existing._id;
-    }
-
-    const outboundMessageId = await ctx.db.insert('outboundMessages', {
-      ...patch,
-      cancelledAt: undefined,
-      createdAt: now,
-      dedupeKey: args.dedupeKey,
-      profileId: args.profileId,
-    });
-    return outboundMessageId;
-  },
+  handler: async (ctx, args) => await enqueueOutbound(ctx, args),
 });
+
+/** The body of `enqueue`, for mutations that enqueue inside their own transaction. */
+export async function enqueueOutbound(ctx: MutationCtx, args: ObjectType<typeof enqueueArgs>) {
+  assertOutboundMessage(args);
+
+  const now = Date.now();
+  const existing = await ctx.db
+    .query('outboundMessages')
+    .withIndex('by_profile_id_and_dedupe_key', q =>
+      q.eq('profileId', args.profileId).eq('dedupeKey', args.dedupeKey),
+    )
+    .first();
+  // A sent or in-flight row is the delivery. Inserting another one with the same key sends it twice.
+  if (existing && (existing.status === 'sent' || existing.status === 'cancelled' || (existing.status === 'sending' && actionClaimIsLive(existing.claimedAt, now)))) {
+    return existing._id;
+  }
+  const patch = {
+    body: args.body?.trim(),
+    channels: args.channels,
+    chatMessageText: args.chatMessageText?.trim(),
+    claimedAt: undefined,
+    completedAt: undefined,
+    data: args.data ?? {},
+    expiresAt: args.expiresAt,
+    failureReason: undefined,
+    kind: args.kind.trim(),
+    notificationKind: args.notificationKind,
+    priority: args.priority,
+    scheduledFor: args.scheduledFor,
+    source: args.source.trim(),
+    status: 'pending' as const,
+    title: args.title?.trim(),
+    updatedAt: now,
+  };
+
+  // reedMessageId and notificationIntentId stay. The chat may already have been posted before the row failed.
+  if (existing) {
+    await ctx.db.patch(existing._id, patch);
+    return existing._id;
+  }
+
+  const outboundMessageId = await ctx.db.insert('outboundMessages', {
+    ...patch,
+    cancelledAt: undefined,
+    createdAt: now,
+    dedupeKey: args.dedupeKey,
+    profileId: args.profileId,
+  });
+  return outboundMessageId;
+}
 
 export const cancel = internalMutation({
   args: {

@@ -1,28 +1,15 @@
 import { ConvexError, v } from 'convex/values';
-import { mutation, query, type QueryCtx } from './_generated/server';
-import type { Id } from './_generated/dataModel';
+import { mutation, query } from './_generated/server';
 import { requireViewerProfile } from './profiles';
 import { readAgreement } from './reedEngineData';
 
 // How the person wants Reed to coach them (Settings → How Reed coaches you). The engine reads
-// it as a written agreement under the soul (reed-engine/prompts/agreement.ts); check-in
-// frequency and chat length also follow it. Strong language and the hardest push need consent,
+// it as a written agreement under the soul (reed-engine/prompts/agreement.ts); chat length and
+// how readily Reed speaks first (the speaking gate's volume, convex/speakingGate.ts) also follow it. Strong language and the hardest push need consent,
 // recorded with the wording version, and every change is kept.
 
 /** Bump when the consent wording in the app changes. */
 export const COACHING_CONSENT_VERSION = 'coaching-consent-2026-10-15';
-
-const DAY = 24 * 60 * 60 * 1000;
-/** Days between Reed's own check-in reviews, by the check-ins setting. */
-const CHECK_IN_INTERVAL_DAYS = [10, 7, 3] as const;
-
-export function checkInIntervalMs(checkIns: number) {
-  return CHECK_IN_INTERVAL_DAYS[Math.max(0, Math.min(2, Math.round(checkIns)))] * DAY;
-}
-
-export async function loadCheckInIntervalMs(ctx: QueryCtx, profileId: Id<'profiles'>) {
-  return checkInIntervalMs((await readAgreement(ctx, profileId)).checkIns);
-}
 
 export const getMyAgreement = query({
   args: {},
@@ -99,11 +86,6 @@ export const updateMyAgreement = mutation({
       ...(agreed ? { consentVersion: COACHING_CONSENT_VERSION } : {}),
     });
 
-    // Check-in frequency follows the setting from the next review on.
-    if (next.checkIns !== before.checkIns) {
-      const state = await ctx.db.query('outreachStates').withIndex('by_profile_id', q => q.eq('profileId', profile._id)).unique();
-      if (state && state.status === 'active') await ctx.db.patch(state._id, { nextReviewAt: Math.min(state.nextReviewAt, now + checkInIntervalMs(next.checkIns)), updatedAt: now });
-    }
     return null;
   },
 });

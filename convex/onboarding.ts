@@ -22,7 +22,7 @@ async function saveOnboarding(ctx: MutationCtx, profile: Doc<'profiles'>, name: 
   await ctx.db.patch(profile._id, { displayName: name.trim(), onboardingCompletedAt: profile.onboardingVersion === ONBOARDING_SCHEMA_VERSION ? profile.onboardingCompletedAt ?? now : now, onboardingVersion: ONBOARDING_SCHEMA_VERSION, updatedAt: now });
   await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId: profile._id, trigger: 'onboarding_updated' });
   await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, { profileId: profile._id, reason: 'profile_updated' });
-  await ctx.scheduler.runAfter(0, internal.outreachState.ensureScheduled, { profileId: profile._id });
+  await ctx.scheduler.runAfter(0, internal.speakingGate.ensureBudget, { profileId: profile._id });
 }
 const args = { displayName: v.string(), answers: onboardingAnswersValidator };
 export const complete = mutation({

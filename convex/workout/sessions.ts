@@ -5,6 +5,7 @@ import { validateManualWorkoutDuration } from '../../domains/workout/session-dur
 import { saveSessionWhisper } from '../reedSessionWhispers';
 import { patchSessionStructure } from './structure';
 import { closeChapterForSession } from '../reedChapters';
+import { recordUserAction } from '../speakingGate';
 import { ConvexError, v } from 'convex/values';
 import { mutation, query } from '../_generated/server';
 import { internal } from '../_generated/api';
@@ -588,8 +589,12 @@ export const finishSession = mutation({
       reason: 'session_ended',
     });
     if (delta !== 0) await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
-    await ctx.scheduler.runAfter(2 * 60 * 1000, internal.sessionFeedbackAgent.reviewEndedSession, {
+    // Training answers any recent message from Reed. Two minutes later the speaking gate decides whether a note follows.
+    await recordUserAction(ctx, profile._id, finishedAt);
+    await ctx.scheduler.runAfter(2 * 60 * 1000, internal.speakingGateAgent.onTrigger, {
+      profileId: profile._id,
       sessionId: session._id,
+      trigger: 'session_ended',
     });
 
     return { deletedEmptySession: false };

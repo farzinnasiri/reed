@@ -7,6 +7,7 @@ import { sessionActionFields } from './reedSessionActionValues';
 import { plannedExerciseValidator, plannedStatusValidator, targetSetValidator } from './plannedSessionValues';
 import { reedWidgetValidator } from './reedWidgets';
 import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
+import { speakingBudgetsTable, speakingCandidatesTable } from './speakingGateValues';
 import {
   activeProcessValidator,
   exerciseModifierCapabilitiesValidator,
@@ -765,6 +766,7 @@ export default defineSchema({
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_profile_id_and_dedupe_key', ['profileId', 'dedupeKey'])
     .index('by_status_and_scheduled_for', ['status', 'scheduledFor']),
+  // Retired: the 3/7/10-day check-in poll, replaced by speakingBudgets. Kept until dev rows are cleared.
   outreachStates: defineTable({
     claimedAt: v.optional(v.number()),
     error: v.optional(v.string()),
@@ -777,4 +779,6 @@ export default defineSchema({
   })
     .index('by_next_review_at', ['status', 'nextReviewAt'])
     .index('by_profile_id', ['profileId']),
+  speakingBudgets: speakingBudgetsTable,
+  speakingCandidates: speakingCandidatesTable,
 });

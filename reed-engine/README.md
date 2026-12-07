@@ -50,6 +50,7 @@ Two models on purpose: the one that reasons best is not the one that sounds most
 | `prompts/` | Thin prompts per part (thinker, voice) and the rendered context. Behaviour should come from the character, not from rules added here. |
 | `agents/` | The thinker loop, the voice, and the subagents. |
 | `turns/` | One entry point per surface: `runCoachTurn` (chat, workout, intake), `runBackgroundJob`, `runOutreachTurn` (after a workout, check-ins), and memory work (`reflect`, `summarizeConversation`, `describeImage`). |
+| `speaking-gate.ts` | Whether Reed may speak first: the deterministic gate (workout, quiet hours, standby, cooldown, weekly allowance, recent chat, value) and the attention budget that shrinks when he is ignored. Pure; Convex stores it (`convex/speakingGate.ts`). |
 
 
 ## Surfaces share a core, not everything

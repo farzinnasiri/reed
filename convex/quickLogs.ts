@@ -6,6 +6,7 @@ import { requireViewerProfile } from './profiles';
 import { buildQuickLogMetrics } from '../domains/workout/quick-log-intake';
 import { resolveExerciseFocusAreas } from '../domains/workout/exercise-focus';
 import { insertQuickLogActivity } from './workout/setLogging';
+import { recordUserAction } from './speakingGate';
 import { summarizeMetrics } from '../domains/workout/recipes';
 
 type PresetSeed = {
@@ -188,6 +189,7 @@ export const log = mutation({
       preset,
       profileId: profile._id,
     });
+    await recordUserAction(ctx, profile._id, loggedAt);
 
     return { logged: true };
   },

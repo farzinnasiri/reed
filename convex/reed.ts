@@ -19,6 +19,7 @@ import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
 import { EXPIRY_GRACE_MS, REPLY_BUDGET_MS, replySurface } from './reedEngineBudget';
 import schema from './schema';
 import { assignMessageChapter, chapterGapMinutes, chapterMetadata, startsNewChapter } from './reedChapters';
+import { recordUserReply } from './speakingGate';
 
 const DEFAULT_REED_SYSTEM_PROMPT = `You are Reed, a precise training coach inside a fitness app.
 You are warm, direct, and concise. You help the user understand training, momentum, recovery, and next focus.
@@ -370,6 +371,7 @@ async function startTurn(ctx: MutationCtx, args: {
     createdAt: now + 1,
   });
   await ctx.db.patch(thread._id, { updatedAt: now, lastMessageAt: now });
+  await recordUserReply(ctx, profile._id, now);
 
   await scheduleReply(ctx, {
     assistantMessageId,

@@ -1,13 +1,15 @@
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 import { v } from 'convex/values';
-import { loadCheckInIntervalMs } from './coaching';
 import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { loadProfileTimeZone } from './profileTimeZone';
+import { SPEAKING_GATE_SOURCE } from './speakingGate';
 
 const HISTORY_WINDOW_MS = 28 * 24 * 60 * 60 * 1000;
 const SESSION_LIMIT = 12;
 const TARGET_LIMIT = 8;
+/** Messages Reed sent first: the speaking gate, and the poll and post-workout path it replaced. */
+const PROACTIVE_SOURCES = new Set([SPEAKING_GATE_SOURCE, 'coach_outreach_agent', 'session_feedback_agent']);
 
 export const snapshot = internalQuery({
   args: { profileId: v.id('profiles') },
@@ -41,9 +43,7 @@ export const snapshot = internalQuery({
     ]);
     if (!profile) return null;
 
-    const checkInIntervalMs = await loadCheckInIntervalMs(ctx, args.profileId);
     return {
-      checkInIntervalMs,
       journeyContext: journey?.renderedContext ?? null,
       now,
       timeZone: await loadProfileTimeZone(ctx, args.profileId),
@@ -53,7 +53,7 @@ export const snapshot = internalQuery({
       },
       profileId: args.profileId,
       recentCoachOutreach: recentOutbound
-        .filter(message => message.source === 'coach_outreach_agent')
+        .filter(message => PROACTIVE_SOURCES.has(message.source))
         .map(message => ({
           createdAt: message.createdAt,
           kind: message.kind,

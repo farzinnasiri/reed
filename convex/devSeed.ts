@@ -77,6 +77,8 @@ const BY_PROFILE: Array<[TableNames, string]> = [
   ['plannedSessions', 'by_profile_status_time'],
   ['notificationIntents', 'by_profile_id_and_created_at'],
   ['outboundMessages', 'by_profile_id_and_created_at'],
+  ['speakingCandidates', 'by_profile_id_and_created_at'],
+  ['speakingBudgets', 'by_profile_id'],
   ['activityLogs', 'by_profile_id_and_logged_at'],
   ['liveSessionExercises', 'by_profile_id_and_added_at'],
   ['liveSessions', 'by_profile_id_and_started_at'],

@@ -2,7 +2,7 @@
 
 Audit of the machines the app actually runs. The five issues at the bottom were reachable; the tables describe the machines after those fixes.
 
-A machine is explicit when a stored field is a closed set of statuses. It is implicit when the status is derived from several fields, or when it lives only in the client. Convex serializes two mutations that read and write the same document, so a check-then-write inside one mutation is safe. A claim that commits in one mutation and finishes in a later action is not: the action can be killed by a deploy or a crash after the claim, and the code says so for replies and jobs (`convex/reedEngineBudget.ts`). Those two machines schedule an expiry. Outbound messages, notification intents, and outreach reviews do not. Their next cron takes a claim older than 11 minutes (`convex/actionLease.ts`), and a completion no-ops unless it still holds that claim.
+A machine is explicit when a stored field is a closed set of statuses. It is implicit when the status is derived from several fields, or when it lives only in the client. Convex serializes two mutations that read and write the same document, so a check-then-write inside one mutation is safe. A claim that commits in one mutation and finishes in a later action is not: the action can be killed by a deploy or a crash after the claim, and the code says so for replies and jobs (`convex/reedEngineBudget.ts`). Those two machines schedule an expiry. Outbound messages and notification intents do not. Their next cron takes a claim older than 11 minutes (`convex/actionLease.ts`), and a completion no-ops unless it still holds that claim. The speaking gate takes no claim: the sweep moves `nextCheckAt` before the thinker runs, so a killed run waits for the next day, and the final gate check and the enqueue share one transaction.
 
 ## How to read a table
 
@@ -132,20 +132,48 @@ Notification intents follow the same reuse and claim rules, with `lastAttemptAt`
 
 Delivery rows are a second machine: `ticket_ok | ticket_error` then, for `ticket_ok` only, `receipt_ok | receipt_error`. Receipt checks do not change the intent.
 
-## 7. Outreach review
+## 7. Speaking gate and attention budget
 
-`outreachStates.status`: `active | processing | paused`.
+Reed speaking first. The rules are pure functions in `reed-engine/speaking-gate.ts`; `convex/speakingGate.ts` stores the state and `convex/speakingGateAgent.ts` (`onTrigger`) runs the thinker. Silence is the default outcome. This replaced the 3/7/10-day `outreachStates` poll; that table stays in the schema, unwritten, until dev rows are cleared.
+
+**Triggers.** `session_ended` (two minutes after `finishSession`), and the hourly `sweep`, which looks at each `speakingBudgets` row once a day (`nextCheckAt`): the first of the month raises `season_boundary` (March, June, September, December) or `fresh_start`; seven days with no activity (chat, ended workout, quick log, onboarding) raises `quiet_week`, at most once per seven days after a quiet-week candidate was thought about. `evidence_recorded` is in the validator for M1 evidence and is not raised yet.
+
+**Gate** (`evaluateGate`), first block wins. The same checks run before the thinker (`admit`, and in `sweep`) and again on its candidate (`recordDecision`), inside the transaction that enqueues, so two triggers cannot both send.
+
+| Reason | Blocks when | Exempt |
+| --- | --- | --- |
+| `active_workout` | A live session is `active` | — |
+| `quiet_hours` | Inside the person's notification quiet hours, else 22:00–07:30 local | `session_ended` |
+| `silent_standby` | In standby, except one `fresh_start`/`season_boundary` line once 21 days have passed and none was sent this standby | — |
+| `cooldown_active` | `now < cooldownUntil` | — |
+| `budget_exhausted` | Sent in the last 7 days ≥ floor(`weeklyAllowance`) adjusted by volume (quiet −1, proactive +1, within 1–4) | — |
+| `recent_conversation` | They wrote to Reed in the last 12 hours | `session_ended` |
+| `low_value` | The thinker chose silence, or the kind is worth less than the threshold (commitment 3; goal drift, reward, post-workout 2; absence, reflection 1; threshold 1, quiet 2, +1 after an ignored message outside standby) | — |
+
+Volume follows the Check-ins setting (0 quiet, 1 normal, 2 proactive). A sweep trigger held back by quiet hours is looked at again in an hour and is not logged.
+
+**Budget** (`speakingBudgets`, one row per profile, created by `ensureBudget` on profile sync, onboarding and device registration, or by the first trigger):
+
+| Event | Change | Where |
+| --- | --- | --- |
+| Sent (enqueued) | Appends the delivery time to `sentTimestamps` (last 14 days, at most 16). `cooldownUntil` = delivery + 48 h × 2^`consecutiveIgnored` (max ×4). In standby, sets `standbyPingSentAt` | `recordProactiveSent` in `recordDecision` |
+| Replied or acted within 48 h of delivery | `consecutiveIgnored` = 0, `weeklyAllowance` + 0.5 (max 4), standby ends | `recordProactiveOutcome` via `recordUserReply` (`reed.startTurn`) and `recordUserAction` (`finishSession`, `quickLogs.log`) |
+| Ignored (no reply or action 48 h after delivery) or dismissed | `consecutiveIgnored` + 1, `weeklyAllowance` − 1 (min 1), `cooldownUntil` ≥ last delivery + 48 h × 2^n. Reaching 2 enters standby (`standby`, `standbyEnteredAt`). An ignored standby line keeps standby with its line spent, so Reed stays silent until they return | `recordProactiveOutcome` via `expireUnansweredCandidates` |
+| They write, train or log on their own | Standby ends and `consecutiveIgnored` = 0, with no tally of the silence | `recordUserInitiatedReturn` in the same paths |
+
+Nothing produces `dismissed` yet; it is accepted for an in-app dismissal.
+
+**Candidates** (`speakingCandidates.status`: `evaluated_silent | sent | suppressed_by_gate | failed`). Each row is written once, with the `gateReason` that decided it:
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
-| — | `active` | One row per profile | `ensureScheduled` |
-| `paused` | `paused` | `ensureScheduled` returns without writing | — |
-| `processing`, lease live | `processing` | Profile save, device register, and onboarding leave it | `ensureScheduled` |
-| `processing`, lease expired | `active` | Clears `claimedAt`. If `nextReviewAt` is still in the future, pulls it back to now | `ensureScheduled` |
-| `active` and due, or `processing` with an expired lease | `processing` | Sets `claimedAt`. Does not move `nextReviewAt` | `claimDue` |
-| `processing` | `active` | `claimedAt` matches. Success sets `nextReviewAt` to now plus the check-in interval (3, 7, or 10 days). Failure leaves `nextReviewAt` where it was, so the next hourly pass retries | `markCompleted`, `markFailed` |
+| — | `suppressed_by_gate` | Gate blocked before the thinker (not quiet hours from the sweep), or blocked the thinker's candidate | `admit`, `sweep`, `recordDecision` |
+| — | `evaluated_silent` | The thinker chose not to send, or there was no snapshot | `recordDecision` |
+| — | `failed` | The thinker threw | `recordDecision` |
+| — | `sent` | Gate allowed; the outbound row is enqueued in the same transaction (source `speaking_gate`; post-workout keeps the `session-feedback:<session>` dedupe key) | `recordDecision` |
+| `sent` | `failed` | Its outbound row ended `skipped`, `cancelled` or `failed`. `outcome` is cleared and the budget is not backed off | `expireUnansweredCandidates` |
 
-`paused` is in the schema and is never written by this tree.
+`outcome` exists only on `sent` rows: `pending`, then `replied` or `acted` (activity within 48 h of the outbound row's `completedAt`) or `ignored` (48 h passed). A delayed message's window starts when it is delivered; one that would land in quiet hours is sent at decision time instead. The log keeps the newest 50 rows per profile and never drops a `pending` one.
 
 ## 8. Profile insight
 
@@ -237,7 +265,7 @@ Home mode (`chat | today`) is chosen once messages and presence have loaded (`us
 These were reachable. The tables above are the behavior now.
 
 1. Finishing a workout writes a running live-cardio set before it decides the session is empty. A plan whose only work is that run is kept and marked `completed`. The finish sheet does not call it a close while the tracker is on screen. Rest is still not settled on finish.
-2. Outbound, push, and outreach claims expire after 11 minutes and are taken again by the same cron. Completion no-ops unless it holds the claim. Enqueue does not insert a second row for `sending`, `sent`, or `cancelled`, and a failed outbound retry keeps `reedMessageId`. A push Expo already accepted can go out twice if the result write died. `paused` is still never written.
+2. Outbound and push claims expire after 11 minutes and are taken again by the same cron. Completion no-ops unless it holds the claim. Enqueue does not insert a second row for `sending`, `sent`, or `cancelled`, and a failed outbound retry keeps `reedMessageId`. A push Expo already accepted can go out twice if the result write died.
 3. Profile insight saves apply only for the generation that was scheduled, and only from `stale` or, for a success, `failed`. A reflection older than the stored evidence does not write. A failure at the same evidence does not replace a completed reflection. Two reflections of the same new evidence can still commit in either order.
 4. `completeManually` only moves `active` to `completed`. Archive of an archived goal does not rewrite `archivedAt`. The goal card runs one of complete, archive, and recompute at a time, and does not offer recompute for a missed goal or a manual completion. Missed stays missed.
 5. A performed plan becomes `completed` and keeps its session id. Start follows that link only while the session is active. A chapter's close is written once. The next session opens a new chapter instead of rewriting it. A plan left `started` by an older build is corrected when someone tries to start it again. The card already says "Done" for that row.

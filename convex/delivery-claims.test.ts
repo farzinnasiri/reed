@@ -3,7 +3,6 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import schema from './schema';
-import { checkInIntervalMs } from './coaching';
 
 const modules = import.meta.glob('./**/*.ts');
 const NOW = Date.parse('2026-11-06T15:00:00Z');
@@ -127,42 +126,4 @@ test('an abandoned push claim is taken again', async () => {
   expect(claimed[0]?.claimedAt).toBe(NOW);
   const again = await t.mutation(internal.notificationIntents.claimDueIntents, { now: NOW });
   expect(again).toEqual([]);
-});
-
-test('outreach stays due until the review finishes, and a late completion cannot skip the interval', async () => {
-  const { profileId, t } = await profile();
-  const dueAt = NOW - 1_000;
-  await t.mutation(internal.outreachState.ensureScheduled, { now: dueAt - 3 * 60 * 60 * 1000, profileId });
-  await t.run(async ctx => {
-    const row = await ctx.db.query('outreachStates').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique();
-    if (!row) throw new Error('missing outreach state');
-    await ctx.db.patch(row._id, { nextReviewAt: dueAt });
-  });
-
-  const claimed = await t.mutation(internal.outreachState.claimDue, { now: NOW });
-  const row = await t.run(ctx => ctx.db.query('outreachStates').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique());
-  expect(row?.status).toBe('processing');
-  expect(row?.nextReviewAt).toBe(dueAt);
-  const claim = claimed[0]?.claimedAt ?? 0;
-
-  await t.mutation(internal.outreachState.markCompleted, { claimedAt: claim - 1, now: NOW, stateId: claimed[0]!.stateId });
-  expect((await t.run(ctx => ctx.db.get(claimed[0]!.stateId)))?.status).toBe('processing');
-
-  await t.mutation(internal.outreachState.markCompleted, { claimedAt: claim, now: NOW, stateId: claimed[0]!.stateId });
-  const done = await t.run(ctx => ctx.db.get(claimed[0]!.stateId));
-  expect(done?.status).toBe('active');
-  expect(done?.nextReviewAt).toBe(NOW + checkInIntervalMs(1));
-
-  await t.run(ctx => ctx.db.patch(claimed[0]!.stateId, { claimedAt: NOW, nextReviewAt: NOW + 86_400_000, status: 'processing' }));
-  await t.mutation(internal.outreachState.ensureScheduled, { now: NOW, profileId });
-  const held = await t.run(ctx => ctx.db.get(claimed[0]!.stateId));
-  expect(held?.status).toBe('processing');
-  expect(held?.nextReviewAt).toBe(NOW + 86_400_000);
-
-  await t.run(ctx => ctx.db.patch(claimed[0]!.stateId, { claimedAt: NOW - LEASE - 1, status: 'processing' }));
-  await t.mutation(internal.outreachState.ensureScheduled, { now: NOW, profileId });
-  const repaired = await t.run(ctx => ctx.db.get(claimed[0]!.stateId));
-  expect(repaired?.status).toBe('active');
-  expect(repaired?.claimedAt).toBeUndefined();
-  expect(repaired?.nextReviewAt).toBe(NOW);
 });
