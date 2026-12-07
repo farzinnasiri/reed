@@ -3,14 +3,14 @@ import { tool } from '@langchain/core/tools';
 import { ChatOpenAI } from '@langchain/openai';
 import { z } from 'zod/v4';
 
-// Looking things up on the web, through OpenAI's built-in web search. Only offered when an
-// OpenAI key is configured; without it Reed researches from what the model already knows and
-// must say so. Questions leave Reed's systems, so they are written as general training questions.
+// Looking things up on the web, through OpenRouter's web search. Only offered when an OpenRouter
+// key is configured; without it Reed researches from what the model already knows and must say
+// so. Questions leave Reed's systems, so they are written as general training questions.
 
 const SEARCH_TIMEOUT_MS = 90_000;
 
 export function webSearchAvailable() {
-  return Boolean(process.env.OPENAI_API_KEY);
+  return Boolean(process.env.OPENROUTER_API_KEY);
 }
 
 export function webSearchTool(model: string, deadlineAt?: number) {
@@ -19,8 +19,14 @@ export function webSearchTool(model: string, deadlineAt?: number) {
     if (timeoutMs < 10_000) return 'Search skipped: not enough time left in this turn.';
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(config?.signal ? [config.signal] : [])]);
     try {
-      const searcher = new ChatOpenAI({ apiKey: process.env.OPENAI_API_KEY, model, maxRetries: 1, useResponsesApi: true })
-        .bindTools([{ type: 'web_search' }]);
+      const searcher = new ChatOpenAI({
+        apiKey: process.env.OPENROUTER_API_KEY,
+        model,
+        maxRetries: 1,
+        useResponsesApi: false,
+        configuration: { baseURL: 'https://openrouter.ai/api/v1', defaultHeaders: { 'X-OpenRouter-Title': 'Reed' } },
+        modelKwargs: { plugins: [{ id: 'web', max_results: 6 }], reasoning: { effort: 'low', exclude: true } },
+      });
       const result = await searcher.invoke([new HumanMessage(
         `Research this for a coach and answer from reliable sources (research papers, governing bodies, experienced coaches). Say where sources disagree. List the sources you used with their URLs at the end.\n\nQuestion: ${question}`,
       )], { signal });

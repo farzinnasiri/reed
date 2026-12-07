@@ -1,31 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatModel, modelSupportsTemperature, openRouterRequestSettings, providerForModel } from '../reed-engine/models/provider';
-import { DEFAULT_MODEL, engineModelRoles } from '../reed-engine/models/roles';
+import { DEFAULT_MODEL, VOICE_MODEL, engineModelRoles } from '../reed-engine/models/roles';
 
-test('configured Reed chat models route to their own provider', () => {
-  assert.equal(providerForModel('grok-4.3'), 'xai');
-  assert.equal(providerForModel('gpt-5.1-mini'), 'openai');
-  assert.equal(providerForModel('o3'), 'openai');
+test('vendor/model names go through OpenRouter; bare gpt names go straight to OpenAI', () => {
+  assert.equal(providerForModel('google/gemini-4-neon'), 'openrouter');
+  assert.equal(providerForModel('openai/gpt-6.1-terra'), 'openrouter');
   assert.equal(providerForModel('gpt-6.1-terra'), 'openai');
-  assert.equal(providerForModel('gemini-2.5-flash'), 'google');
-  assert.throws(() => providerForModel('unsupported'), /Unsupported AI model provider/);
+  assert.equal(providerForModel('o3'), 'openai');
+  assert.throws(() => providerForModel('gemini-2.5-flash'), /Unsupported AI model/);
 });
 
-test('every role defaults to GPT-6.1 Terra with GLM through OpenRouter as the backup', () => {
+test('the voice is Gemini 4 Neon at low thinking, every other role GPT-6.1 Terra, with GLM as the backup', () => {
   const roles = engineModelRoles({});
-  assert.equal(DEFAULT_MODEL, 'gpt-6.1-terra');
+  assert.equal(DEFAULT_MODEL, 'openai/gpt-6.1-terra');
+  assert.equal(VOICE_MODEL, 'google/gemini-4-neon');
   for (const [role, pair] of Object.entries(roles)) {
-    assert.equal(pair.primary.model, 'gpt-6.1-terra', role);
-    assert.equal(pair.primary.reasoningEffort, ['voice', 'thinker', 'analyst', 'researcher'].includes(role) ? 'medium' : 'low', role);
-    if (role === 'vision') assert.equal(pair.backup?.model, 'gemini-3.1-flash-lite');
+    assert.equal(pair.primary.model, role === 'voice' ? 'google/gemini-4-neon' : 'openai/gpt-6.1-terra', role);
+    assert.equal(pair.primary.reasoningEffort, ['thinker', 'analyst', 'researcher'].includes(role) ? 'medium' : 'low', role);
+    if (role === 'vision') assert.equal(pair.backup?.model, 'google/gemini-3.1-flash-lite');
     else assert.equal(pair.backup?.openRouter?.model, 'z-ai/glm-5.3-flash', role);
   }
   const request = openRouterRequestSettings(roles.voice.backup!.openRouter!);
   assert.deepEqual(request.reasoning, { effort: 'low', enabled: true, exclude: true });
   assert.deepEqual(request.provider.only, ['coreweave', 'fireworks/us']);
   assert.equal(request.provider.require_parameters, true);
-  assert.equal(engineModelRoles({ REED_VOICE_MODEL: 'gpt-5.1-mini', REED_VOICE_REASONING_EFFORT: 'low' }).voice.primary.reasoningEffort, 'low');
+  assert.equal(engineModelRoles({ REED_VOICE_MODEL: 'gpt-5.1-mini', REED_VOICE_REASONING_EFFORT: 'high' }).voice.primary.reasoningEffort, 'high');
+  assert.equal(modelSupportsTemperature('google/gemini-4-neon'), false);
+  assert.equal(modelSupportsTemperature('openai/gpt-6.1-terra'), false);
+  assert.equal(modelSupportsTemperature('z-ai/glm-5.3-flash'), true);
 });
 
 test('LangChain sends OpenRouter chat extensions and can bind tools for later agent steps', async () => {
@@ -56,8 +59,23 @@ test('LangChain sends OpenRouter chat extensions and can bind tools for later ag
   }
 });
 
-test('chat model settings retain xAI temperature and omit it for GPT-5 and later', () => {
-  assert.equal(modelSupportsTemperature('grok-4.3'), true);
-  assert.equal(modelSupportsTemperature('gpt-5.1-mini'), false);
-  assert.equal(modelSupportsTemperature('gpt-6-luna'), false);
+test('the voice request asks OpenRouter for Gemini 4 Neon at low reasoning, with no temperature', async () => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.OPENROUTER_API_KEY = 'test-placeholder';
+  try {
+    let requestBody: Record<string, unknown> | undefined;
+    globalThis.fetch = async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ id: 'test', model: 'google/gemini-4-neon', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Hi.' } }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }), { headers: { 'Content-Type': 'application/json' } });
+    };
+    await createChatModel(engineModelRoles({}).voice.primary).invoke('Hello');
+    assert.equal(requestBody?.model, 'google/gemini-4-neon');
+    assert.deepEqual(requestBody?.reasoning, { effort: 'low', exclude: true });
+    assert.equal(requestBody?.temperature, undefined);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  }
 });

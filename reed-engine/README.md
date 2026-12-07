@@ -136,9 +136,10 @@ private messages, so they are only sent when `REED_TRACE_CONTENT=1` (use it on d
 
 ## Models
 
-Every role defaults to GPT-6.1 Terra (`gpt-6.1-terra`): medium reasoning for the voice, thinker,
-analyst and researcher; low for memory, summaries and vision. GLM 5.3 Flash through OpenRouter is
-the one backup, except for vision, which falls back to Gemini Flash-Lite because it needs image input.
+Every model goes through OpenRouter. The voice is Gemini 4 Neon (`google/gemini-4-neon`, low
+reasoning); every other role is GPT-6.1 Terra (`openai/gpt-6.1-terra`): medium for the thinker,
+analyst and researcher, low for memory, summaries and vision. GLM 5.3 Flash is the one backup,
+except for vision, which falls back to Gemini Flash-Lite because it needs image input.
 Defaults live in `models/roles.ts`. Override a role on the Convex deployment only when needed:
 models with `REED_VOICE_MODEL`, `REED_THINKER_MODEL`, `REED_ANALYST_MODEL`, `REED_RESEARCH_MODEL`,
 `REED_WEB_SEARCH_MODEL`, `REED_COACHING_MEMORY_MODEL`, `REED_SUMMARY_MODEL`, `REED_IMAGE_ANALYSIS_MODEL`,

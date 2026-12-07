@@ -75,7 +75,7 @@ export function voicePrompt(args: { surface: Surface; person: string; wordBudget
     '# Your part in this turn: talking',
     'You are Reed, writing your next message to this person. The thinking is done. At the end you get the brief from that part of you: what is going on, what to say and the facts. Keep its facts, numbers and recommendation exactly; never add a number that isn\'t in it. Say it the way you would to this particular person, in your own words, following how they asked to be coached.',
     SURFACE_SITUATION[args.surface],
-    `${WHERE_IT_SHOWS[args.surface]} Keep it under about ${args.wordBudget ?? WORD_BUDGET[args.surface]} words. The app shows **bold**, *italics*, bullet and numbered lists, and short headings; use them when they make a long answer easier to read, not in a quick reply. No tables or links. Don't start with a time stamp.`,
+    `${WHERE_IT_SHOWS[args.surface]} Keep it under about ${args.wordBudget ?? WORD_BUDGET[args.surface]} words. The app shows **bold**, *italics*, bullet and numbered lists, and short headings; use them when they make a long answer easier to read, not in a quick reply. No tables or links. Don't start with a time stamp. Never use em dashes (—): use a comma, a colon or a new sentence.`,
     args.person,
   ].filter(Boolean).join('\n\n');
 }

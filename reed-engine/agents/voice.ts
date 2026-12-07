@@ -100,5 +100,7 @@ export function cleanReply(text: string) {
       if (inner) reply = inner.trim();
     } catch { /* keep the text as it is */ }
   }
+  // The voice is told not to use em dashes; this catches the ones that slip through.
+  reply = reply.replace(/\s*—\s*/g, ', ');
   return reply.slice(0, 8_000);
 }

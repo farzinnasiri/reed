@@ -1,24 +1,24 @@
 # Coach models
 
-Reed has one engine in `reed-engine/`, hosted by `convex/reedEngine.ts`. It runs the thinker/tools first, then a voice writes the final reply. `reed-engine/models/provider.ts` builds the LangChain model from a name: `gpt-*` goes to OpenAI (Responses API), `vendor/model` to OpenRouter, `gemini-*` to Google, `grok-*` to xAI. See [the engine README](../reed-engine/README.md).
+Reed has one engine in `reed-engine/`, hosted by `convex/reedEngine.ts`. It runs the thinker and its tools first, then a voice writes the final reply. `reed-engine/models/provider.ts` builds the LangChain model from a name: `vendor/model` goes through OpenRouter, a bare `gpt-*` name straight to OpenAI. See [the engine README](../reed-engine/README.md).
 
 ## Which model does what
 
-Every role uses **GPT-6.1 Terra** (`gpt-6.1-terra`), set in `reed-engine/models/roles.ts`. Switched on 2026-11-14.
+Set in `reed-engine/models/roles.ts`. Every model goes through **OpenRouter** (switched on 2026-12-07, after the OpenAI key ran out of credits and the Google key turned out invalid).
 
-| Role | Reasoning effort | Backup |
-| --- | --- | --- |
-| Voice (final reply) | medium | GLM 5.3 Flash |
-| Thinker, analyst, researcher | medium | GLM 5.3 Flash |
-| Memory, journal/summary | low | GLM 5.3 Flash |
-| Vision (photos) | low | Gemini 3.1 Flash-Lite, because the backup needs image input |
-| Web search, note polish, profile insight | default (search) / low | none |
+| Role | Model | Reasoning | Backup |
+| --- | --- | --- | --- |
+| Voice (final reply) | `google/gemini-4-neon` | low | GLM 5.3 Flash |
+| Thinker, analyst, researcher | `openai/gpt-6.1-terra` | medium | GLM 5.3 Flash |
+| Memory, journal/summary | `openai/gpt-6.1-terra` | low | GLM 5.3 Flash |
+| Vision (photos) | `openai/gpt-6.1-terra` | low | `google/gemini-3.1-flash-lite` (the backup must read images) |
+| Web search, note polish, profile insight | `openai/gpt-6.1-terra` | low | none |
 
-Terra accepts `none`, `low`, `medium`, `high`, `xhigh` and `max` ([model page](https://developers.openai.com/api/docs/models/gpt-6.1-terra.md)). The engine sends `max` as `high`. GPT-5 and later models reject `temperature`, so the provider drops it for them.
+Gemini 4 Neon is the voice because it is the most natural model to talk to. It uses em dashes unless told not to: the voice prompt forbids them and `cleanReply` replaces any that slip through. Neither Gemini 4 nor GPT-5+ takes a `temperature`, so the provider drops it for them. Web search uses OpenRouter's `web` plugin.
 
-To try another model for one role, set its environment variable on the deployment (`REED_VOICE_MODEL`, `REED_VOICE_REASONING_EFFORT`, and so on; the full list is in the engine README). Leave them unset to use the defaults; `make convex-env-push` no longer uploads model choices. Changes apply on the next turn.
+To try another model for one role, set its environment variable on the deployment (`REED_VOICE_MODEL`, `REED_VOICE_REASONING_EFFORT`, and so on; the full list is in the engine README). Leave them unset to use the defaults. Changes apply on the next turn.
 
-Keys: `OPENAI_API_KEY` for Terra and web search, `OPENROUTER_API_KEY` for the GLM backup, `GOOGLE_API_KEY` or `GEMINI_API_KEY` for the vision backup. The development deployment has all three. Production is not configured.
+Keys: `OPENROUTER_API_KEY` for every model. `OPENAI_API_KEY` is only used for dictation transcription (`gpt-transcribe`), which OpenRouter does not offer; that key currently has no credits, so server transcription fails until it is topped up. Production is not configured.
 
 ## Recovery
 

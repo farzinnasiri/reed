@@ -53,7 +53,14 @@ export async function transcribeSpeech(input: SpeechTranscriptionInput): Promise
   const polishTimeout = deadline(input.signal, 8_000);
   try {
     // Low reasoning: a light rewrite that has to land inside the 8-second window.
-    const model = new ChatOpenAI({ apiKey, model: NOTE_POLISH_MODEL, maxRetries: 0, timeout: 8_000, useResponsesApi: true, reasoning: { effort: 'low' } } as ConstructorParameters<typeof ChatOpenAI>[0] & { reasoning: { effort: string } });
+    const model = new ChatOpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      model: NOTE_POLISH_MODEL,
+      maxRetries: 0,
+      timeout: 8_000,
+      configuration: { baseURL: 'https://openrouter.ai/api/v1', defaultHeaders: { 'X-OpenRouter-Title': 'Reed' } },
+      modelKwargs: { reasoning: { effort: 'low', exclude: true } },
+    });
     const result = await withAbort(model.invoke([
       ['system', NOTE_POLISH_SYSTEM_PROMPT], ['human', transcript],
     ], { signal: polishTimeout.signal }), polishTimeout.signal);

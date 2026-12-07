@@ -1,9 +1,10 @@
 import type { ModelPair } from './resilience';
 import type { ModelSpec, OpenRouterSettings, ReasoningEffort } from './provider';
 
-// Each job in the engine has a role, and each role has a model. Every role defaults to GPT-6.1
-// Terra; change one with an environment variable. One cheaper model on another provider (GLM
-// through OpenRouter) is the backup everywhere except vision, which needs image input.
+// Each job in the engine has a role, and each role has a model; change one with an environment
+// variable. All of them go through OpenRouter. Reed's voice is Gemini 4 Neon at low thinking: it
+// is the model that sounds most like a person. Every other role is GPT-6.1 Terra. GLM is the
+// cheap backup everywhere except vision, which needs a model that reads images.
 
 type ModelRole = 'voice' | 'thinker' | 'analyst' | 'researcher' | 'memory' | 'summary' | 'vision';
 
@@ -16,9 +17,9 @@ function spec(model: string, reasoningEffort?: ReasoningEffort, temperature?: nu
   return { model, reasoningEffort, temperature };
 }
 
-export const DEFAULT_MODEL = 'gpt-6.1-terra';
-// A different provider than the primary, and one that accepts full JSON-schema tools (Gemini rejects
-// some of the schemas Deep Agents' built-in tools use).
+export const DEFAULT_MODEL = 'openai/gpt-6.1-terra';
+export const VOICE_MODEL = 'google/gemini-4-neon';
+// A different provider than the primaries, and one that accepts full JSON-schema tools.
 const DEFAULT_BACKUP = 'z-ai/glm-5.3-flash';
 
 /** OpenRouter routing for GLM. Reasoning is mandatory for it; low keeps the backup fast. */
@@ -42,7 +43,7 @@ export function engineModelRoles(env: Env = process.env): Record<ModelRole, Mode
   const backup = (temperature: number) => backupSpec(backupModel, temperature);
   return {
     voice: {
-      primary: spec(env.REED_VOICE_MODEL ?? DEFAULT_MODEL, effort(env.REED_VOICE_REASONING_EFFORT, 'medium'), 0.6),
+      primary: spec(env.REED_VOICE_MODEL ?? VOICE_MODEL, effort(env.REED_VOICE_REASONING_EFFORT, 'low'), 0.6),
       backup: backup(0.6),
     },
     thinker: {
@@ -67,7 +68,7 @@ export function engineModelRoles(env: Env = process.env): Record<ModelRole, Mode
     },
     vision: {
       primary: spec(env.REED_IMAGE_ANALYSIS_MODEL ?? DEFAULT_MODEL, effort(env.REED_IMAGE_ANALYSIS_REASONING_EFFORT, 'low'), 0.2),
-      backup: spec(env.REED_IMAGE_ANALYSIS_BACKUP_MODEL ?? 'gemini-3.1-flash-lite', undefined, 0.2),
+      backup: spec(env.REED_IMAGE_ANALYSIS_BACKUP_MODEL ?? 'google/gemini-3.1-flash-lite', undefined, 0.2),
     },
   };
 }

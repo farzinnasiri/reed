@@ -67,6 +67,7 @@ test('presentation from the engine keeps a valid widget and replies', () => {
 test('voice output is cleaned of wrappers and legacy envelopes', () => {
   assert.equal(cleanReply('```\nFenced reply\n```'), 'Fenced reply');
   assert.equal(cleanReply('Reed: Plain reply'), 'Plain reply');
+  assert.equal(cleanReply('Two things — sleep and load.'), 'Two things, sleep and load.');
   assert.equal(cleanReply('{"response":"Old envelope"}'), 'Old envelope');
   assert.equal(cleanReply('Plain text reply'), 'Plain text reply');
 });

@@ -1,15 +1,14 @@
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { ChatOpenAI } from '@langchain/openai';
-import { ChatXAI } from '@langchain/xai';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 
-// Builds a LangChain chat model from a model name. The provider is inferred from the name:
-// "vendor/model" goes through OpenRouter, "gpt-*" to OpenAI, "gemini-*" to Google, "grok-*" to xAI.
+// Builds a LangChain chat model from a model name. Reed reaches every model through OpenRouter
+// ("vendor/model", e.g. "google/gemini-4-neon"), so one key covers all of them. A bare "gpt-*"
+// name still goes straight to OpenAI for anyone who sets one explicitly.
 
-type ModelProvider = 'google' | 'openai' | 'xai' | 'openrouter';
+type ModelProvider = 'openai' | 'openrouter';
 export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'max';
 
-/** OpenRouter routing for the speaking model. Mirrors the admin-editable coach reply settings. */
+/** Extra OpenRouter routing for one model (GLM uses it to pin fast, cheap hosts). */
 export type OpenRouterSettings = {
   model: string;
   reasoning: { mode: 'effort'; effort: 'low' | 'high' | 'max' } | { mode: 'native' };
@@ -22,7 +21,7 @@ export type ModelSpec = {
   reasoningEffort?: ReasoningEffort;
   temperature?: number;
   maxTokens?: number;
-  /** Required for OpenRouter models. */
+  /** Host routing for an OpenRouter model; without it OpenRouter picks the host. */
   openRouter?: OpenRouterSettings;
   /** A ready model, used as is. For scripted models in tests and offline runs. */
   instance?: BaseChatModel;
@@ -31,31 +30,25 @@ export type ModelSpec = {
 export function providerForModel(modelName: string): ModelProvider {
   const normalized = modelName.trim().toLowerCase();
   if (normalized.includes('/')) return 'openrouter';
-  if (normalized.startsWith('grok')) return 'xai';
-  if (normalized.startsWith('gemini')) return 'google';
-  if (normalized.startsWith('gpt') || normalized.startsWith('o') || normalized.startsWith('chatgpt')) return 'openai';
-  throw new Error(`Unsupported AI model provider for model "${modelName}".`);
+  if (/^(gpt|o\d|chatgpt)/.test(normalized)) return 'openai';
+  throw new Error(`Unsupported AI model "${modelName}". Use an OpenRouter id such as "google/gemini-4-neon".`);
 }
 
 export function hasApiKeyForModel(modelName: string) {
-  const provider = providerForModel(modelName);
-  if (provider === 'openrouter') return Boolean(process.env.OPENROUTER_API_KEY);
-  if (provider === 'xai') return Boolean(process.env.XAI_API_KEY);
-  if (provider === 'google') return Boolean(process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
-  return Boolean(process.env.OPENAI_API_KEY);
+  return providerForModel(modelName) === 'openrouter' ? Boolean(process.env.OPENROUTER_API_KEY) : Boolean(process.env.OPENAI_API_KEY);
 }
 
+/** Reasoning models own their sampling: OpenAI's reject temperature, and Gemini 4 ignores or rejects it. */
 export function modelSupportsTemperature(modelName: string) {
-  const normalized = modelName.trim().toLowerCase();
-  return !(providerForModel(modelName) === 'openai' && /^(gpt-5|gpt-6|o\d)/.test(normalized));
+  const name = modelName.trim().toLowerCase().replace(/^[^/]+\//, '');
+  return !/^(gpt-5|gpt-6|o\d|gemini-4)/.test(name);
 }
 
 /** Retries are owned by the engine's resilience layer, so provider clients never retry on their own. */
 export function createChatModel(spec: ModelSpec): BaseChatModel {
   if (spec.instance) return spec.instance;
-  const provider = providerForModel(spec.model);
   const temperature = modelSupportsTemperature(spec.model) ? spec.temperature : undefined;
-  if (provider === 'openrouter') {
+  if (providerForModel(spec.model) === 'openrouter') {
     if (!process.env.OPENROUTER_API_KEY) throw new Error('OpenRouter API key is not configured.');
     const config = spec.openRouter;
     return new ChatOpenAI({
@@ -66,23 +59,8 @@ export function createChatModel(spec: ModelSpec): BaseChatModel {
       temperature,
       maxRetries: 0,
       maxTokens: config?.maxCompletionTokens ?? spec.maxTokens,
-      modelKwargs: config ? openRouterRequestSettings(config) : { reasoning: { enabled: true, exclude: true } },
+      modelKwargs: config ? openRouterRequestSettings(config) : { reasoning: reasoningFor(spec.reasoningEffort) },
     });
-  }
-  if (provider === 'xai') {
-    if (!process.env.XAI_API_KEY) throw new Error(`xAI API key is not configured for ${spec.model}.`);
-    return new ChatXAI({
-      apiKey: process.env.XAI_API_KEY,
-      model: spec.model,
-      temperature,
-      maxRetries: 0,
-      reasoningEffort: spec.reasoningEffort,
-    } as ConstructorParameters<typeof ChatXAI>[0] & { reasoningEffort?: string });
-  }
-  if (provider === 'google') {
-    const apiKey = process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error(`Google API key is not configured for ${spec.model}.`);
-    return new ChatGoogleGenerativeAI({ apiKey, model: spec.model, temperature, maxRetries: 0, maxOutputTokens: spec.maxTokens });
   }
   if (!process.env.OPENAI_API_KEY) throw new Error(`OpenAI API key is not configured for ${spec.model}.`);
   return new ChatOpenAI({
@@ -95,6 +73,12 @@ export function createChatModel(spec: ModelSpec): BaseChatModel {
     useResponsesApi: true,
     reasoning: spec.reasoningEffort ? { effort: spec.reasoningEffort === 'max' ? 'high' : spec.reasoningEffort } : undefined,
   } as ConstructorParameters<typeof ChatOpenAI>[0] & { reasoning?: { effort: string } });
+}
+
+/** OpenRouter's unified reasoning setting. The model's thinking stays on the server. */
+function reasoningFor(effort: ReasoningEffort | undefined) {
+  if (!effort) return { enabled: true, exclude: true };
+  return { effort: effort === 'max' ? 'high' : effort === 'minimal' ? 'low' : effort, exclude: true };
 }
 
 /** OpenRouter's Chat Completions extensions. */
