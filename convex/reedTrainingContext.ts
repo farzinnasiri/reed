@@ -97,16 +97,58 @@ export async function bodyweightTrendContext(ctx: QueryCtx, args: {
     windowStartAt: range.startAt,
   });
 
+  const sortedPoints = [...points].sort((left, right) => left.observedAt - right.observedAt);
+  const summaryLines = trend.latest
+    ? [
+        `${trend.pointCount} bodyweight point${trend.pointCount === 1 ? '' : 's'} in ${range.label}.`,
+        `Latest: ${formatNumber(trend.latest.value)} ${trend.latest.unit} (${formatDateForContext(trend.latest.observedAt, args.clientTimeZone)}).`,
+        trend.delta === null ? null : `Change: ${trend.delta >= 0 ? '+' : ''}${formatNumber(trend.delta)} ${trend.latest.unit}.`,
+        ...bodyweightExtremesLines(sortedPoints, args.clientTimeZone),
+      ].filter(Boolean)
+    : [];
+
   return {
     title: `Bodyweight trend: ${range.label}`,
-    content: trend.latest
-      ? [
-          `${trend.pointCount} bodyweight point${trend.pointCount === 1 ? '' : 's'} in ${range.label}.`,
-          `Latest: ${formatNumber(trend.latest.value)} ${trend.latest.unit}.`,
-          trend.delta === null ? null : `Change: ${trend.delta >= 0 ? '+' : ''}${formatNumber(trend.delta)} ${trend.latest.unit}.`,
-        ].filter(Boolean).join('\n')
-      : `No bodyweight entries found in ${range.label}.`,
+    content: summaryLines.length > 0 ? summaryLines.join('\n') : `No bodyweight entries found in ${range.label}.`,
   };
+}
+
+const BODYWEIGHT_JUMP_THRESHOLD_KG = 4;
+
+function bodyweightExtremesLines(
+  sorted: Array<{ observedAt: number; unit: string; value: number }>,
+  timeZone?: string,
+) {
+  if (sorted.length === 0) return [];
+  const formatPoint = (point: { observedAt: number; unit: string; value: number }) =>
+    `${formatNumber(point.value)} ${point.unit} (${formatDateForContext(point.observedAt, timeZone)})`;
+  let highIndex = 0;
+  let lowIndex = 0;
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i].value > sorted[highIndex].value) highIndex = i;
+    if (sorted[i].value < sorted[lowIndex].value) lowIndex = i;
+  }
+  const highest = sorted[highIndex];
+  const lowest = sorted[lowIndex];
+  const lines = [`Highest: ${formatPoint(highest)}.`, `Lowest: ${formatPoint(lowest)}.`];
+
+  const highNeighbors = [sorted[highIndex - 1], sorted[highIndex + 1]].filter((point): point is (typeof sorted)[number] => Boolean(point));
+  if (highNeighbors.length > 0 && highNeighbors.every(neighbor => highest.value - neighbor.value >= BODYWEIGHT_JUMP_THRESHOLD_KG)) {
+    const nextHighest = sorted.filter((_, idx) => idx !== highIndex).sort((a, b) => b.value - a.value)[0];
+    const neighborText = highNeighbors.map(formatPoint).join(' and ');
+    lines.push(
+      `Note: highest point (${formatPoint(highest)}) jumps sharply from adjacent weigh-ins (${neighborText})${nextHighest ? `; next highest is ${formatPoint(nextHighest)}` : ''}.`,
+    );
+  }
+  const lowNeighbors = [sorted[lowIndex - 1], sorted[lowIndex + 1]].filter((point): point is (typeof sorted)[number] => Boolean(point));
+  if (lowNeighbors.length > 0 && lowNeighbors.every(neighbor => neighbor.value - lowest.value >= BODYWEIGHT_JUMP_THRESHOLD_KG)) {
+    const nextLowest = sorted.filter((_, idx) => idx !== lowIndex).sort((a, b) => a.value - b.value)[0];
+    const neighborText = lowNeighbors.map(formatPoint).join(' and ');
+    lines.push(
+      `Note: lowest point (${formatPoint(lowest)}) drops sharply from adjacent weigh-ins (${neighborText})${nextLowest ? `; next lowest is ${formatPoint(nextLowest)}` : ''}.`,
+    );
+  }
+  return lines;
 }
 
 export async function exercisePerformanceHistoryContext(ctx: QueryCtx, args: {

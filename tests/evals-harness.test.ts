@@ -137,6 +137,10 @@ test('the offline ports read John through the production queries', { timeout: 60
 
   const typo = await ports.data.bodyweight({ from: '2025-11-05', to: '2025-11-05' }) as { trend: string };
   assert.match(typo.trend, /Latest: 92\.4 kg/);
+  const fullWeight = await ports.data.bodyweight({ from: '2025-10-01', to: '2026-11-11' }) as { trend: string };
+  assert.match(fullWeight.trend, /Highest: 92\.4 kg/);
+  assert.match(fullWeight.trend, /jumps sharply from adjacent weigh-ins/);
+  assert.match(fullWeight.trend, /next highest is 84\.2 kg/);
 
   const goals = await ports.data.goals('all') as { goals: string };
   assert.match(goals.goals, /10 pull-ups in one set Status: completed; completed from logged evidence/);
@@ -215,7 +219,7 @@ const call = (name: string, args: Record<string, unknown>) => new AIMessage({ co
 test('a whole case runs offline: real tools, tracer records, checks, transcript', { timeout: 60_000 }, async () => {
   const thinker = new ScriptedModel([
     call('analyze_training', { metric: 'personal_records', from: '2025-10-01', to: '2026-11-11', exercise: 'Barbell Bench Press' }),
-    new AIMessage('Best bench 85 kg x5 on 27 Sep; recent 75 kg.'),
+    new AIMessage('Best bench is 85 kg for 5 on 27 Sep; recently at 75 kg.'),
   ]);
   const voice = new ScriptedModel([new AIMessage('Your best is 85 kg for 5, on 27 September. Lately you\'re at 75.')]);
   const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });

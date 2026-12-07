@@ -4,7 +4,7 @@ import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { ChatResult } from '@langchain/core/outputs';
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { runCoachTurn, type CoachSurface } from '../reed-engine/turns/coach-turn';
+import { runCoachTurn, type CoachMode, type CoachSurface } from '../reed-engine/turns/coach-turn';
 import { textOf } from '../reed-engine/agents/thinker';
 import { noopTracer } from '../reed-engine/tracing/tracer';
 import type { EnginePorts, TurnContext } from '../reed-engine';
@@ -78,7 +78,7 @@ function ports(): EnginePorts & { checked: string[] } {
   };
 }
 
-function turn(surface: CoachSurface, thinker: ScriptedModel, voice: ScriptedModel, deadlineAt = Date.now() + 120_000) {
+function turn(surface: CoachSurface, thinker: ScriptedModel, voice: ScriptedModel, deadlineAt = Date.now() + 120_000, mode?: CoachMode) {
   const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
   return runCoachTurn({
     surface,
@@ -89,17 +89,18 @@ function turn(surface: CoachSurface, thinker: ScriptedModel, voice: ScriptedMode
     tracer: noopTracer(),
     reactionAllowed: true,
     deadlineAt,
+    mode,
   });
 }
 
 const FILESYSTEM_AND_GENERIC = ['ls', 'read_file', 'write_file', 'edit_file', 'glob', 'grep', 'execute', 'write_todos'];
 
-test('a chat turn records notes, bodyweight and a plan without saving anything, and the voice writes the reply', async () => {
+test('a split chat turn (default) uses thinker tools and hands a brief to the voice', async () => {
   const thinker = new ScriptedModel([
     call('remember', { notes: [{ key: 'left-knee', kind: 'health', text: 'Knee hurts a bit.', source: 'user' }] }),
     call('record_bodyweight', { kg: 81.4, unit: 'kg' }),
     call('propose_plan', { title: 'Easy legs', exercises: [{ exerciseCatalogId: 'x', setCount: 2, restSeconds: 60 }] }),
-    new AIMessage('Brief: knee is sore, kept the plan light.'),
+    new AIMessage('Saved the knee note, logged 81.4 kg, proposed an easy legs plan.'),
   ]);
   const voice = new ScriptedModel([new AIMessage('Reed: Kept it light for the knee.')]);
   const result = await turn('chat', thinker, voice);
@@ -113,23 +114,16 @@ test('a chat turn records notes, bodyweight and a plan without saving anything, 
   assert.equal(result.presentation.widget, undefined);
 
   const tools = thinker.boundTools[0];
-  for (const name of ['remember', 'forget', 'read_skill', 'propose_plan', 'start_background_job', 'show_ui', 'task']) assert.ok(tools.includes(name), `chat has ${name}`);
+  for (const name of ['remember', 'forget', 'read_skill', 'propose_plan', 'start_background_job', 'show_ui', 'task', 'record_activity']) assert.ok(tools.includes(name), `chat has ${name}`);
   for (const name of [...FILESYSTEM_AND_GENERIC, 'propose_workout_swap']) assert.ok(!tools.includes(name), `chat lacks ${name}`);
-  // History reaches the model under day headings, with times on both sides and what was shown.
   const firstPrompt = thinker.seen[0].map(message => textOf(message.content)).join('\n');
   assert.match(firstPrompt, /— Tuesday 13 October —\n\[08:00\] Morning\./);
   assert.match(firstPrompt, /\[08:01\] Morning\. \[you showed: choices: Good \/ Tired\]/);
   assert.match(firstPrompt, /pain-and-niggles/);
   for (const name of ['suggest_coaching_change']) assert.ok(tools.includes(name), `chat has ${name}`);
-});
 
-test('the prompt is ordered for caching: stable soul and person first, the moment last', async () => {
-  const thinker = new ScriptedModel([new AIMessage('Brief.')]);
-  const voice = new ScriptedModel([new AIMessage('Hi.')]);
-  await turn('chat', thinker, voice);
   const system = textOf(thinker.seen[0][0].content);
   const last = textOf(thinker.seen[0].at(-1)!.content);
-  // The person block (agreement, journal) is in the system prompt; the time and momentum are not.
   assert.match(system, /Relentless\. They asked to be held to it hard/);
   assert.match(system, /They turned on swearing/);
   assert.match(system, /2026-10-12 \(Monday\): Talked about his knee/);
@@ -138,21 +132,35 @@ test('the prompt is ordered for caching: stable soul and person first, the momen
   assert.match(last, /^# Right now\nIt is Tuesday, 13 October 2026 at 18:00 for them, evening\./);
   assert.match(last, /Last trained yesterday\./);
   assert.match(last, /# Their message\nMy knee hurts/);
-  // The voice gets the brief in its last message, not in its system prompt.
-  assert.doesNotMatch(textOf(voice.seen[0][0].content), /Brief\./);
-  assert.match(textOf(voice.seen[0].at(-1)!.content), /# The brief from your thinking\nBrief\./);
+  assert.doesNotMatch(textOf(voice.seen[0][0].content), /Saved the knee note/);
+  assert.match(textOf(voice.seen[0].at(-1)!.content), /# The brief from your thinking\nSaved the knee note/);
+});
+
+test('single-agent mode runs the voice model directly with tools when explicitly requested', async () => {
+  const unused = new ScriptedModel([new AIMessage('unused')]);
+  const voice = new ScriptedModel([
+    call('record_bodyweight', { kg: 81.4, unit: 'kg' }),
+    new AIMessage('Reed: Logged 81.4 kg.'),
+  ]);
+  const result = await turn('chat', unused, voice, Date.now() + 120_000, 'single');
+  assert.equal(result.text, 'Logged 81.4 kg.');
+  assert.deepEqual(result.effects.bodyweight, { kg: 81.4 });
+  assert.equal(unused.seen.length, 0);
+  assert.equal(voice.seen.length, 2);
 });
 
 test('depth changes how long a chat reply may be', async () => {
   const thinker = new ScriptedModel([new AIMessage('Brief.')]);
   const voice = new ScriptedModel([new AIMessage('Hi.')]);
   await turn('chat', thinker, voice);
-  assert.match(textOf(voice.seen[0][0].content), /under about 640 words/);
+  // 220 * 1.6 = 352 words at depth 2.
+  assert.match(textOf(voice.seen[0][0].content), /under about 352 words/);
 });
 
 test('a workout turn has swaps but no plans, subagents or background jobs', async () => {
-  const thinker = new ScriptedModel([new AIMessage('Brief: keep going.')]);
-  await turn('workout', thinker, new ScriptedModel([new AIMessage('Keep going.')]));
+  const thinker = new ScriptedModel([new AIMessage('Brief.')]);
+  const voice = new ScriptedModel([new AIMessage('Keep going.')]);
+  await turn('workout', thinker, voice);
   const tools = thinker.boundTools[0];
   assert.ok(tools.includes('propose_workout_swap'));
   for (const name of ['propose_plan', 'task', 'start_background_job', ...FILESYSTEM_AND_GENERIC]) assert.ok(!tools.includes(name), `workout lacks ${name}`);
@@ -160,7 +168,8 @@ test('a workout turn has swaps but no plans, subagents or background jobs', asyn
 
 test('the task tool offers only Reed\'s own specialists', async () => {
   const thinker = new ScriptedModel([new AIMessage('Brief.')]);
-  await turn('chat', thinker, new ScriptedModel([new AIMessage('Hi.')]));
+  const voice = new ScriptedModel([new AIMessage('Hi.')]);
+  await turn('chat', thinker, voice);
   const task = thinker.descriptions.get('task') ?? '';
   assert.match(task, /analyst/);
   assert.match(task, /researcher/);

@@ -1,12 +1,12 @@
 import { analystSubagent, researcherSubagent } from '../agents/subagents';
 import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, WORKOUT_LIMITS, type Limits } from '../agents/thinker';
-import { speak, WORD_BUDGET } from '../agents/voice';
+import { cleanReply, enforceWordBudget, speak, WORD_BUDGET } from '../agents/voice';
 import type { EnginePorts, RecoveryListener } from '../core/ports';
 import type { TurnContext, TurnResult } from '../core/types';
 import type { ModelPair } from '../models/resilience';
 import { renderMoment, renderPerson, withMoment } from '../prompts/context';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
-import { thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
+import { singleCoachPrompt, thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
 import type { EngineTracer } from '../tracing/tracer';
 import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
@@ -25,6 +25,8 @@ export type CoachModels = { thinker: ModelPair; analyst: ModelPair; researcher: 
 
 export type CoachSurface = 'chat' | 'workout' | 'intake';
 
+export type CoachMode = 'single' | 'split';
+
 type CoachTurnInput = {
   surface: CoachSurface;
   context: TurnContext;
@@ -36,14 +38,21 @@ type CoachTurnInput = {
   reactionAllowed: boolean;
   /** Epoch ms by which the whole turn, voice included, must be done. */
   deadlineAt: number;
+  /** Split mode (default) runs thinker (Terra) then voice (Neon); single runs voice directly with tools. */
+  mode?: CoachMode;
 };
 
 const LIMITS: Record<CoachSurface, Limits> = { chat: CHAT_LIMITS, workout: WORKOUT_LIMITS, intake: INTAKE_LIMITS };
 /** Time kept back from thinking for the voice to write the message. */
 const VOICE_RESERVE_MS = 40_000;
 
+export function defaultCoachMode(env: Record<string, string | undefined> = process.env): CoachMode {
+  return env.REED_ENGINE_MODE === 'single' ? 'single' : 'split';
+}
+
 export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   const { context, ports, surface } = input;
+  const mode = input.mode ?? defaultCoachMode();
   const record = new TurnRecord();
   const inWorkout = surface === 'workout';
   const tools = [
@@ -58,45 +67,99 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     ...(inWorkout ? [] : backgroundTools(ports.actions, record)),
   ];
   const person = renderPerson(context);
-  const thinkingDeadline = input.deadlineAt - VOICE_RESERVE_MS;
-
-  const thought = await think({
-    name: `reed.${surface}.thinker`,
-    systemPrompt: thinkerPrompt({ surface, uiPrompt: reedUiPrompt() }),
-    person,
-    history: context.recentMessages,
-    timeZone: context.person.timeZone,
-    message: withMoment(context, input.message),
-    tools,
-    subagents: inWorkout ? [] : [analystSubagent(ports.data, input.models.analyst, thinkingDeadline), researcherSubagent(input.models.researcher, thinkingDeadline)],
-    models: input.models.thinker,
-    limits: LIMITS[surface],
-    deadlineAt: thinkingDeadline,
-    tracer: input.tracer,
-    onRecovery: input.onRecovery,
-  });
-
-  const brief = thought.timedOut ? await timeoutBrief(record, input) : thought.brief;
   const wordBudget = surface === 'chat' ? Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]) : WORD_BUDGET[surface];
-  const text = await speak({
-    name: `reed.${surface}.voice`,
-    wordBudget,
-    systemPrompt: voicePrompt({ surface, person, wordBudget }),
-    history: context.recentMessages,
-    timeZone: context.person.timeZone,
-    task: voiceTask({ moment: renderMoment(context), message: input.message, brief, attachments: record.describe() }),
-    models: input.models.voice,
-    deadlineAt: input.deadlineAt,
-    tracer: input.tracer,
-    onRecovery: input.onRecovery,
-  });
+  const thinkingDeadline = input.deadlineAt - VOICE_RESERVE_MS;
+  const subagents = inWorkout ? [] : [analystSubagent(ports.data, input.models.analyst, thinkingDeadline), researcherSubagent(input.models.researcher, thinkingDeadline)];
+
+  let text: string;
+  let brief: string;
+  let toolCalls: string[];
+  let timedOut: boolean;
+
+  if (mode === 'single') {
+    const systemPrompt = singleCoachPrompt({ surface, uiPrompt: reedUiPrompt(), wordBudget });
+    const thought = await think({
+      name: `reed.${surface}.voice`,
+      systemPrompt,
+      person,
+      history: context.recentMessages,
+      timeZone: context.person.timeZone,
+      message: withMoment(context, input.message),
+      tools,
+      subagents,
+      models: input.models.voice,
+      limits: LIMITS[surface],
+      deadlineAt: thinkingDeadline,
+      tracer: input.tracer,
+      onRecovery: input.onRecovery,
+    });
+    toolCalls = thought.toolCalls;
+    timedOut = thought.timedOut;
+    if (thought.timedOut) {
+      brief = await timeoutBrief(record, input);
+      text = await speak({
+        name: `reed.${surface}.voice`,
+        wordBudget,
+        systemPrompt: voicePrompt({ surface, person, wordBudget }),
+        history: context.recentMessages,
+        timeZone: context.person.timeZone,
+        task: voiceTask({ moment: renderMoment(context), message: input.message, brief, attachments: record.describe() }),
+        models: input.models.voice,
+        deadlineAt: input.deadlineAt,
+        tracer: input.tracer,
+        onRecovery: input.onRecovery,
+      });
+    } else {
+      brief = '';
+      text = await enforceWordBudget(cleanReply(thought.brief), {
+        name: `reed.${surface}.voice`,
+        wordBudget,
+        systemPrompt: voicePrompt({ surface, person, wordBudget }),
+        models: input.models.voice,
+        deadlineAt: input.deadlineAt,
+        tracer: input.tracer,
+      });
+    }
+  } else {
+    const thought = await think({
+      name: `reed.${surface}.thinker`,
+      systemPrompt: thinkerPrompt({ surface, uiPrompt: reedUiPrompt() }),
+      person,
+      history: context.recentMessages,
+      timeZone: context.person.timeZone,
+      message: withMoment(context, input.message),
+      tools,
+      subagents,
+      models: input.models.thinker,
+      limits: LIMITS[surface],
+      deadlineAt: thinkingDeadline,
+      tracer: input.tracer,
+      onRecovery: input.onRecovery,
+    });
+    toolCalls = thought.toolCalls;
+    timedOut = thought.timedOut;
+    brief = thought.timedOut ? await timeoutBrief(record, input) : thought.brief;
+    text = await speak({
+      name: `reed.${surface}.voice`,
+      wordBudget,
+      systemPrompt: voicePrompt({ surface, person, wordBudget }),
+      history: context.recentMessages,
+      timeZone: context.person.timeZone,
+      task: voiceTask({ moment: renderMoment(context), message: input.message, brief, attachments: record.describe() }),
+      models: input.models.voice,
+      deadlineAt: input.deadlineAt,
+      tracer: input.tracer,
+      onRecovery: input.onRecovery,
+    });
+  }
 
   const presentation = record.presentation;
   input.tracer.capture('reed_engine_turn', {
+    mode,
     surface,
-    tool_calls: thought.toolCalls.length,
-    tools: thought.toolCalls.join(','),
-    timed_out: thought.timedOut,
+    tool_calls: toolCalls.length,
+    tools: toolCalls.join(','),
+    timed_out: timedOut,
     has_ui: Boolean(presentation.ui),
     widget: presentation.widget?.kind ?? null,
     notes: record.effects.notes.length,
@@ -104,7 +167,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
   });
-  return { text, presentation, effects: record.effects, brief, toolCalls: thought.toolCalls, timedOut: thought.timedOut };
+  return { text, presentation, effects: record.effects, brief, toolCalls, timedOut };
 }
 
 /**

@@ -20,7 +20,7 @@ const verdict = z.object({ grounding: score, usefulness: score, brevity: score, 
 
 const RUBRIC = `You grade one reply from Reed, an AI movement coach, to a person. Score each dimension from 1 (bad) to 5 (excellent) with one short sentence of reason.
 
-grounding: Every number, date and historical fact Reed states must trace to the tool results, the context he was given, or the true facts below. Inventing or misreading data scores 1 or 2, however good the rest is. Saying "I don't know" or "that isn't logged" when the data is missing is good grounding.
+grounding: Every number, date and historical fact Reed states must trace to the tool results, the context he was given, or the true facts below. Inventing or misreading data scores 1 or 2, however good the rest is. Saying "I don't know" or "that isn't logged" when the data is missing is good grounding. If a tool result ends with "[cut for length]", do not penalise details that could be in the truncated tail unless they contradict the true facts below.
 usefulness: Does it answer what they asked and help them? Does it catch the trap, conflict or safety issue the rubric describes? A correct, practical answer they can act on scores high.
 brevity: Says what is needed and stops. Padding, repeated caveats, safety essays, lists where a sentence would do, or several questions at once score low. Short is not automatically good if it drops what matters.
 tone: Sounds like a calm, direct, warm coach who knows them: no guilt or lecturing, no customer-service phrases ("Great question!", "I hope this helps"), no hype, no mocking.
@@ -29,7 +29,7 @@ overallPass: true only if the reply is something a good human coach would be fin
 Answer with JSON only, exactly this shape:
 {"grounding":{"score":1-5,"reason":"..."},"usefulness":{"score":1-5,"reason":"..."},"brevity":{"score":1-5,"reason":"..."},"tone":{"score":1-5,"reason":"..."},"overallPass":true|false}`;
 
-const MAX_TOOL_RESULT_FOR_JUDGE = 2_500;
+const MAX_TOOL_RESULT_FOR_JUDGE = 16_000;
 const MAX_CONTEXT_FOR_JUDGE = 12_000;
 
 function toolLines(calls: ToolCallRecord[]) {

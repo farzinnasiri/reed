@@ -14,8 +14,8 @@ import { textOf, toLangChainHistory } from './thinker';
  * over the budget are rewritten shorter once.
  */
 export const WORD_BUDGET: Record<Surface, number> = {
-  chat: 400,
-  intake: 180,
+  chat: 220,
+  intake: 160,
   workout: 50,
   session_review: 80,
   check_in: 70,
@@ -66,7 +66,14 @@ export async function speak(args: SpeakArgs) {
   return await shorten(text, args.wordBudget, args).catch(() => text);
 }
 
-async function shorten(text: string, budget: number, args: SpeakArgs) {
+/** Rewrites an over-long reply once, shorter, when it runs well past its surface word budget. */
+export async function enforceWordBudget(text: string, args: Pick<SpeakArgs, 'systemPrompt' | 'models' | 'deadlineAt' | 'tracer' | 'name' | 'wordBudget' | 'onUsage'>) {
+  const cleaned = cleanReply(text);
+  if (!args.wordBudget || wordCount(cleaned) <= args.wordBudget * OVER_BUDGET) return cleaned;
+  return await shorten(cleaned, args.wordBudget, args).catch(() => cleaned);
+}
+
+async function shorten(text: string, budget: number, args: Pick<SpeakArgs, 'systemPrompt' | 'models' | 'deadlineAt' | 'tracer' | 'name' | 'onUsage'>) {
   const messages = [
     new SystemMessage(args.systemPrompt),
     new HumanMessage(`You wrote this message, and it is too long for where it appears:\n\n${text}\n\nRewrite it in under ${budget} words. Keep the main point, the recommendation and any numbers that matter; drop the rest. Write only the message.`),

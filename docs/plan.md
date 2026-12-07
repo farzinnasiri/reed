@@ -63,25 +63,21 @@ Refused: streaks, points and badges, readiness scores, persistent multi-week pro
 
 ## Milestones
 
-### M0: ground truth (first, about one week)
+### M0: ground truth — **Done (2026-12-07)**
 
-Without this, every later change is a guess.
+1. **Eval harness** (`evals/`): offline replay against John (fixed seed bugs in `convex/devSeedAthlete.ts`, BM25 `convex-test` patch) and Alex snapshots, 28 core cases, hard checks + LLM judge (`openai/gpt-6.1-terra`), readable transcripts + `pnpm run evals:diff`.
+2. **Baseline** recorded in `evals/baselines/2026-12-07-sentinel.{json,md}` (`john-a02`, `a03`, `a08`, `a10`, `b13`, `alex-03`, `alex-04`): 2/7 all hard checks (32/38), 4/7 judge pass, p50 22.1 s / p95 63.7 s, `$0.0469`/engine turn.
+3. **In-app "Off" flag** (`reedEvalFlags`, `components/reed/message-off-flag.tsx`, `pnpm run evals:pull`) saves the turn + correction note as a flagged eval case.
+4. **Keys & dictation:** moved dictation entirely on-device (Apple `SpeechAnalyzer` on iOS, on-device `SpeechRecognizer` on Android 13+), hid dictation on web, removed `/speech/transcribe` and OpenAI speech. `OPENAI_API_KEY` is no longer required anywhere.
 
-1. **Eval harness** (`evals/`): replay scripted conversations against a fixed persona snapshot without writing to anyone's real chat or memory. Start from John (the seed generator knows every true fact) and add a founder-like persona. Hard checks: no em dashes, no number that doesn't trace to a tool result, at most one open question, word budget, latency. An LLM judge with a written rubric for usefulness, brevity and tone, checked against 20–30 replies the owner labels by hand. Store transcripts, so diffs between runs are readable. Fold the 53 red-team probes in as cases.
-2. **Baseline** the current engine on it: score, latency and cost per turn.
-3. **An "off" reaction** on any Reed message in the app that saves the turn and the owner's correction as a new eval case.
-4. **Keys:** top up the OpenAI key or move dictation to another provider; remove the dead Google, xAI and Langfuse variables from the deployment.
+### M1: Reed notices — **Landed (2026-12-07)**
 
-### M1: Reed notices
-
-The bet: from sparse evidence, Reed keeps an accurate picture of a scattered life and brings up the one relevant thing at the right time.
-
-1. **Consolidate memory into evidence, beliefs, journeys and person** (schema change with a migration; the owner's and test accounts' data must come across, including the legacy summaries).
-2. **Record any activity from conversation** as evidence ("wakeboarded two hours Saturday" becomes evidence with an inferred load and body regions, shown as a correctable card).
-3. **The Map:** a calm view of journeys (leading, supporting, dormant) with Reed's one-line belief about each, correctable in one tap. It opens from home; it is not a tab.
-4. **Prompt rework against the evals:** shrink `SOUL.md` to the character and the convictions that change behaviour (drop the book-by-book citations the model will parrot); move situational rules into skills; tell the newer models less and test more. Decide with evals whether the thinker/voice split earns its latency: try a single agent that can send one to three messages, with the voice model writing.
-5. **Latency budget:** first visible response under about 8 s for a simple message. Stream or show the first message while deeper work continues.
-6. **Speaking gate with an attention budget:** a background thinker runs on events (new evidence, a quiet week, a season boundary), writes candidate messages, and a gate decides whether to send. Ignored messages shrink the budget. Silence is the most common output. This replaces the 3/7/10-day outreach poll.
+1. **Memory consolidation** (`convex/evidence.ts`, `beliefs.ts`, `journeys.ts`, `personModels.ts`, `memoryConsolidation.ts`): migrated all 9 dev profiles (62 beliefs, 18 journeys, 0 failures) while preserving the owner's summer history. Fixed `findExercise` ranking, `userNotes` in app timeline, `coverage` metadata on clamped ranges, and `bodyweight_trend` min/max/outlier reporting.
+2. **Activity from conversation** (`record_activity` tool + `ActivityEvidenceCard` inline widget): non-gym sports count in weekly load, consistency, momentum, and training summary, and are one-tap editable/removable.
+3. **The Map** (`app/(app)/map.tsx`, `components/home/map-page-surface.tsx`): calm view of journeys (leading, supporting, seasonal, dormant) with one-line beliefs, focus-shift proposals, and one-tap editing, opened from Home beside History.
+4. **Prompt rework & single-agent benchmark:** shrunk `SOUL.md` (~3,100 → ~750 words, dropped citations), tightened `WORD_BUDGET.chat` (400 → 220), added single-question & anti-overgeneralization rules. Benchmarked `REED_ENGINE_MODE=single` (`evals/baselines/2026-12-07-m1-single-agent.md`): hard checks jumped 28.6% → 85.7% (37/38), but single-agent Gemini 4 Neon cost +44% more (`$0.0676` vs `$0.0469`/turn) and reasoned worse on multi-step data queries than Terra, so `split` remains default with `REED_ENGINE_MODE=single` kept as an opt-in flag. *(Next eval checkpoint: re-run sentinel on default `split` + shrunk prompts + `bodyweight_trend` fix once OpenRouter budget is topped up.)*
+5. **Latency budget:** single-agent experiment showed serial tool calls (not just voice handoff) dominate latency; next step (streaming first line / visible progress) stays tracked alongside M2 / Frontend reliability.
+6. **Speaking gate with attention budget** (`reed-engine/speaking-gate.ts`, `convex/speakingGate*.ts`): event-driven candidate evaluation + shrinking weekly allowance when ignored, replacing the 3/7/10-day outreach poll.
 
 Measure: weekly belief audit by the owner (at least 80% right), proactive messages answered or rated useful (at least 50%), zero invented numbers in evals.
 

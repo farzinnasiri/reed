@@ -1,6 +1,6 @@
 # Coach models
 
-Reed has one engine in `reed-engine/`, hosted by `convex/reedEngine.ts`. It runs the thinker and its tools first, then a voice writes the final reply. `reed-engine/models/provider.ts` builds the LangChain model from a name: `vendor/model` goes through OpenRouter, a bare `gpt-*` name straight to OpenAI. See [the engine README](../reed-engine/README.md).
+Reed has one engine in `reed-engine/`, hosted by `convex/reedEngine.ts`. By default it runs the thinker (GPT-6.1 Terra) and its tools first, then a voice (Gemini 4 Neon) writes the final reply; setting `REED_ENGINE_MODE=single` runs the voice model directly with tools (benchmarked on 2026-12-07 in `evals/baselines/2026-12-07-m1-single-agent.md` — single-agent Gemini 4 Neon cost +44% more per turn on multi-tool lookups and reasoned less accurately than Terra, so split remains the default). `reed-engine/models/provider.ts` builds the LangChain model from a name: `vendor/model` goes through OpenRouter, a bare `gpt-*` name straight to OpenAI. See [the engine README](../reed-engine/README.md).
 
 ## Which model does what
 

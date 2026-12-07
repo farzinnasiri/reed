@@ -35,7 +35,7 @@ together with everything the turn recorded: notes, a plan or swap, a bodyweight,
 A turn that fails, times out or is replaced by a retry changes nothing: the effects ride on the
 message. Each reply carries an attempt number; a result from an older attempt is discarded.
 
-Two models on purpose: the one that reasons best is not the one that sounds most like Reed.
+Two models on purpose (default `REED_ENGINE_MODE=split`): the one that reasons best across multi-step tool calls (GPT-6.1 Terra) is cheaper and sharper than running Gemini 4 Neon through multi-turn tool loops, while Gemini 4 Neon sounds most like Reed. `REED_ENGINE_MODE=single` runs the voice model directly with tools for benchmarking.
 
 ## Layout
 
