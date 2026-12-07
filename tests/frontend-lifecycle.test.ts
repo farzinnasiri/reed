@@ -83,7 +83,6 @@ test('muting a running rest timer replaces its notification without changing the
       'react-native': { Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
       '@/design/sound-feedback': { useSoundPreference: () => ({ ready: true, enabled: soundEnabled }) },
       '@/lib/rest-alert-definition': { restCompleteAlert: { sound: 'rest.wav' }, silentRestCompleteAlert: { sound: null } },
-      '@/lib/rest-timer-alerts': { ensureRestTimerAlertPermissionsAsync: async () => 'granted' },
       '@/lib/client-observability': observability,
       [process.cwd() + '/lib/client-observability.ts']: observability,
       '@/lib/background-alerts': {
