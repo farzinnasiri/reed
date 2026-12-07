@@ -227,12 +227,13 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
 /** Convex validators reject `undefined` inside arrays and objects; send only what is set. */
 export function toEffectsArg(effects: TurnEffects) {
   return {
-    notes: effects.notes.map(note => ({ key: note.key, kind: note.kind, text: note.text, confidence: note.confidence, source: note.source, ...(note.evidence ? { evidence: note.evidence } : {}), ...(note.dueOn ? { dueOn: note.dueOn } : {}) })),
+    notes: effects.notes.map(note => ({ key: note.key, kind: note.kind, text: note.text, confidence: note.confidence, source: note.source, ...(note.evidence ? { evidence: note.evidence } : {}), ...(note.dueOn ? { dueOn: note.dueOn } : {}), ...(note.until ? { until: note.until } : {}) })),
     retire: effects.retire,
     jobs: effects.jobs,
     ...(effects.plan ? { plan: effects.plan } : {}),
     ...(effects.workoutSwap ? { workoutSwap: effects.workoutSwap } : {}),
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
+    ...(effects.activities?.length ? { activities: effects.activities.map(({ durationMinutes, ...activity }) => ({ ...activity, ...(durationMinutes ? { durationMinutes } : {}) })) } : {}),
   };
 }
 

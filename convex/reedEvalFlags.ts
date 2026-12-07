@@ -5,6 +5,8 @@ import { requireViewerProfile } from './profiles';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { isInternalArtifactMessage } from './reed';
 import { replySurface } from './reedEngineBudget';
+import { beliefAsNote } from './beliefs';
+import { loadPersonModel } from './memoryConsolidation';
 import { isThinkingPrelude } from '../domains/reed/message-semantics';
 import type { EvalFlagSnapshot, EvalSurface } from './reedEvalFlagValues';
 
@@ -124,6 +126,20 @@ function surfaceOf(reply: Doc<'reedMessages'>, user: Doc<'reedMessages'> | null)
   return user ? replySurface(user) : 'chat';
 }
 
+/** The notes and picture Reed carried for this person, from whichever memory tables they use. */
+async function activeMemory(ctx: MutationCtx, profileId: Id<'profiles'>) {
+  const person = await loadPersonModel(ctx, profileId);
+  if (person) {
+    const beliefs = await ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(ACTIVE_NOTES);
+    return { notes: beliefs.map(beliefAsNote), mentalModel: person.summary.trim() || undefined };
+  }
+  const [notes, models] = await Promise.all([
+    ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(ACTIVE_NOTES),
+    ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(1),
+  ]);
+  return { notes, mentalModel: models[0]?.content };
+}
+
 async function captureTurn(ctx: MutationCtx, reply: Doc<'reedMessages'>): Promise<{ userMessageId: Id<'reedMessages'> | null; snapshot: EvalFlagSnapshot }> {
   // Enough rows to find the message it answered and ten lines before it, past preludes and artifacts.
   const before = (await ctx.db.query('reedMessages')
@@ -135,12 +151,9 @@ async function captureTurn(ctx: MutationCtx, reply: Doc<'reedMessages'>): Promis
   const user = userIndex >= 0 ? before[userIndex] : null;
   const earlier = before.slice(userIndex + 1, userIndex + 1 + RECENT_MESSAGES).reverse();
 
-  const [notes, models, timeZone] = await Promise.all([
-    ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', reply.profileId).eq('status', 'active')).take(ACTIVE_NOTES),
-    ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', reply.profileId)).order('desc').take(1),
-    loadProfileTimeZone(ctx, reply.profileId),
-  ]);
-  const mentalModel = models[0]?.content.slice(0, MENTAL_MODEL_MAX_CHARS);
+  const [memory, timeZone] = await Promise.all([activeMemory(ctx, reply.profileId), loadProfileTimeZone(ctx, reply.profileId)]);
+  const { notes } = memory;
+  const mentalModel = memory.mentalModel?.slice(0, MENTAL_MODEL_MAX_CHARS);
 
   return {
     userMessageId: user?._id ?? null,

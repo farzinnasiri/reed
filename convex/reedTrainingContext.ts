@@ -1,6 +1,6 @@
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 import type { QueryCtx } from './_generated/server';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import type { ReedContextBlock, ReedTimeRange } from './reedContextTypes';
 import { resolveReedTimeRange } from './reedContextTime';
 import { summarizeTrainingWindow } from '../domains/trainingKnowledge/trainingHistory';
@@ -117,7 +117,7 @@ export async function exercisePerformanceHistoryContext(ctx: QueryCtx, args: {
   range: ReedTimeRange;
 }): Promise<ReedContextBlock> {
   const range = resolveReedTimeRange({ now: args.clientNow, range: args.range, timeZone: args.clientTimeZone });
-  const exercise = await findExercise(ctx, args.exerciseQuery);
+  const exercise = await findExercise(ctx, args.exerciseQuery, args.profileId);
   if (!exercise) {
     return { title: `Exercise history: ${args.exerciseQuery}`, content: `No matching exercise found for "${args.exerciseQuery}".` };
   }
@@ -333,20 +333,108 @@ async function loadTrainingTargetsForContext(
     .take(limit);
 }
 
-export async function findExercise(ctx: QueryCtx, query: string) {
-  const normalized = query.trim().toLowerCase();
+const EXERCISE_CANDIDATES = 25;
+
+/** Lowercase words without punctuation: "Pull-Up" and "pull up" both become "pull up". */
+export function normalizeExerciseName(value: string) {
+  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * The exercise a name refers to. Full-text search only returns candidates (its first hit for
+ * "Pull-Up" is "Explosive Pull-Up"), so they are ranked here: an exact name, an exact alias, the
+ * same words without punctuation, then something this person actually logs, then the shortest
+ * name that starts with the words, then search order.
+ */
+export async function findExercise(ctx: QueryCtx, query: string, profileId?: Id<'profiles'>) {
+  const trimmed = query.trim();
+  const normalized = normalizeExerciseName(trimmed);
   if (!normalized) return null;
   const searchResults = await ctx.db
     .query('exerciseCatalog')
     .withSearchIndex('search_text', q => q.search('searchText', normalized).eq('isSupportedInLiveSession', true))
-    .take(1);
-  if (searchResults[0]) return searchResults[0];
+    .take(EXERCISE_CANDIDATES);
+  // An exact name can rank below longer names in search; look it up directly as typed and in title case.
+  const titleCase = trimmed.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_match, lead: string, letter: string) => `${lead}${letter.toUpperCase()}`);
+  const direct = await Promise.all([...new Set([trimmed, titleCase])].map(name => ctx.db
+    .query('exerciseCatalog')
+    .withIndex('by_supported_in_live_session_and_name', q => q.eq('isSupportedInLiveSession', true).eq('name', name))
+    .first()));
+  const candidates = [...direct.filter((row): row is Doc<'exerciseCatalog'> => row !== null), ...searchResults]
+    .filter((row, index, rows) => rows.findIndex(other => other._id === row._id) === index);
+
+  const lower = trimmed.toLowerCase();
+  const compact = normalized.replace(/ /g, '');
+  const byName = candidates.find(row => row.name.toLowerCase() === lower);
+  if (byName) return byName;
+  const byAlias = candidates.find(row => row.aliases.some(alias => alias.toLowerCase() === lower));
+  if (byAlias) return byAlias;
+  const sameWords = candidates.find(row => [row.name, ...row.aliases].some(name => {
+    const words = normalizeExerciseName(name);
+    return words === normalized || words.replace(/ /g, '') === compact;
+  }));
+  if (sameWords) return sameWords;
+
+  // Past this point a candidate must have a word starting with each word asked for, so "pull up"
+  // never resolves to an upright row just because they log one.
+  const tokens = normalized.split(' ');
+  const relevant = candidates.filter(row => {
+    const words = [row.name, ...row.aliases].map(normalizeExerciseName).join(' ').split(' ');
+    return tokens.every(token => words.some(word => word.startsWith(token)));
+  });
+  if (profileId && relevant.length > 0) {
+    const used = await recentUse(ctx, profileId, relevant);
+    if (used) return used;
+  }
+  const startsWith = relevant
+    .filter(row => normalizeExerciseName(row.name).startsWith(normalized))
+    .sort((left, right) => left.name.length - right.name.length)[0];
+  if (startsWith) return startsWith;
+  if (relevant[0]) return relevant[0];
 
   const supported = await ctx.db
     .query('exerciseCatalog')
     .withIndex('by_supported_in_live_session', q => q.eq('isSupportedInLiveSession', true))
     .take(200);
-  return supported.find(exercise => exercise.name.toLowerCase().includes(normalized) || exercise.aliases.some(alias => alias.toLowerCase().includes(normalized))) ?? null;
+  // No candidate has every word (often a spelling without spaces, "pullup", or an alias search
+  // doesn't index): same letters first, then the shortest name containing them.
+  const letters = (name: string) => normalizeExerciseName(name).replace(/ /g, '');
+  const names = (exercise: Doc<'exerciseCatalog'>) => [exercise.name, ...exercise.aliases];
+  return supported.find(exercise => names(exercise).some(name => letters(name) === compact))
+    ?? supported
+      .filter(exercise => names(exercise).some(name => normalizeExerciseName(name).includes(normalized) || letters(name).includes(compact)))
+      .sort((left, right) => left.name.length - right.name.length)[0]
+    // Nothing contains every word (a typo): search's best guess, as before.
+    ?? candidates[0]
+    ?? null;
+}
+
+const RECENT_USE_WINDOW_MS = 90 * 86_400_000;
+const RECENT_USE_CAP = 100;
+
+/**
+ * Of these exercises, the one this person did most in their last 90 days of logging (ties go to
+ * the most recent), or null if they logged none of them. Recency alone would pick whatever came
+ * last in their latest workout.
+ */
+async function recentUse(ctx: QueryCtx, profileId: Id<'profiles'>, rows: Doc<'exerciseCatalog'>[]) {
+  const latest = await Promise.all(rows.map(async row => (await ctx.db
+    .query('activityLogs')
+    .withIndex('by_profile_id_and_exercise_catalog_id_and_logged_at', q => q.eq('profileId', profileId).eq('exerciseCatalogId', row._id))
+    .order('desc')
+    .first())?.loggedAt ?? 0));
+  const newest = Math.max(...latest);
+  if (newest <= 0) return null;
+  const since = newest - RECENT_USE_WINDOW_MS;
+  const scored = await Promise.all(rows.map(async (row, index) => ({
+    row,
+    at: latest[index],
+    count: latest[index] < since ? 0 : (await ctx.db
+      .query('activityLogs')
+      .withIndex('by_profile_id_and_exercise_catalog_id_and_logged_at', q => q.eq('profileId', profileId).eq('exerciseCatalogId', row._id).gte('loggedAt', since))
+      .take(RECENT_USE_CAP)).length,
+  })));
+  return scored.filter(entry => entry.count > 0).sort((a, b) => b.count - a.count || b.at - a.at)[0]?.row ?? null;
 }
 
 export async function loadExerciseMap(ctx: QueryCtx, ids: Id<'exerciseCatalog'>[]) {

@@ -9,6 +9,19 @@ import { reedWidgetValidator } from './reedWidgets';
 import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
 import { speakingBudgetsTable, speakingCandidatesTable } from './speakingGateValues';
 import {
+  beliefConfidence,
+  beliefScope,
+  beliefSource,
+  beliefStatus,
+  evidenceConfidence,
+  evidenceKind,
+  evidenceSource,
+  evidenceStatus,
+  journeyStatus,
+  perceivedLoad,
+} from './memoryModelValues';
+import { noteKind } from './reedEngineValues';
+import {
   activeProcessValidator,
   exerciseModifierCapabilitiesValidator,
   exerciseSetupModifiersValidator,
@@ -445,6 +458,102 @@ export default defineSchema({
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_key', ['profileId', 'key'])
     .searchIndex('search_text', { searchField: 'text', filterFields: ['profileId', 'status'] }),
+  // The consolidated memory model (docs/plan.md). The legacy tables above and below stay until
+  // every profile is migrated (memoryConsolidation.ts); a profile with a personModels row reads
+  // and writes these, one without it still reads the legacy tables.
+  //
+  // Evidence: anything that happened or was observed, outside the structured workout logger
+  // (a wakeboarding afternoon told in chat). Correctable: corrections keep the row.
+  evidence: defineTable({
+    profileId: v.id('profiles'),
+    kind: evidenceKind,
+    title: v.string(),
+    summary: v.string(),
+    activityType: v.optional(v.string()),
+    observedAt: v.number(),
+    durationMinutes: v.optional(v.number()),
+    perceivedLoad,
+    bodyRegions: v.array(v.string()),
+    source: evidenceSource,
+    confidence: evidenceConfidence,
+    sourceMessageId: v.optional(v.id('reedMessages')),
+    sessionId: v.optional(v.id('liveSessions')),
+    // corrected: the person changed what Reed recorded (it still counts). removed: it didn't happen.
+    status: evidenceStatus,
+    correctedNote: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_observed_at', ['profileId', 'observedAt'])
+    .index('by_profile_id_and_status_and_observed_at', ['profileId', 'status', 'observedAt'])
+    .index('by_source_message_id', ['sourceMessageId']),
+  // Beliefs: what Reed thinks about the person, with confidence. One row per key. Replaces
+  // reedMemoryNotes; the person's edits and removals always win over Reed's inferences.
+  beliefs: defineTable({
+    profileId: v.id('profiles'),
+    key: v.string(),
+    scope: beliefScope,
+    journeySlug: v.optional(v.string()),
+    // The note kind it was written as. Keeps the prompt's grouping identical until the prompt
+    // rework (M1.4) groups by scope instead.
+    kind: v.optional(noteKind),
+    statement: v.string(),
+    confidence: beliefConfidence,
+    evidenceSummary: v.optional(v.string()),
+    whatWouldChangeIt: v.optional(v.string()),
+    source: beliefSource,
+    editedByPerson: v.optional(v.boolean()),
+    // Commitment notes: the local day it is due, until commitments get their own table (M3).
+    dueOn: v.optional(v.string()),
+    until: v.optional(v.string()),
+    asOf: v.optional(v.string()),
+    status: beliefStatus,
+    retiredBy: v.optional(v.union(v.literal('person'), v.literal('reed'))),
+    retiredReason: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_status', ['profileId', 'status'])
+    .index('by_profile_id_and_key', ['profileId', 'key'])
+    .index('by_profile_id_and_scope_and_status', ['profileId', 'scope', 'status'])
+    .searchIndex('search_text', { searchField: 'statement', filterFields: ['profileId', 'status'] }),
+  // Journeys: the long-running threads of a person's movement life, shown as the Map.
+  journeys: defineTable({
+    profileId: v.id('profiles'),
+    slug: v.string(),
+    title: v.string(),
+    status: journeyStatus,
+    // A focus shift Reed noticed but the person hasn't confirmed: one tap confirms or dismisses.
+    proposedStatus: v.optional(journeyStatus),
+    proposalReason: v.optional(v.string()),
+    beliefLine: v.string(),
+    confidence: beliefConfidence,
+    limiter: v.optional(v.string()),
+    trackingMetric: v.optional(v.string()),
+    evidenceSummary: v.optional(v.string()),
+    lastEvidenceAt: v.number(),
+    editedByPerson: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_slug', ['profileId', 'slug'])
+    .index('by_profile_id_and_status', ['profileId', 'status'])
+    .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
+  // The person in plain words, always loaded. One row per profile; its existence marks the
+  // profile as migrated to the consolidated memory model.
+  personModels: defineTable({
+    profileId: v.id('profiles'),
+    // Reed's picture of them (was the latest reedCoachMentalModels revision).
+    summary: v.string(),
+    values: v.optional(v.string()),
+    howToTalk: v.optional(v.string()),
+    constraints: v.optional(v.string()),
+    levers: v.optional(v.string()),
+    editedByPerson: v.optional(v.boolean()),
+    // How many revisions of the picture there have been, legacy ones included.
+    sourceRevision: v.number(),
+    updatedAt: v.number(),
+  }).index('by_profile_id', ['profileId']),
   // Reed's journal: one entry per local day they talked, in his words. Replaces the rolling
   // conversation summary; recent days are in context, older ones are found with recall.
   reedJournalEntries: defineTable({

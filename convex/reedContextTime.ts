@@ -5,6 +5,8 @@ export type ResolvedReedTimeRange = {
   endAt: number;
   label: string;
   startAt: number;
+  /** The first day asked for, when it was earlier than reads allow and the window starts later. */
+  clampedFrom?: string;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -39,7 +41,8 @@ export function resolveReedTimeRange(args: {
       const [start, end] = first <= last ? [first, last] : [last, first];
       // A little over a year keeps reads bounded while allowing year-on-year questions.
       const clampedStart = Math.max(start, end - 400);
-      return window(`${isoDay(clampedStart)} to ${isoDay(end)}`, clampedStart, end + 1);
+      const resolved = window(`${isoDay(clampedStart)} to ${isoDay(end)}`, clampedStart, end + 1);
+      return clampedStart > start ? { ...resolved, clampedFrom: isoDay(start) } : resolved;
     }
     case 'last_n_weeks': {
       const weeks = clampInteger(args.range.weeks, 1, 26);

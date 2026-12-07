@@ -23,8 +23,10 @@ async function fixture() {
 
 const note = (key: string, text: string, source: 'user' | 'inferred', extra: Record<string, unknown> = {}) => ({ key, kind: 'fact' as const, text, confidence: 0.8, source, ...extra });
 
+/** A note as it is stored now: a belief (memory is migrated on its first write), read in note words. */
 async function noteRow(t: Awaited<ReturnType<typeof fixture>>['t'], profileId: Id<'profiles'>, key: string) {
-  return await t.run(ctx => ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', key)).first());
+  const belief = await t.run(ctx => ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', key)).first());
+  return belief && { ...belief, text: belief.statement };
 }
 
 const reflection = (profileId: Id<'profiles'>, notesToSave: Array<{ key: string; text: string }>, notesToRetire: Array<{ key: string; reason: string }> = []) => ({
@@ -123,6 +125,8 @@ test('deleting the account deletes what Reed wrote down and his pending work', a
   await t.mutation(internal.profiles.deleteByAuthUserId, { authUserId: 'test|viewer' });
   expect(await t.run(ctx => ctx.db.query('reedJournalEntries').take(5))).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query('reedMemoryNotes').take(5))).toHaveLength(0);
+  expect(await t.run(ctx => ctx.db.query('beliefs').take(5))).toHaveLength(0);
+  expect(await t.run(ctx => ctx.db.query('personModels').take(5))).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query('reedEngineJobs').take(5))).toHaveLength(0);
 });
 

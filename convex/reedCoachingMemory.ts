@@ -145,10 +145,11 @@ const reconciliationArgs = {
   sourceThroughAt: v.number(),
 };
 
+/** Saves a reflection. False when a newer one already landed and this one was dropped. */
 export async function saveReconciliation(ctx: MutationCtx, args: ObjectType<typeof reconciliationArgs>) {
   const previous = await ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', args.profileId)).unique();
   // An older run finishing after a newer one must not rewrite journeys or the model.
-  if (previous && args.sourceThroughAt < previous.lastSourceThroughAt) return;
+  if (previous && args.sourceThroughAt < previous.lastSourceThroughAt) return false;
   const now = args.completedAt;
   // Unchanged pictures are not re-saved, so the revision count means something.
   if (args.mentalModel !== null) await ctx.db.insert('reedCoachMentalModels', {
@@ -196,6 +197,7 @@ export async function saveReconciliation(ctx: MutationCtx, args: ObjectType<type
     lastStatus: 'completed',
     profileId: args.profileId,
   });
+  return true;
 }
 
 export const saveReconciliationResult = internalMutation({

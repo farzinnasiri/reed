@@ -174,6 +174,6 @@ export function consistency(sessions: AnalysisSession[], sets: AnalysisSet[], lo
     longestGapDays: longestGap,
     daysSinceLastActivity: sorted.length ? today - sorted[sorted.length - 1] : null,
     lastActiveDay: sorted.length ? isoDay(sorted[sorted.length - 1]) : null,
-    note: 'Counts days with a logged session or quick log. Practices not logged in the app are invisible here.',
+    note: 'Counts days with a logged session, a quick log, or an activity they told you about (otherActivities). Practices nobody mentioned are invisible here.',
   };
 }

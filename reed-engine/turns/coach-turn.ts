@@ -8,7 +8,7 @@ import { renderMoment, renderPerson, withMoment } from '../prompts/context';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
 import { thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
 import type { EngineTracer } from '../tracing/tracer';
-import { backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
+import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
 import { memoryTools } from '../tools/memory';
 import { photoTools } from '../tools/photos';
@@ -51,6 +51,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     ...memoryTools(record, ports.memory),
     ...presentationTools(record, context, { reactionAllowed: input.reactionAllowed && surface !== 'intake' }),
     bodyweightTool(record),
+    activityTool(record),
     ...photoTools(ports.photos, context.images.length > 0 || context.recentMessages.some(message => message.attached?.includes('photo-'))),
     ...(surface === 'chat' ? planTools(ports.data, ports.actions, record) : []),
     ...(inWorkout ? workoutTools(ports.data, ports.actions, record) : []),
@@ -101,6 +102,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     notes: record.effects.notes.length,
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,
     jobs: record.effects.jobs.length,
+    activities: record.effects.activities?.length ?? 0,
   });
   return { text, presentation, effects: record.effects, brief, toolCalls: thought.toolCalls, timedOut: thought.timedOut };
 }

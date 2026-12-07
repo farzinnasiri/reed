@@ -190,19 +190,56 @@ Nothing produces `dismissed` yet; it is accepted for an in-app dismissal.
 
 `reedCoachingMemoryStates.lastStatus`: `completed | failed`. Not a lock. `reconcileRecentlyChanged` (every 12 hours) and `reconcileProfileNow` can overlap. A result whose evidence is older than `lastSourceThroughAt` does not write. A failure at the same evidence does not replace a completed reflection. Two runs of newer evidence can still land in either order, and a failure does not roll journeys back. Journey status is still whatever the latest accepted reflection wrote.
 
-Journeys (`active | background | dormant | archived`) are written from the reflection output with no transition table. Any status may replace any status, including `archived` back to `active`.
+Legacy journeys (`reedCoachingJourneys`: `active | background | dormant | archived`) are still written from the reflection output with no transition table, as history. Reed reads the consolidated `journeys` below.
 
-Memory notes (`active | past | retired`):
+### Migration to the consolidated model
+
+A profile is either legacy or migrated. It is migrated once it has a `personModels` row (`convex/memoryConsolidation.ts`). Reads (`readMemory`, `recall`, `whatReedKnows`, the eval-flag snapshot) use the legacy tables until then and the consolidated tables after. Every memory write calls `ensureMigrated` first, in the same transaction, so a profile never has both sets changing. `migrateAllProfiles` migrates everyone; it only adds what is missing, so it can be re-run. Legacy rows are never changed by the migration (person removals also retire the legacy copy of that note).
+
+### Beliefs
+
+`beliefs.status`: `active | past | retired`. One row per key. Replaces memory notes with the same rules.
 
 | From | To | Guard |
 | --- | --- | --- |
-| — or allowed existing | `active` | A note the person retired stays retired unless the new draft's source is `user` and the writer is the turn. Reflection cannot revive it |
-| `active` | `past` | `until` before today, a cap eviction of an inferred note, or an explicit "this used to be true" |
-| `active` or `past` | `retired` | Not already retired. Reflection can retire only inferred notes it was allowed to touch |
+| — or allowed existing | `active` | A belief the person retired stays retired unless the new draft's source is `user` and the writer is the turn. Reflection cannot revive it. A person edit or confirm always applies and sets `editedByPerson` |
+| `active` | `past` | `until` before today, a cap eviction of an inferred belief, or an explicit "this used to be true" |
+| `active` or `past` | `retired` | Not already retired. Reflection can retire only inferred beliefs it was allowed to touch |
 
-`retiredBy: person` is the sticky case. `retiredBy` is cleared when a note becomes `active` again.
+`retiredBy: person` is the sticky case. `retiredBy` is cleared when a belief becomes `active` again. Migrated summaries, coach states and profile insights arrive as `past` beliefs with source `migrated`, found with recall.
 
-## 10. Chapters and threads
+### Journeys
+
+`journeys.status`: `leading | supporting | seasonal | dormant | not_started | archived`, plus an optional `proposedStatus`.
+
+| From | To | Guard | Where |
+| --- | --- | --- | --- |
+| — | any | New slug from reflection takes Reed's status. A journey the person adds starts `not_started` unless they pick one | `applyReflectionJourneys`, `createOrUpdateJourney` |
+| any | any | Reflection, journey not edited by the person, and the change neither enters nor leaves `leading` | `applyReflectionJourneys` |
+| any | same, with `proposedStatus` | Reflection wants a change into or out of `leading`, or any change to a journey the person edited | `applyReflectionJourneys` |
+| any | `proposedStatus` | Person confirms. Sets `editedByPerson` | `confirmJourneyProposal` |
+| any | same, proposal cleared | Person dismisses, or Reed's next reflection agrees with the current status. Dismiss sets `editedByPerson` | `dismissJourneyProposal`, `applyReflectionJourneys` |
+| any | any | Person sets it. Clears the proposal, sets `editedByPerson` | `setJourneyStatus`, `createOrUpdateJourney` |
+
+A reflection older than the stored evidence changes nothing (the `saveReconciliation` guard). A dismissed proposal can come back with the next reflection over new evidence.
+
+### Person model
+
+One `personModels` row per migrated profile. Reflection replaces `summary` (and bumps `sourceRevision`) only while `editedByPerson` is unset; any person edit sets it.
+
+## 10. Evidence
+
+`evidence.status`: `active | corrected | removed`.
+
+| From | To | Guard | Where |
+| --- | --- | --- | --- |
+| — | `active` | Saved with the reply that recorded it. The day is today or earlier and within 400 days | `applyTurnEffects` via `insertActivityEvidence` |
+| `active` or `corrected` | `corrected` | Owner; a new day must not be in the future | `updateEvidence` |
+| `active` or `corrected` | `removed` | Owner | `removeEvidence` |
+
+`active` and `corrected` both count as active days and load (consistency, weekly load, momentum, summaries). `removed` is terminal and counts for nothing. A reply's `activity_evidence` card lists only evidence saved in that same mutation; with none saved, the card is dropped.
+
+## 11. Chapters and threads
 
 Threads: `active | archived`. `getOrCreateActiveThread` keeps a single active thread per profile. This tree never writes `archived` except in tests and dev fixtures. Chat history does not fork a new thread.
 
@@ -214,7 +251,7 @@ Chapters are open while `closedAt` is unset. `currentChapterId` on the thread po
 | Session end, including an empty session that is then deleted | Close the current chapter if it is still open. Does not open the next one. `closedBySessionId` can point at a deleted session |
 | Message after a gap, or after a closed chapter | Close the open chapter if needed, open a successor. The successor copies `closedByBoundary` onto its own `boundary` |
 
-## 11. Session swap proposal
+## 12. Session swap proposal
 
 `reedSessionActions.status`: `pending | applied | rejected | expired`.
 
@@ -222,21 +259,21 @@ Created only when the actor flag is on, the person asked to swap, the exercise i
 
 `getSessionAction` reports `expired` when `expiresAt` has passed but leaves the stored status `pending` until confirm or reject. That is a display lie, not a second writer. There is no sweeper; an unopened proposal stays `pending`.
 
-## 12. Photos on a message
+## 13. Photos on a message
 
 Attachment: `pending | analyzed | failed`. Analysis row: `analyzed | failed`, created by the first save.
 
 `saveImageAnalysis` overwrites an existing analysis, including `analyzed` → `failed`. The reply's `attempt` is not stored on the photo. A vision call that outlives the reply expiry can write over the retry's reading. The vision deadline is 90s and the reply expiry is the budget plus 90s, so this window is the hung call, not the normal path.
 
-## 13. Prompt versions
+## 14. Prompt versions
 
 `reedPromptVersions.status`: `active | archived`. Publishing archives the previous active row for that key. Readers take the latest `active`.
 
-## 14. Devices
+## 15. Devices
 
 `notificationDevices.enabled` is boolean, with `disableReason` (`device_not_registered | logout | permission_denied | replaced | user_disabled`). Register sets `enabled`. Logout and a rejected token set `enabled` false. The client lifecycle (`lib/push-device-lifecycle.ts`) queues register and disable on one promise chain so a late register cannot undo logout.
 
-## 15. Dictation
+## 16. Dictation
 
 Client only, journalled on device (`lib/speech/dictation-session.ts`).
 
@@ -244,13 +281,13 @@ Capture: `idle → starting → recording → finalizing → idle`.
 
 Each clip: `saving → queued → transcribing → ready → delivered`, or `failed` (retryable), `overflow` (then `ready` once the text fits), or `discarded`. Resume moves `transcribing` back to `queued`. `blocked` is derived: not loaded, a save in flight, a storage error, capture not idle, or any clip not `delivered` or `discarded`.
 
-## 16. Onboarding and home
+## 17. Onboarding and home
 
 Onboarding steps are a cursor over `buildSteps(draft)` (`components/onboarding/draft.ts`). The draft is memory until the completion mutation. Back and edit retarget the cursor. Skip is allowed only for notes, values, bodymap, sleep, day, week, and rhythm. Nothing is persisted per step, so a killed app loses the draft. That is local, not a stored invalid status.
 
 Home mode (`chat | today`) is chosen once messages and presence have loaded (`use-home-mode.ts`). A send or "Chat history" enters `chat`. Back returns to `today`. A new coach note or an hour of silence, on focus or foreground, can move it to `today` again.
 
-## 17. What was checked and is not a current bug
+## 18. What was checked and is not a current bug
 
 - Finishing a planned session that never logged a set puts the plan back to `ready`. It does not dismiss it (`finishSession`).
 - Cardio duration goals read `metrics.time` when there is no side or shared duration (`effortDurationSeconds`). `sessionCount` and `trainingDays` both count local days.

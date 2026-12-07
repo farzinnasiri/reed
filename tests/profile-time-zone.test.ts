@@ -191,7 +191,9 @@ test('Reed data tool ranges use the profile calendar', async () => {
     request: { tool: 'summarize', range: { from: '2026-10-05', to: '2026-10-05' } },
   });
   assert.ok(result);
-  assert.deepEqual(f.rangeStarts, [Date.parse('2026-10-04T22:00:00Z'), Date.parse('2026-10-04T22:00:00Z')]);
+  // Sets, sessions and activity evidence all start at Rome's midnight, not Los Angeles'.
+  assert.ok(f.rangeStarts.length >= 2);
+  assert.ok(f.rangeStarts.every(start => start === Date.parse('2026-10-04T22:00:00Z')), String(f.rangeStarts));
 });
 
 test('new goals default to the profile calendar and preserve an explicitly chosen goal calendar', async () => {

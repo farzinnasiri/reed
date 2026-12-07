@@ -38,9 +38,12 @@ export const forgetEverywhere = internalAction({
     try {
       const scrub = (text: string) => scrubForgotten({ text, forgotten: args.forgotten, models, tracer });
       const picture = targets.picture ? { id: targets.picture.id, text: await scrub(targets.picture.text) } : undefined;
+      // After consolidation the person model usually holds the same text as the latest picture.
+      const person = targets.person ? { id: targets.person.id, text: targets.person.text === targets.picture?.text && picture ? picture.text : await scrub(targets.person.text) } : undefined;
       const journal = await Promise.all(targets.journal.map(async entry => ({ id: entry.id, text: await scrub(entry.text) })));
       await ctx.runMutation(internal.reedMemoryData.saveScrubbed, {
         ...(picture && picture.text !== targets.picture?.text ? { picture } : {}),
+        ...(person && person.text !== targets.person?.text ? { person } : {}),
         journal: journal.filter((entry, index) => entry.text !== targets.journal[index].text),
       });
     } catch (error) {

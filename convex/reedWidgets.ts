@@ -9,10 +9,13 @@ export const reedWidgetValidator = v.union(
   v.object({ kind: v.literal('plan'), plannedSessionId: v.id('plannedSessions') }),
   v.object({ kind: v.literal('quick_log'), presetKeys: v.array(v.string()) }),
   v.object({ kind: v.literal('coaching'), setting: v.union(v.literal('push'), v.literal('language'), v.literal('depth'), v.literal('warmth'), v.literal('checkIns')), value: v.union(v.string(), v.number()), why: v.string() }),
+  // Activities Reed recorded from the conversation, shown so the person can correct them.
+  v.object({ kind: v.literal('activity_evidence'), evidenceIds: v.array(v.id('evidence')) }),
 );
 export type ReedWidget = Infer<typeof reedWidgetValidator>;
 
 const MAX_PRESET_KEYS = 6;
+const MAX_ACTIVITY_CARDS = 5;
 const MAX_REPLIES = 3;
 const MAX_REPLY_CHARACTERS = 24;
 
@@ -23,6 +26,7 @@ const widgetOutputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('plan'), plannedSessionId: z.string().min(1) }),
   z.object({ kind: z.literal('quick_log'), presetKeys: z.array(z.string()).min(1) }),
   z.object({ kind: z.literal('coaching'), setting: z.enum(['push', 'language', 'depth', 'warmth', 'checkIns']), value: z.union([z.string().max(20), z.number()]), why: z.string().max(200) }),
+  z.object({ kind: z.literal('activity_evidence'), evidenceIds: z.array(z.string().min(1)).min(1).max(MAX_ACTIVITY_CARDS) }),
 ]);
 export type WidgetFacts = {
   action?: { _id: string; profileId: string } | null;
@@ -30,6 +34,8 @@ export type WidgetFacts = {
   profileId: string;
   session: { _id: string; profileId: string; status: string } | null;
   enabledPresetKeys: readonly string[];
+  /** Evidence saved with this reply; an activity card may only point at these. */
+  evidenceIds?: readonly string[];
 };
 
 export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidget | undefined {
@@ -53,6 +59,11 @@ export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidg
       ? { kind: 'plan', plannedSessionId: plan._id as Id<'plannedSessions'> } : undefined;
   }
   if (widget.kind === 'coaching') return { ...widget, why: widget.why.trim().slice(0, 160) };
+  if (widget.kind === 'activity_evidence') {
+    const saved = new Set(facts.evidenceIds ?? []);
+    return widget.evidenceIds.every(id => saved.has(id))
+      ? { kind: 'activity_evidence', evidenceIds: [...new Set(widget.evidenceIds)] as Array<Id<'evidence'>> } : undefined;
+  }
   if (widget.kind !== 'session_summary') return widget;
   const session = facts.session;
   return session && session._id === widget.sessionId && session.profileId === facts.profileId && session.status === 'ended'

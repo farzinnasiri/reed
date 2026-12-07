@@ -589,7 +589,9 @@ export const completeAssistantMessage = internalMutation({
     const user = args.userMessageId ? await ctx.db.get(args.userMessageId) : null;
     const ownUser = user && user.role === 'user' && user.profileId === message.profileId && user.threadId === message.threadId ? user : null;
     const applied = await applyTurnEffects(ctx, { profileId: message.profileId, threadId: message.threadId, user: ownUser, assistant: message }, args.effects);
-    const presentation = await sanitizeMessagePresentation(ctx, message.profileId, { widget: applied.widget ?? args.widget, replies: args.replies }, args.content);
+    // An activity card points at the evidence just saved; without any, there is no card.
+    const activityCard = isRecord(args.widget) && args.widget.kind === 'activity_evidence' ? { kind: 'activity_evidence', evidenceIds: applied.evidenceIds } : null;
+    const presentation = await sanitizeMessagePresentation(ctx, message.profileId, { widget: applied.widget ?? activityCard ?? args.widget, replies: args.replies }, args.content, applied.evidenceIds);
     const ui = sanitizeReedUi(args.ui) ?? undefined;
     // The reply described a proposal that could not be saved; say so instead of pointing at nothing.
     const content = applied.proposalError ? `${args.content}\n\n(That didn't save on my side: ${applied.proposalError.toLowerCase()} Ask me again and I'll redo it.)` : args.content;
@@ -899,7 +901,11 @@ async function resolveOwnedSessionId(ctx: MutationCtx, profileId: Id<'profiles'>
   return session && session.profileId === profileId ? sessionId : null;
 }
 
-async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'profiles'>, value: { widget?: unknown; replies?: unknown }, content: string) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'profiles'>, value: { widget?: unknown; replies?: unknown }, content: string, evidenceIds: readonly string[] = []) {
   const widget = value.widget && typeof value.widget === 'object' ? value.widget as Record<string, unknown> : null;
   const rawId = widget?.kind === 'session_summary' && typeof widget.sessionId === 'string' ? widget.sessionId : null;
   const sessionId = rawId ? ctx.db.normalizeId('liveSessions', rawId) : null;
@@ -910,7 +916,7 @@ async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'prof
   const action = actionId ? await ctx.db.get(actionId) : null;
   const presets = widget?.kind === 'quick_log' ? await ctx.db.query('quickLogPresets')
     .withIndex('by_enabled_and_sort_order', q => q.eq('isEnabled', true)).take(100) : [];
-  return sanitizeReedPresentation(value, { profileId, session, plan, action, enabledPresetKeys: presets.map(preset => preset.key) }, content);
+  return sanitizeReedPresentation(value, { profileId, session, plan, action, enabledPresetKeys: presets.map(preset => preset.key), evidenceIds }, content);
 }
 
 const RELATED_SESSION_EXERCISE_SCAN_LIMIT = 100;
@@ -1053,9 +1059,10 @@ export async function loadRecentAppTimeline(ctx: QueryCtx, profileId: Id<'profil
       at: session.startedAt,
       summary: `Workout started. ${summary}`,
     });
+    const note = timelineNote(session.userNotes);
     events.push({
       at: session.endedAt ?? session.startedAt,
-      summary: `Workout ended. ${summary}`,
+      summary: `Workout ended. ${summary}${note ? ` Their note: "${note}"` : ''}`,
     });
   }
 
@@ -1071,6 +1078,15 @@ export async function loadRecentAppTimeline(ctx: QueryCtx, profileId: Id<'profil
     events: events.sort((left, right) => left.at - right.at),
     widgetSessions: endedSessions.map(session => ({ sessionId: session._id, endedAt: session.endedAt ?? session.startedAt })),
   };
+}
+
+const TIMELINE_NOTE_MAX = 160;
+
+/** The person's own note on a workout, short enough for every turn's context. */
+function timelineNote(value: string | undefined) {
+  const note = value?.trim().replace(/\s+/g, ' ');
+  if (!note) return null;
+  return note.length > TIMELINE_NOTE_MAX ? `${note.slice(0, TIMELINE_NOTE_MAX - 3)}...` : note;
 }
 
 async function summarizeSessionForTimeline(ctx: QueryCtx, session: Doc<'liveSessions'>) {

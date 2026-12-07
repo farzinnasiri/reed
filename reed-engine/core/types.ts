@@ -56,6 +56,19 @@ type NoteDraft = {
 
 type JobDraft = { kind: 'analysis' | 'research'; title: string; brief: string };
 
+/** Something they did outside the workout logger and told Reed about. Saved as evidence. */
+export type ActivityDraft = {
+  title: string;
+  /** Normalized practice, e.g. "wakeboarding", "salsa", "bjj". */
+  activityType: string;
+  /** Local day it happened, YYYY-MM-DD. */
+  observedDate: string;
+  durationMinutes?: number;
+  perceivedLoad: 'light' | 'moderate' | 'hard';
+  bodyRegions: string[];
+  summary: string;
+};
+
 /**
  * Everything a turn wants to change, besides the message itself. Tools only record these; the
  * host saves them together with the reply, so a turn that fails or is replaced changes nothing.
@@ -70,6 +83,8 @@ export type TurnEffects = {
   /** A bodyweight reading they gave Reed (typed, or a photo of a scale). */
   bodyweight?: { kg: number; on?: string };
   jobs: JobDraft[];
+  /** Activities they told Reed about, saved as correctable evidence with the reply. */
+  activities?: ActivityDraft[];
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
@@ -79,7 +94,10 @@ type Journey = {
   /** Stable across renames. */
   key: string;
   title: string;
-  status: 'active' | 'background' | 'dormant' | 'archived';
+  /** Legacy reflection statuses, or the Map's statuses once memory is consolidated. */
+  status: 'active' | 'background' | 'dormant' | 'archived' | 'leading' | 'supporting' | 'seasonal' | 'not_started';
+  /** A shift in focus Reed noticed that the person hasn't confirmed. */
+  proposedStatus?: string;
   strength: number;
   confidence: number;
   summary: string;
@@ -99,6 +117,8 @@ export type PersonMemory = {
   pastNoteCount: number;
   /** The last couple of weeks of the journal, oldest first. */
   journal: JournalEntry[];
+  /** What the person wrote about themselves in the app, when they did. */
+  inTheirWords?: { values?: string; howToTalk?: string; constraints?: string; levers?: string };
 };
 
 /** How the person has asked to be coached (Settings → How Reed coaches you). */
@@ -165,7 +185,9 @@ export type ReedWidget =
   | { kind: 'quick_log'; presetKeys: string[] }
   | { kind: 'plan'; plannedSessionId: string }
   | { kind: 'session_change'; actionId: string }
-  | { kind: 'coaching'; setting: CoachingSetting; value: string | number; why: string };
+  | { kind: 'coaching'; setting: CoachingSetting; value: string | number; why: string }
+  /** The activities recorded this turn; the host adds their evidence ids when it saves them. */
+  | { kind: 'activity_evidence' };
 
 type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
 

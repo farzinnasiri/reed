@@ -110,6 +110,9 @@ async function build(persona: PersonaSnapshot, now: number): Promise<PersonaBack
         await ctx.db.insert('reedCoachMentalModels', { profileId, content: model.text, sourceFingerprint: 'eval', modelProvider: 'eval', modelName: 'eval', promptHash: 'eval', createdAt: model.at, updatedAt: model.at });
       }
     });
+    // Production memory lives in the consolidated tables once a profile is migrated; the persona
+    // is written the legacy way (as the owner's history was) and migrated like everyone else.
+    await t.mutation(internal.memoryConsolidation.migrateProfile, { profileId });
     // The rendered journey Reed reads as the person's training profile.
     await t.mutation(internal.reedJourney.rebuildLatest, { profileId, trigger: 'onboarding_updated' });
   });

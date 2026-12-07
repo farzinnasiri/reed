@@ -104,3 +104,45 @@ export function bodyweightTool(record: TurnRecord) {
     }),
   });
 }
+
+const MAX_ACTIVITIES_PER_TURN = 5;
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * Something they did outside the workout logger and told you about: a wakeboarding afternoon,
+ * a salsa night, a BJJ class. Saved as evidence with the reply, so it counts as an active day
+ * and as load, and shown as a card they can correct.
+ */
+export function activityTool(record: TurnRecord) {
+  return tool(input => {
+    const activities = record.effects.activities ?? [];
+    if (activities.length >= MAX_ACTIVITIES_PER_TURN) return `Not recorded: at most ${MAX_ACTIVITIES_PER_TURN} activities per reply.`;
+    const duplicate = activities.findIndex(activity => activity.activityType === input.activityType && activity.observedDate === input.observedDate);
+    const draft = {
+      title: input.title.trim(),
+      activityType: input.activityType.trim().toLowerCase(),
+      observedDate: input.observedDate,
+      ...(input.durationMinutes ? { durationMinutes: input.durationMinutes } : {}),
+      perceivedLoad: input.perceivedLoad,
+      bodyRegions: [...new Set(input.bodyRegions.map(region => region.trim().toLowerCase()).filter(Boolean))].slice(0, 8),
+      summary: input.summary.trim(),
+    };
+    if (duplicate >= 0) activities[duplicate] = draft;
+    else activities.push(draft);
+    record.effects.activities = activities;
+    record.setWidget({ kind: 'activity_evidence' }, `A card showing what you recorded: ${activities.map(activity => `${activity.title} on ${activity.observedDate}`).join('; ')}. They can correct or remove it.`);
+    return 'Will be recorded with your reply. A card lets them correct it.';
+  }, {
+    name: 'record_activity',
+    description: 'Record something they did outside the workout logger that they told you about (wakeboarding, salsa, BJJ, climbing, snowboarding, a hike, handstand practice) so it counts as an active day and as load. Only when they say they did it, not when they plan to. Workouts they logged in the app are already recorded.',
+    schema: z.object({
+      title: z.string().min(2).max(60).describe('Short label in their words, e.g. "Wakeboarding", "Salsa festival"'),
+      activityType: z.string().min(2).max(40).describe('One lowercase word for the practice, e.g. "wakeboarding", "salsa", "bjj", "climbing", "snowboarding", "handstand"'),
+      observedDate: isoDay.describe('Local day it happened, YYYY-MM-DD'),
+      durationMinutes: z.number().int().min(1).max(1440).optional().describe('Only if they said or it is clear'),
+      perceivedLoad: z.enum(['light', 'moderate', 'hard']).describe('How hard it was, from what they said; your best inference otherwise'),
+      bodyRegions: z.array(z.string().max(30)).max(8).describe('What it worked, snake_case, e.g. ["forearms", "upper_back", "calves"]'),
+      summary: z.string().min(3).max(300).describe('One or two sentences on what happened, about them'),
+    }),
+  });
+}

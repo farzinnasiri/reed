@@ -6,6 +6,7 @@ import test from 'node:test';
 import { AIMessage, type BaseMessage } from '@langchain/core/messages';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { ChatResult } from '@langchain/core/outputs';
+import { internal } from '../convex/_generated/api';
 import { buildAthleteYear } from '../convex/devSeedAthlete';
 import { loadPersonaBackend } from '../evals/backend';
 import { allCases, loadFlaggedCases, pendingFlaggedFiles } from '../evals/cases';
@@ -149,13 +150,31 @@ test('the offline ports read John through the production queries', { timeout: 60
   assert.deepEqual(swims.map(set => set.at.slice(0, 10)), ['2026-10-06', '2026-10-24', '2026-10-31']);
   assert.ok(swims.every(set => set.sessionId === null), 'quick logs, not sessions');
 
-  // Search ranks like a deployment (BM25, patches/convex-test@0.0.60.patch), and the production
-  // lookup takes the first hit: full names resolve, but a bare "Pull-Up" loses to a longer row.
-  // If findExercise starts preferring exact names, update this.
+  // Search ranks like a deployment (BM25, patches/convex-test@0.0.60.patch) and only returns
+  // candidates; findExercise ranks exact names, aliases and spellings first, then what he logs.
   const resolved = async (exercise: string) => ((await ports.data.listSets({ range: { from: '2025-10-01', to: '2025-10-01' }, exercise, includeWarmups: false, limit: 1 })) as { exercise?: string }).exercise;
   assert.equal(await resolved('Barbell Bench Press'), 'Barbell Bench Press');
   assert.equal(await resolved('Barbell Back Squat'), 'Barbell Back Squat');
-  assert.equal(await resolved('Pull-Up'), 'Explosive Pull-Up');
+  assert.equal(await resolved('Pull-Up'), 'Pull-Up');
+  assert.equal(await resolved('pull up'), 'Pull-Up');
+  assert.equal(await resolved('Handstand Hold'), 'Handstand Hold');
+  assert.equal(await resolved('Swim'), 'Swim');
+  assert.equal(await resolved('swim'), 'Swim');
+  assert.equal(await resolved('Outdoor Run'), 'Outdoor Run');
+  // A bare word goes to the variant he actually logs, not the first search hit.
+  assert.equal(await resolved('squat'), 'Barbell Back Squat');
+
+  // Asking for all of time is clamped to one read, and says there is nothing older to dig for.
+  const allTime = await ports.data.analyze({ metric: 'personal_records', range: { from: '1900-01-01', to: '2026-11-11' }, exercise: 'Barbell Bench Press' }) as { coverage?: { hasEarlierLogs: boolean; coversAllHistory: boolean; requestedFrom: string } };
+  assert.deepEqual([allTime.coverage?.requestedFrom, allTime.coverage?.hasEarlierLogs, allTime.coverage?.coversAllHistory], ['1900-01-01', false, true]);
+  const history = await ports.data.exerciseHistory({ exercise: 'Barbell Bench Press', range: { from: '1900-01-01', to: '2026-11-11' } }) as { coverage?: { coversAllHistory: boolean } };
+  assert.equal(history.coverage?.coversAllHistory, true);
+  const unclamped = await ports.data.analyze({ metric: 'consistency', range: { from: '2026-10-19', to: '2026-11-11' } }) as { coverage?: unknown };
+  assert.equal(unclamped.coverage, undefined);
+
+  // His own note on the last workout is in every turn's timeline.
+  const person = await backend.t.query(internal.reedEngineData.loadPersonContext, { profileId: backend.profileId, now: john.now });
+  assert.ok(person.timeline.some(event => event.summary.includes('Their note: "Ribs a bit sore on the left from rolling Tuesday."')));
 });
 
 test('a case sees only the world before its moment', { timeout: 60_000 }, async () => {

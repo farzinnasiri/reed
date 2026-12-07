@@ -83,7 +83,15 @@ export function renderMemory(memory: PersonMemory) {
   const journeys = memory.journeys.filter(journey => journey.status !== 'archived' && journey.strength >= 0.4).slice(0, 8);
   if (journeys.length) {
     lines.push('', 'Threads running through their training:');
-    for (const journey of journeys) lines.push(`- ${journey.title} (${journey.status}): ${journey.summary}`);
+    for (const journey of journeys) lines.push(`- ${journey.title} (${journey.status}${journey.proposedStatus ? `; you think it may be becoming ${journey.proposedStatus}, not confirmed by them` : ''}): ${journey.summary}`);
+  }
+  const own = memory.inTheirWords;
+  if (own && Object.values(own).some(Boolean)) {
+    lines.push('', 'What they wrote about themselves:');
+    if (own.values) lines.push(`- What matters to them: ${own.values}`);
+    if (own.howToTalk) lines.push(`- How to talk to them: ${own.howToTalk}`);
+    if (own.constraints) lines.push(`- Constraints: ${own.constraints}`);
+    if (own.levers) lines.push(`- What moves them: ${own.levers}`);
   }
   if (memory.journal.length) {
     lines.push('', 'Your journal of recent days with them (older days: use recall):');

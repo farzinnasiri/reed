@@ -4,7 +4,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { localDayNumber, normalizeTimeZone, getLocalParts } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { getActiveThread, isInternalArtifactMessage, loadRecentAppTimeline, photoLines, toEngineMessage } from './reed';
-import { resolveReedTimeRange } from './reedContextTime';
+import { resolveReedTimeRange, type ResolvedReedTimeRange } from './reedContextTime';
 import {
   bodyweightTrendContext,
   exercisePerformanceHistoryContext,
@@ -19,7 +19,11 @@ import type { RecipeKey } from '../domains/workout/recipes';
 import { consistency, exerciseFrequency, intensityBySetOrder, sessionTimes, weeklyLoad, type AnalysisSession, type AnalysisSet } from '../reed-engine/analysis/training';
 import { momentumLines } from '../reed-engine/analysis/momentum';
 import { DEFAULT_AGREEMENT } from '../reed-engine/prompts/agreement';
-import type { CoachingAgreement } from '../reed-engine/core/types';
+import type { CoachingAgreement, PersonMemory } from '../reed-engine/core/types';
+import { beliefAsNote } from './beliefs';
+import { loadActivityEvidence } from './evidence';
+import { isMigrated, loadPersonModel } from './memoryConsolidation';
+import { kindOfBelief, scoreFromConfidence, strengthOfJourneyStatus } from './memoryModelValues';
 
 // Read-only data behind the engine's tools and context. Every query is scoped to one profile and
 // bounded, so a model can ask for anything here without reaching other people or unbounded reads.
@@ -53,11 +57,20 @@ export const runDataTool = internalQuery({
     switch (request.tool) {
       case 'summarize': {
         const block = await summarizeTrainingWindowContext(ctx, { ...scope, range: between(request.range) });
-        return { title: block.title, summary: block.content, note: 'Set counts here stop at 500; use analyze_training for long periods.' };
+        const window = resolveRange(now, timeZone, request.range);
+        const activities = await loadActivityEvidence(ctx, profileId, window.startAt, window.endAt, 50);
+        return {
+          title: block.title,
+          summary: block.content,
+          ...(activities.length ? { otherActivities: activities.map(activity => activityLine(activity, timeZone)) } : {}),
+          note: 'Set counts here stop at 500; use analyze_training for long periods. otherActivities are things they did outside the logger and told you about.',
+        };
       }
       case 'exerciseHistory': {
         const block = await exercisePerformanceHistoryContext(ctx, { ...scope, exerciseQuery: request.exercise, range: between(request.range) });
-        return { title: block.title, history: block.content };
+        const window = resolveRange(now, timeZone, request.range);
+        const exercise = window.clampedFrom ? await findExercise(ctx, request.exercise, profileId) : null;
+        return { title: block.title, history: block.content, coverage: await historyCoverage(ctx, profileId, window, exercise?._id) };
       }
       case 'bodyweight': {
         const block = await bodyweightTrendContext(ctx, { ...scope, range: between(request.range) });
@@ -83,6 +96,21 @@ export const runDataTool = internalQuery({
 
 function resolveRange(now: number, timeZone: string, range: { from: string; to: string }) {
   return resolveReedTimeRange({ now, timeZone, range: { preset: 'between', ...range } });
+}
+
+/**
+ * When the asked-for start was earlier than one read allows (the range was clamped), whether
+ * anything older is logged at all, so Reed knows there is nothing more to dig for.
+ */
+async function historyCoverage(ctx: QueryCtx, profileId: Id<'profiles'>, window: ResolvedReedTimeRange, exerciseId?: Id<'exerciseCatalog'>) {
+  if (!window.clampedFrom) return undefined;
+  const older = exerciseId
+    ? await ctx.db.query('activityLogs').withIndex('by_profile_id_and_exercise_catalog_id_and_logged_at', q => q.eq('profileId', profileId).eq('exerciseCatalogId', exerciseId).lt('loggedAt', window.startAt)).first()
+    : await ctx.db.query('activityLogs').withIndex('by_profile_id_and_logged_at', q => q.eq('profileId', profileId).lt('loggedAt', window.startAt)).first();
+  const coveredFrom = window.label.slice(0, 10);
+  return older
+    ? { requestedFrom: window.clampedFrom, coveredFrom, hasEarlierLogs: true, coversAllHistory: false, note: `Older logs exist before ${coveredFrom}; ask for an earlier range separately.` }
+    : { requestedFrom: window.clampedFrom, coveredFrom, hasEarlierLogs: false, coversAllHistory: true, note: `Nothing is logged before ${coveredFrom}, so this covers their whole history.` };
 }
 
 function localStamp(timestamp: number, timeZone: string) {
@@ -141,7 +169,7 @@ async function listSets(ctx: QueryCtx, profileId: Id<'profiles'>, timeZone: stri
   const numItems = Math.max(1, Math.min(300, Math.floor(request.limit)));
   let exercise: Doc<'exerciseCatalog'> | null = null;
   if (request.exercise) {
-    exercise = await findExercise(ctx, request.exercise);
+    exercise = await findExercise(ctx, request.exercise, profileId);
     if (!exercise) return { error: `No exercise matching "${request.exercise}".` };
   }
   const query = exercise
@@ -179,7 +207,7 @@ async function analyze(ctx: QueryCtx, profileId: Id<'profiles'>, timeZone: strin
   const zone = normalizeTimeZone(timeZone);
   let exercise: Doc<'exerciseCatalog'> | null = null;
   if (exerciseQuery) {
-    exercise = await findExercise(ctx, exerciseQuery);
+    exercise = await findExercise(ctx, exerciseQuery, profileId);
     if (!exercise) return { error: `No exercise matching "${exerciseQuery}".` };
   }
   // Newest first: when a long period is more than one read allows, the recent part is what counts.
@@ -211,6 +239,9 @@ async function analyze(ctx: QueryCtx, profileId: Id<'profiles'>, timeZone: strin
     reps: numberOrNull(log.metrics.reps),
     rpe: numberOrNull(log.metrics.rpe),
   }));
+  // Activities they told Reed about count as active days and load, unless one exercise was asked about.
+  const activities = exercise ? [] : await loadActivityEvidence(ctx, profileId, window.startAt, window.endAt);
+  const activitySessions: AnalysisSession[] = activities.map(activity => ({ id: `evidence:${activity._id}`, startedAt: activity.observedAt, endedAt: null, minutes: activity.durationMinutes ?? null }));
   const local = (timestamp: number) => {
     const day = localDayNumber(timestamp, zone);
     return { day, weekday: (new Date(day * 86_400_000).getUTCDay() + 6) % 7, hour: getLocalParts(timestamp, zone).hour };
@@ -218,13 +249,15 @@ async function analyze(ctx: QueryCtx, profileId: Id<'profiles'>, timeZone: strin
   const earliestRead = Math.max(logs.length >= MAX_ANALYSIS_SETS ? logs[0]?.loggedAt ?? 0 : 0, allSessions.length >= MAX_ANALYSIS_SESSIONS ? allSessions.at(-1)?.startedAt ?? 0 : 0);
   const truncated = earliestRead
     ? `The period has more data than one read allows. Results cover ${localStamp(earliestRead, zone).slice(0, 10)} onwards; ask for an earlier range separately.` : undefined;
-  const header = { metric, window: window.label, exercise: exercise?.name, sessions: sessions.length, workingSets: sets.filter(set => !set.warmup).length, truncated };
+  const coverage = await historyCoverage(ctx, profileId, window, exercise?._id);
+  const header = { metric, window: window.label, exercise: exercise?.name, sessions: sessions.length, workingSets: sets.filter(set => !set.warmup).length, truncated, ...(coverage ? { coverage } : {}) };
+  const withActivities = activitySessions.length ? { otherActivities: activities.map(activity => activityLine(activity, zone)) } : {};
   switch (metric) {
-    case 'weekly_load': return { ...header, ...weeklyLoad(sessions, sets, local) };
+    case 'weekly_load': return { ...header, ...weeklyLoad([...sessions, ...activitySessions], sets, local), ...withActivities };
     case 'session_times': return { ...header, ...sessionTimes(sessions, local) };
     case 'intensity_by_set_order': return { ...header, ...intensityBySetOrder(sets) };
     case 'exercise_frequency': return { ...header, exercises: exerciseFrequency(sets, local) };
-    case 'consistency': return { ...header, ...consistency(sessions, sets, local, { startDay: localDayNumber(window.startAt, zone), endDay: localDayNumber(window.endAt, zone) }, localDayNumber(now, zone)) };
+    case 'consistency': return { ...header, ...consistency([...sessions, ...activitySessions], sets, local, { startDay: localDayNumber(window.startAt, zone), endDay: localDayNumber(window.endAt, zone) }, localDayNumber(now, zone)), ...withActivities };
     case 'personal_records': {
       const records = calculatePersonalRecords({ activities: logs.map(log => ({
         activityLogId: log._id,
@@ -245,6 +278,18 @@ async function analyze(ctx: QueryCtx, profileId: Id<'profiles'>, timeZone: strin
     }
     default: throw new ConvexError(`Unknown analysis "${metric}".`);
   }
+}
+
+/** One activity they told Reed about, as a line for a tool result. */
+function activityLine(activity: Doc<'evidence'>, timeZone: string) {
+  return [
+    localStamp(activity.observedAt, timeZone).slice(0, 10),
+    activity.title,
+    activity.durationMinutes ? `${activity.durationMinutes} min` : null,
+    `${activity.perceivedLoad} load`,
+    activity.bodyRegions.length ? `worked ${activity.bodyRegions.join(', ')}` : null,
+    activity.status === 'corrected' ? 'corrected by them' : null,
+  ].filter(Boolean).join(', ');
 }
 
 function numberOrNull(value: unknown) {
@@ -269,16 +314,51 @@ function localIso(timestamp: number, zone: string) {
 }
 
 /** What Reed carries about a person every turn: current notes, his picture, journeys, recent journal. */
-export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: number) {
+export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<PersonMemory> {
   const zone = normalizeTimeZone(await loadProfileTimeZone(ctx, profileId));
   const today = localIso(now, zone);
   const firstJournalDay = localIso(now - JOURNAL_DAYS_IN_CONTEXT * 86_400_000, zone);
+  const readJournal = () => ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', firstJournalDay)).take(JOURNAL_DAYS_IN_CONTEXT + 1);
+  const journalLines = (journal: Doc<'reedJournalEntries'>[]) => journal.map(entry => ({ day: entry.day, weekday: WEEKDAY_NAMES[new Date(`${entry.day}T12:00:00Z`).getUTCDay()], text: entry.text }));
+
+  // Migrated profiles (memoryConsolidation.ts) read the consolidated tables.
+  const person = await loadPersonModel(ctx, profileId);
+  if (person) {
+    const [active, past, journeys, journal] = await Promise.all([
+      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
+      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
+      ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
+      readJournal(),
+    ]);
+    const current = active.filter(belief => !belief.until || belief.until >= today);
+    const own = person.editedByPerson ? { values: person.values, howToTalk: person.howToTalk, constraints: person.constraints, levers: person.levers } : {};
+    return {
+      notes: current.map(beliefAsNote),
+      pastNoteCount: past.length + active.length - current.length,
+      mentalModel: person.summary.trim() || null,
+      mentalModelUpdatedOn: person.summary.trim() ? localIso(person.updatedAt, zone) : null,
+      mentalModelRevisions: person.sourceRevision,
+      journeys: journeys.map(journey => ({
+        key: journey.slug,
+        title: journey.title,
+        status: journey.status,
+        strength: strengthOfJourneyStatus(journey.status),
+        confidence: scoreFromConfidence(journey.confidence),
+        summary: [journey.beliefLine, journey.limiter ? `Limiter: ${journey.limiter}.` : null, journey.trackingMetric ? `Tracked by: ${journey.trackingMetric}.` : null].filter(Boolean).join(' '),
+        ...(journey.proposedStatus ? { proposedStatus: journey.proposedStatus } : {}),
+        updatedAt: journey.updatedAt,
+      })),
+      journal: journalLines(journal),
+      ...(Object.values(own).some(Boolean) ? { inTheirWords: own } : {}),
+    };
+  }
+
   const [notes, past, models, journeys, journal] = await Promise.all([
     ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
     ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
     ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(60),
     ctx.db.query('reedCoachingJourneys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
-    ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', firstJournalDay)).take(JOURNAL_DAYS_IN_CONTEXT + 1),
+    readJournal(),
   ]);
   // Short-lived notes whose day has passed are history already, even before cleanup marks them.
   const current = notes.filter(note => !note.until || note.until >= today);
@@ -289,7 +369,7 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
     mentalModelUpdatedOn: models[0] ? localIso(models[0].updatedAt, zone) : null,
     mentalModelRevisions: models.length,
     journeys: journeys.map(journey => ({ key: journey.slug, title: journey.title, status: journey.status, strength: journey.strength, confidence: journey.confidence, summary: journey.summary, updatedAt: journey.updatedAt })),
-    journal: journal.map(entry => ({ day: entry.day, weekday: WEEKDAY_NAMES[new Date(`${entry.day}T12:00:00Z`).getUTCDay()], text: entry.text })),
+    journal: journalLines(journal),
   };
 }
 
@@ -298,14 +378,24 @@ export const recall = internalQuery({
   args: { profileId: v.id('profiles'), query: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()) },
   handler: async (ctx, { profileId, query, from, to }) => {
     const words = query?.trim();
+    const migrated = await isMigrated(ctx, profileId);
+    const searchPast = async () => {
+      if (!words) return [];
+      if (!migrated) {
+        const rows = await ctx.db.query('reedMemoryNotes').withSearchIndex('search_text', q => q.search('text', words).eq('profileId', profileId).eq('status', 'past')).take(15);
+        return rows.map(note => ({ key: note.key, kind: note.kind, text: note.text, until: note.until, why: note.retiredReason, lastConfirmed: note.asOf }));
+      }
+      const rows = await ctx.db.query('beliefs').withSearchIndex('search_text', q => q.search('statement', words).eq('profileId', profileId).eq('status', 'past')).take(15);
+      return rows.map(belief => ({ key: belief.key, kind: kindOfBelief(belief), text: belief.statement, until: belief.until, why: belief.retiredReason, lastConfirmed: belief.asOf }));
+    };
     const [pastNotes, matchingDays, rangeDays] = await Promise.all([
-      words ? ctx.db.query('reedMemoryNotes').withSearchIndex('search_text', q => q.search('text', words).eq('profileId', profileId).eq('status', 'past')).take(15) : Promise.resolve([]),
+      searchPast(),
       words ? ctx.db.query('reedJournalEntries').withSearchIndex('search_text', q => q.search('text', words).eq('profileId', profileId)).take(10) : Promise.resolve([]),
       from || to ? ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', from ?? '0000-00-00').lte('day', to ?? '9999-12-31')).take(31) : Promise.resolve([]),
     ]);
     const days = new Map([...matchingDays, ...rangeDays].map(entry => [entry.day, entry.text]));
     return {
-      pastNotes: pastNotes.map(note => ({ key: note.key, kind: note.kind, text: note.text, until: note.until, why: note.retiredReason, lastConfirmed: note.asOf })),
+      pastNotes,
       journal: [...days.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([day, text]) => ({ day, text })),
       note: !words && !from && !to ? 'Give words to search for, or a date range.' : undefined,
     };
@@ -330,11 +420,13 @@ export const loadMemory = internalQuery({
 export async function readMomentum(ctx: QueryCtx, profileId: Id<'profiles'>, now: number) {
   const zone = normalizeTimeZone(await loadProfileTimeZone(ctx, profileId));
   const from = now - 84 * 86_400_000;
-  const [sessions, quickLogs] = await Promise.all([
+  const [sessions, quickLogs, activities] = await Promise.all([
     ctx.db.query('liveSessions').withIndex('by_profile_id_and_status_and_started_at', q => q.eq('profileId', profileId).eq('status', 'ended').gte('startedAt', from)).take(300),
     ctx.db.query('activityLogs').withIndex('by_profile_id_and_source_and_logged_at', q => q.eq('profileId', profileId).eq('source', 'quick_log').gte('loggedAt', from)).take(500),
+    loadActivityEvidence(ctx, profileId, from, now),
   ]);
-  const days = [...sessions.map(session => localDayNumber(session.startedAt, zone)), ...quickLogs.map(log => localDayNumber(log.loggedAt, zone))];
+  // A wakeboarding afternoon they told Reed about is an active day like a logged session.
+  const days = [...sessions.map(session => localDayNumber(session.startedAt, zone)), ...quickLogs.map(log => localDayNumber(log.loggedAt, zone)), ...activities.map(activity => localDayNumber(activity.observedAt, zone))];
   return momentumLines(days, localDayNumber(now, zone));
 }
 

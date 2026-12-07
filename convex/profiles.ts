@@ -444,6 +444,20 @@ async function deleteReedEngineRows(ctx: MutationCtx, profileId: Id<'profiles'>)
     for (const row of rows) await ctx.db.delete(row._id);
     if (rows.length < DELETE_BATCH_SIZE) break;
   }
+  // The consolidated memory: what happened, what Reed believes, their journeys and the person.
+  const consolidated = [
+    () => ctx.db.query('evidence').withIndex('by_profile_id_and_observed_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+    () => ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+    () => ctx.db.query('journeys').withIndex('by_profile_id_and_slug', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+    () => ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+  ];
+  for (const read of consolidated) {
+    while (true) {
+      const rows = await read();
+      for (const row of rows) await ctx.db.delete(row._id);
+      if (rows.length < DELETE_BATCH_SIZE) break;
+    }
+  }
   // Replies marked off keep copies of the chat and of these notes.
   while (true) {
     const rows = await ctx.db.query('reedEvalFlags').withIndex('by_profile_id_and_flagged_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE);

@@ -1,5 +1,5 @@
-import { ConvexError, v } from 'convex/values';
-import { noteKind, turnEffectsValidator, type NoteDraft, type NoteKind, type TurnEffects } from './reedEngineValues';
+import { v } from 'convex/values';
+import { noteKind, turnEffectsValidator, type NoteKind, type TurnEffects } from './reedEngineValues';
 import { internal } from './_generated/api';
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -8,6 +8,11 @@ import { insertBackgroundMessage } from './reed';
 import { prepareChatPlan, saveChatPlan } from './plannedSessions';
 import { prepareSessionAction, saveSessionAction } from './reedSessionActions';
 import { saveReconciliation } from './reedCoachingMemory';
+import { beliefAsNote, beliefKey, confirmOrEditByPerson, expireShortLivedBeliefs, mergeBeliefs, removeByPerson, retireBeliefByKey, writeBelief } from './beliefs';
+import { insertActivityEvidence } from './evidence';
+import { applyReflectionJourneys } from './journeys';
+import { applyReflectionSummary } from './personModels';
+import { loadPersonModel } from './memoryConsolidation';
 import { localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { EXPIRY_GRACE_MS, JOB_BUDGET_MS } from './reedEngineBudget';
@@ -20,98 +25,8 @@ import { evalMetaValidator } from './reedEvalFlagValues';
 
 const MAX_ACTIVE_NOTES = 150;
 const MAX_OPEN_JOBS = 3;
+const MAX_ACTIVITIES_PER_TURN = 5;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/**
- * Who is writing a note decides what it may change:
- * - person: their own edit in the app. Always wins.
- * - turn: Reed in conversation with them. May change anything, except that an inference never
- *   replaces something the person wrote, or brings back a note they removed.
- * - reflection: Reed between conversations. Only adds or updates its own inferences.
- */
-type Writer = 'person' | 'turn' | 'reflection';
-
-export const noteKey = (key: string) => key.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-
-async function findNote(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>, key: string) {
-  return await ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', key)).first();
-}
-
-function mayWrite(existing: Doc<'reedMemoryNotes'>, draft: NoteDraft, writer: Writer) {
-  if (writer === 'person') return true;
-  const removedByPerson = existing.status === 'retired' && existing.retiredBy === 'person';
-  if (writer === 'turn') return draft.source === 'user' || !(existing.editedByPerson || removedByPerson);
-  return existing.status === 'active' && existing.source === 'inferred' && !existing.editedByPerson;
-}
-
-async function localToday(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {
-  const zone = normalizeTimeZone(await loadProfileTimeZone(ctx, profileId));
-  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone }).format(new Date());
-}
-
-export async function writeNote(ctx: MutationCtx, profileId: Id<'profiles'>, draft: NoteDraft, writer: Writer): Promise<'saved' | 'skipped'> {
-  const key = noteKey(draft.key);
-  const text = draft.text.trim().slice(0, 400);
-  if (!key || !text) return 'skipped';
-  const now = Date.now();
-  const today = await localToday(ctx, profileId);
-  const existing = await findNote(ctx, profileId, key);
-  if (existing && !mayWrite(existing, draft, writer)) return 'skipped';
-  const fields = {
-    kind: draft.kind,
-    text,
-    evidence: draft.evidence?.trim().slice(0, 300) || undefined,
-    confidence: Math.max(0, Math.min(1, Number.isFinite(draft.confidence) ? draft.confidence : 0.5)),
-    source: writer === 'reflection' ? 'inferred' as const : draft.source,
-    // A note that doesn't mention a due day keeps the one it had.
-    dueOn: draft.dueOn && DAY_PATTERN.test(draft.dueOn) ? draft.dueOn : existing?.dueOn,
-    until: draft.until && DAY_PATTERN.test(draft.until) ? draft.until : undefined,
-    asOf: today,
-    editedByPerson: writer === 'person' ? true : undefined,
-    status: 'active' as const,
-    retiredReason: undefined,
-    retiredBy: undefined,
-    updatedAt: now,
-  };
-  if (existing) {
-    await ctx.db.patch(existing._id, fields);
-    return 'saved';
-  }
-  if (!await makeRoom(ctx, profileId)) return 'skipped';
-  await ctx.db.insert('reedMemoryNotes', { profileId, key, createdAt: now, ...fields });
-  return 'saved';
-}
-
-/** At the cap, the stalest inference Reed made becomes history. Notes from the person never do. */
-async function makeRoom(ctx: MutationCtx, profileId: Id<'profiles'>) {
-  const active = await ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(MAX_ACTIVE_NOTES + 1);
-  if (active.length < MAX_ACTIVE_NOTES) return true;
-  const stalest = active.filter(note => note.source === 'inferred' && !note.editedByPerson).sort((a, b) => a.updatedAt - b.updatedAt)[0];
-  if (!stalest) return false;
-  await ctx.db.patch(stalest._id, { status: 'past', retiredReason: 'Made room for newer notes.', updatedAt: Date.now() });
-  return true;
-}
-
-/**
- * Takes a note out of what Reed carries every turn. `past` keeps it as history (an injury that
- * healed, an old routine); otherwise it is removed (wrong, or the person asked).
- */
-export async function retireNote(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, reason: string, writer: Writer, past = false) {
-  const note = await findNote(ctx, profileId, noteKey(key));
-  if (!note || note.status === 'retired' || (past && note.status === 'past')) return false;
-  if (writer === 'reflection' && (note.editedByPerson || (!past && note.source !== 'inferred'))) return false;
-  await ctx.db.patch(note._id, past
-    ? { status: 'past', retiredReason: reason.slice(0, 200), updatedAt: Date.now() }
-    : { status: 'retired', retiredReason: reason.slice(0, 200), retiredBy: writer === 'person' ? 'person' : 'reed', updatedAt: Date.now() });
-  return true;
-}
-
-/** Short-lived notes whose day has passed become history. Run by reflection and on load. */
-export async function expireShortLivedNotes(ctx: MutationCtx, profileId: Id<'profiles'>) {
-  const today = await localToday(ctx, profileId);
-  const active = await ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(MAX_ACTIVE_NOTES + 1);
-  for (const note of active) if (note.until && note.until < today) await ctx.db.patch(note._id, { status: 'past', retiredReason: `Ended ${note.until}.`, updatedAt: Date.now() });
-}
 
 type TurnRefs = { profileId: Id<'profiles'>; threadId: Id<'reedThreads'>; user: Doc<'reedMessages'> | null; assistant: Doc<'reedMessages'> | null };
 
@@ -120,9 +35,14 @@ type TurnRefs = { profileId: Id<'profiles'>; threadId: Id<'reedThreads'>; user: 
  * saved, so the reply never claims a plan that doesn't exist.
  */
 export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects: TurnEffects) {
-  for (const note of effects.notes.slice(0, 40)) await writeNote(ctx, refs.profileId, note, 'turn');
-  for (const item of effects.retire.slice(0, 20)) await retireNote(ctx, refs.profileId, item.key, item.reason, 'turn', item.past ?? false);
+  for (const note of effects.notes.slice(0, 40)) await writeBelief(ctx, refs.profileId, note, 'turn');
+  for (const item of effects.retire.slice(0, 20)) await retireBeliefByKey(ctx, refs.profileId, item.key, item.reason, 'turn', item.past ?? false);
   if (effects.bodyweight) await recordBodyweight(ctx, refs.profileId, effects.bodyweight);
+  const evidenceIds: Array<Id<'evidence'>> = [];
+  for (const activity of (effects.activities ?? []).slice(0, MAX_ACTIVITIES_PER_TURN)) {
+    const id = await insertActivityEvidence(ctx, refs.profileId, activity, { sourceMessageId: refs.user?._id, now: Date.now() });
+    if (id) evidenceIds.push(id);
+  }
 
   let widget: { kind: 'plan'; plannedSessionId: string } | { kind: 'session_change'; actionId: string } | undefined;
   let proposalError: string | undefined;
@@ -138,7 +58,7 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
   }
 
   for (const job of effects.jobs.slice(0, 1)) await startJob(ctx, refs.profileId, refs.threadId, job);
-  return { widget, proposalError };
+  return { widget, proposalError, evidenceIds };
 }
 
 async function recordBodyweight(ctx: MutationCtx, profileId: Id<'profiles'>, reading: { kg: number; on?: string }) {
@@ -243,7 +163,7 @@ export const completeJob = internalMutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job || job.status !== 'running') return null;
-    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [] });
+    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined });
     const message = await insertBackgroundMessage(ctx, {
       profileId: job.profileId,
       content: args.content,
@@ -296,8 +216,8 @@ export const applyQuietEffects = internalMutation({
   args: { profileId: v.id('profiles'), effects: turnEffectsValidator },
   returns: v.null(),
   handler: async (ctx, { profileId, effects }) => {
-    for (const note of effects.notes.slice(0, 40)) await writeNote(ctx, profileId, note, 'turn');
-    for (const item of effects.retire.slice(0, 20)) await retireNote(ctx, profileId, item.key, item.reason, 'turn', item.past ?? false);
+    for (const note of effects.notes.slice(0, 40)) await writeBelief(ctx, profileId, note, 'turn');
+    for (const item of effects.retire.slice(0, 20)) await retireBeliefByKey(ctx, profileId, item.key, item.reason, 'turn', item.past ?? false);
     return null;
   },
 });
@@ -320,8 +240,9 @@ export const saveReflection = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await expireShortLivedNotes(ctx, args.profileId);
-    await saveReconciliation(ctx, {
+    await expireShortLivedBeliefs(ctx, args.profileId);
+    const journeys = args.journeys?.map(({ key, ...journey }) => ({ ...journey, slug: beliefKey(key) || 'journey' })) ?? null;
+    const accepted = await saveReconciliation(ctx, {
       completedAt: Date.now(),
       mentalModel: args.mentalModel,
       modelName: args.modelName,
@@ -330,33 +251,21 @@ export const saveReflection = internalMutation({
       promptHash: args.promptHash,
       sourceFingerprint: args.sourceFingerprint,
       sourceThroughAt: args.sourceThroughAt,
-      journeys: args.journeys?.map(({ key, ...journey }) => ({ ...journey, slug: noteKey(key) || 'journey' })) ?? null,
+      journeys,
     });
-    for (const note of args.notesToSave.slice(0, 12)) await writeNote(ctx, args.profileId, { ...note, source: 'inferred' }, 'reflection');
-    for (const note of args.notesToRetire.slice(0, 12)) await retireNote(ctx, args.profileId, note.key, note.reason, 'reflection');
-    for (const note of (args.notesToMakePast ?? []).slice(0, 12)) await retireNote(ctx, args.profileId, note.key, note.reason, 'reflection', true);
-    for (const merge of (args.merges ?? []).slice(0, 6)) await mergeNotes(ctx, args.profileId, merge);
+    // The legacy tables keep the reflection's history; the picture and journeys Reed reads now
+    // live in personModels and journeys.
+    if (accepted) {
+      if (args.mentalModel !== null) await applyReflectionSummary(ctx, args.profileId, args.mentalModel, Date.now());
+      if (journeys) await applyReflectionJourneys(ctx, args.profileId, journeys, args.sourceThroughAt);
+    }
+    for (const note of args.notesToSave.slice(0, 12)) await writeBelief(ctx, args.profileId, { ...note, source: 'inferred' }, 'reflection');
+    for (const note of args.notesToRetire.slice(0, 12)) await retireBeliefByKey(ctx, args.profileId, note.key, note.reason, 'reflection');
+    for (const note of (args.notesToMakePast ?? []).slice(0, 12)) await retireBeliefByKey(ctx, args.profileId, note.key, note.reason, 'reflection', true);
+    for (const merge of (args.merges ?? []).slice(0, 6)) await mergeBeliefs(ctx, args.profileId, merge);
     return null;
   },
 });
-
-/** Folds near-duplicate notes into one. Notes the person wrote are left alone. */
-async function mergeNotes(ctx: MutationCtx, profileId: Id<'profiles'>, merge: { keep: string; drop: string[]; text: string }) {
-  const keep = await findNote(ctx, profileId, noteKey(merge.keep));
-  if (!keep || keep.status !== 'active' || keep.editedByPerson) return;
-  const dropped = [];
-  for (const key of merge.drop.slice(0, 5)) {
-    const note = await findNote(ctx, profileId, noteKey(key));
-    if (!note || note._id === keep._id || note.status !== 'active' || note.editedByPerson) continue;
-    dropped.push(note);
-  }
-  if (!dropped.length) return;
-  const text = merge.text.trim().slice(0, 400);
-  // A merge that includes their own words keeps "they said".
-  const source = [keep, ...dropped].some(note => note.source === 'user') ? 'user' as const : keep.source;
-  await ctx.db.patch(keep._id, { ...(text ? { text } : {}), source, updatedAt: Date.now() });
-  for (const note of dropped) await ctx.db.patch(note._id, { status: 'retired', retiredBy: 'reed', retiredReason: `Merged into ${keep.key}.`, updatedAt: Date.now() });
-}
 
 // What Reed knows, as the person sees it in Settings. They can correct a note or remove it;
 // anything new goes to Reed the same way everything else does, through the chat.
@@ -367,25 +276,39 @@ export const whatReedKnows = query({
   args: {},
   handler: async ctx => {
     const profile = await requireViewerProfile(ctx);
-    const [current, past, picture] = await Promise.all([
-      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
-      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
-      ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profile._id)).order('desc').first(),
-    ]);
-    const show = (note: Doc<'reedMemoryNotes'>) => ({
+    type Shown = { key: string; kind: NoteKind; text: string; origin: 'you' | 'reed' | 'told'; dueOn: string | null; until: string | null; asOf: string | null; updatedAt: number };
+    const show = (note: { key: string; kind: NoteKind; text: string; editedByPerson?: boolean; source: string; dueOn?: string; until?: string; asOf?: string; updatedAt: number }): Shown => ({
       key: note.key,
       kind: note.kind,
       text: note.text,
-      origin: note.editedByPerson ? 'you' as const : note.source === 'inferred' ? 'reed' as const : 'told' as const,
+      origin: note.editedByPerson ? 'you' : note.source === 'inferred' ? 'reed' : 'told',
       dueOn: note.dueOn ?? null,
       until: note.until ?? null,
       asOf: note.asOf ?? null,
       updatedAt: note.updatedAt,
     });
+    const order = (rows: Shown[]) => rows.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.updatedAt - a.updatedAt);
+    const model = await loadPersonModel(ctx, profile._id);
+    if (model) {
+      const [current, past] = await Promise.all([
+        ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
+        ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
+      ]);
+      return {
+        picture: model.summary.trim() ? { text: model.summary, updatedAt: model.updatedAt } : null,
+        current: order(current.map(beliefAsNote).map(show)),
+        past: past.map(beliefAsNote).map(show).sort((a, b) => b.updatedAt - a.updatedAt),
+      };
+    }
+    const [current, past, picture] = await Promise.all([
+      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
+      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
+      ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profile._id)).order('desc').first(),
+    ]);
     return {
       picture: picture ? { text: picture.content, updatedAt: picture.updatedAt } : null,
-      current: current.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.updatedAt - a.updatedAt).map(show),
-      past: past.sort((a, b) => b.updatedAt - a.updatedAt).map(show),
+      current: order(current.map(show)),
+      past: past.map(show).sort((a, b) => b.updatedAt - a.updatedAt),
     };
   },
 });
@@ -395,11 +318,7 @@ export const editMyNote = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    const note = await findNote(ctx, profile._id, noteKey(args.key));
-    if (!note || note.status !== 'active') throw new ConvexError('That note is gone.');
-    const text = args.text.trim();
-    if (text.length < 2) throw new ConvexError('A note needs some words. Remove it instead.');
-    await writeNote(ctx, profile._id, { key: note.key, kind: note.kind, text, evidence: 'Written by them in Settings', confidence: 1, source: 'user', dueOn: note.dueOn }, 'person');
+    await confirmOrEditByPerson(ctx, profile._id, args.key, args.text);
     return null;
   },
 });
@@ -409,11 +328,8 @@ export const removeMyNote = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    const note = await findNote(ctx, profile._id, noteKey(args.key));
-    if (!note || note.status === 'retired') return null;
-    await ctx.db.patch(note._id, { status: 'retired', retiredReason: 'Removed by them in Settings', retiredBy: 'person', updatedAt: Date.now() });
     // Removing it from the note isn't enough; it also leaves Reed's picture and journal.
-    await ctx.scheduler.runAfter(0, internal.reedMemory.forgetEverywhere, { profileId: profile._id, forgotten: note.text });
+    await removeByPerson(ctx, profile._id, args.key);
     return null;
   },
 });
