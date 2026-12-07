@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TextInput, View, type TextInputInstance } from 'react-native';
+import { Platform, TextInput, View, type TextInputInstance } from 'react-native';
 import { useMutation } from 'convex/react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { api } from '@/convex/_generated/api';
@@ -174,12 +174,19 @@ export function OffFlagButton({ state }: { state: OffFlagState }) {
   );
 }
 
+const NOTE_LINE_HEIGHT = 22;
+const NOTE_VERTICAL_PADDING = 10;
+const NOTE_MIN_INPUT_HEIGHT = NOTE_LINE_HEIGHT + NOTE_VERTICAL_PADDING * 2;
+const NOTE_MAX_INPUT_HEIGHT = NOTE_LINE_HEIGHT * 3 + NOTE_VERTICAL_PADDING * 2;
+
 /** Compact note box under the action row for the optional correction. The flag is already saved. */
 export function OffFlagEditor({ state, inSheet }: { state: OffFlagState; inSheet: boolean }) {
   const { theme } = useReedTheme();
   const [focused, setFocused] = useState(false);
+  const [contentHeight, setContentHeight] = useState(NOTE_MIN_INPUT_HEIGHT);
   const input = useRef<TextInputInstance>(null);
   const Input = inSheet ? ReedSheetTextInput : TextInput;
+  const webHeight = Math.max(NOTE_MIN_INPUT_HEIGHT, Math.min(NOTE_MAX_INPUT_HEIGHT, state.draft ? contentHeight : NOTE_MIN_INPUT_HEIGHT));
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: theme.spacing.xxs }}>
       <View
@@ -201,7 +208,14 @@ export function OffFlagEditor({ state, inSheet }: { state: OffFlagState; inSheet
           placeholder="What was off? (optional)"
           placeholderTextColor={String(theme.colors.inkMuted)}
           value={state.draft}
-          onChangeText={state.setDraft}
+          onChangeText={next => {
+            if (!next) setContentHeight(NOTE_MIN_INPUT_HEIGHT);
+            state.setDraft(next);
+          }}
+          onContentSizeChange={event => {
+            const next = Math.ceil(event.nativeEvent.contentSize.height);
+            if (Number.isFinite(next) && next > 0) setContentHeight(next);
+          }}
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
@@ -209,12 +223,26 @@ export function OffFlagEditor({ state, inSheet }: { state: OffFlagState; inSheet
           }}
           onSubmitEditing={state.save}
           multiline
+          numberOfLines={1}
           submitBehavior="blurAndSubmit"
           maxLength={NOTE_MAX_CHARS}
           returnKeyType="done"
           autoCapitalize="sentences"
           // 16px keeps iPhone Safari from zooming the page when the field takes focus.
-          style={[{ color: theme.colors.ink, fontFamily: theme.typography.body.fontFamily, fontSize: 16, lineHeight: 22, maxHeight: 88, paddingVertical: theme.spacing.xs, minWidth: 0 }, bareInputStyle]}
+          style={[
+            {
+              color: theme.colors.ink,
+              fontFamily: theme.typography.body.fontFamily,
+              fontSize: 16,
+              lineHeight: NOTE_LINE_HEIGHT,
+              minHeight: NOTE_MIN_INPUT_HEIGHT,
+              maxHeight: NOTE_MAX_INPUT_HEIGHT,
+              paddingVertical: NOTE_VERTICAL_PADDING,
+              minWidth: 0,
+              ...(Platform.OS === 'web' ? { height: webHeight } : {}),
+            },
+            bareInputStyle,
+          ]}
         />
       </View>
       <HapticPressable
