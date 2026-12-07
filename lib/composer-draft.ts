@@ -1,5 +1,5 @@
-export type ComposerDraftSource = 'typed' | 'voice';
-export type ComposerDraftSnapshot = { revision: number; text: string; source: ComposerDraftSource };
+type ComposerDraftSource = 'typed' | 'voice';
+type ComposerDraftSnapshot = { revision: number; text: string; source: ComposerDraftSource };
 
 /** A single draft, shared by mounted editors without mirroring their local text. */
 export function createComposerDraft() {

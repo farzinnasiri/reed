@@ -1,6 +1,6 @@
 import type { ExerciseModifierCapabilities } from './modifier-capabilities';
 
-export type CatalogModifierOverrideInput = {
+type CatalogModifierOverrideInput = {
   canonicalFamily?: string;
   exerciseId: string;
   name: string;

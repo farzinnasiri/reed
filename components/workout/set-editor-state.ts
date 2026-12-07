@@ -1,13 +1,13 @@
 import type { CaptureCard, EditingSet, MetricValues, SetOutcomeDetails } from './workout-surface.types';
 
 export type SetDraft = { metrics: MetricValues; outcome: SetOutcomeDetails; warmup: boolean };
-export type SetEditorState = {
+type SetEditorState = {
   captureKey: string | null;
   draft: SetDraft;
   drafts: Record<string, SetDraft>;
   editing: { target: EditingSet; draft: SetDraft } | null;
 };
-export type SetEditorAction =
+type SetEditorAction =
   | { type: 'capture'; card: CaptureCard | null }
   | { type: 'edit'; target: EditingSet | null }
   | { type: 'change'; mode: 'new' | 'edit'; update: (draft: SetDraft) => SetDraft };

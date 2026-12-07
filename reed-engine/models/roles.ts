@@ -5,7 +5,7 @@ import type { ModelSpec, OpenRouterSettings, ReasoningEffort } from './provider'
 // Terra; change one with an environment variable. One cheaper model on another provider (GLM
 // through OpenRouter) is the backup everywhere except vision, which needs image input.
 
-export type ModelRole = 'voice' | 'thinker' | 'analyst' | 'researcher' | 'memory' | 'summary' | 'vision';
+type ModelRole = 'voice' | 'thinker' | 'analyst' | 'researcher' | 'memory' | 'summary' | 'vision';
 
 type Env = Record<string, string | undefined>;
 

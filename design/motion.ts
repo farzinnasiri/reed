@@ -138,7 +138,7 @@ export function setReedMotionReduced(value: boolean) {
   reducedMotion = value;
 }
 
-export function enableReedLayoutAnimations() {
+function enableReedLayoutAnimations() {
   if (Platform.OS === 'android') {
     UIManager.setLayoutAnimationEnabledExperimental?.(true);
   }

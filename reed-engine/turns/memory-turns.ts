@@ -1,6 +1,6 @@
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { z } from 'zod/v4';
-import type { MemoryNote, PersonMemory, PhotoKind } from '../core/types';
+import type { PersonMemory, PhotoKind } from '../core/types';
 import { DEFAULT_RETRY, invokeResilient, type ModelPair } from '../models/resilience';
 import { soulSection } from '../prompts/roles';
 import { renderMemory } from '../prompts/context';
@@ -33,7 +33,7 @@ const reflectionSchema = z.object({
   merges: z.array(z.object({ keep: z.string(), drop: z.array(z.string()).min(1), text: z.string() })).max(6).describe('Near-duplicate notes to fold into one, with the combined text'),
 });
 
-export type Reflection = z.infer<typeof reflectionSchema>;
+type Reflection = z.infer<typeof reflectionSchema>;
 
 /**
  * Updates the picture of a person from new evidence. Early on the picture moves a lot; once it
@@ -134,7 +134,7 @@ const photoSchema = z.object({
   description: z.string().describe('What matters for a coach, in a few sentences. Keep what you see apart from what you guess. No diagnosis.'),
 });
 
-export type PhotoReading = { kind: PhotoKind; extracted: string; description: string; sensitive: boolean };
+type PhotoReading = { kind: PhotoKind; extracted: string; description: string; sensitive: boolean };
 
 const PHOTO_SYSTEM = [
   'You look at a photo someone sent their coach, Reed, and record what it is and what it shows.',
@@ -184,8 +184,4 @@ export async function lookAgain(args: { base64: string; mediaType: string; quest
     if (!text) throw new Error('Empty answer.');
     return text.slice(0, 1_500);
   }, { ...DEFAULT_RETRY, attemptTimeoutMs: 45_000, deadlineAt: args.deadlineAt });
-}
-
-export function noteSummary(notes: MemoryNote[]) {
-  return notes.map(note => `${note.key}: ${note.text}`).join('\n');
 }

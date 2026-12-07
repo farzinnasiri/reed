@@ -3,13 +3,13 @@ import type { Id } from '@/convex/_generated/dataModel';
 import type { WorkoutEntryIntent } from '@/components/home/app-routes';
 import type { WorkoutPage } from './workout-surface.types';
 
-export type WorkoutView =
+type WorkoutView =
   | { kind: 'history' }
   | { kind: 'past-session'; sessionId: Id<'liveSessions'> }
   | { kind: 'draft' }
   | { kind: 'active'; page: WorkoutPage };
 
-export function workoutViewForIntent(intent: WorkoutEntryIntent, hasSession: boolean): WorkoutView {
+function workoutViewForIntent(intent: WorkoutEntryIntent, hasSession: boolean): WorkoutView {
   if (intent.kind === 'sessions') return { kind: 'history' };
   if (intent.kind === 'session')
     return { kind: 'past-session', sessionId: intent.sessionId as Id<'liveSessions'> };

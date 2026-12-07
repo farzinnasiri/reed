@@ -4,7 +4,7 @@
 // scoped to one person by whoever builds the ports, so tools can never reach another profile.
 
 /** A date range in the person's local calendar. `from`/`to` are YYYY-MM-DD and inclusive. */
-export type DateRange = { from: string; to: string };
+type DateRange = { from: string; to: string };
 
 /** Read-only training data. Results are plain JSON, already bounded and formatted for a model. */
 export interface TrainingDataPort {
@@ -28,7 +28,7 @@ export interface TrainingDataPort {
   workoutOptions(): Promise<unknown>;
 }
 
-export type AnalysisMetric =
+type AnalysisMetric =
   | 'weekly_load'
   | 'session_times'
   | 'intensity_by_set_order'
@@ -36,7 +36,7 @@ export type AnalysisMetric =
   | 'consistency'
   | 'personal_records';
 
-export type ActionResult = { ok: true; summary: string } | { ok: false; error: string };
+type ActionResult = { ok: true; summary: string } | { ok: false; error: string };
 
 /**
  * Checks for things Reed can propose. Nothing is saved here: a passing proposal is recorded in

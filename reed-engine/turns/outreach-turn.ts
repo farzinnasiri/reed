@@ -16,9 +16,9 @@ import { TurnRecord } from '../tools/presentation';
 // The thinker records a decision with the `decide` tool; most of the time the right decision is
 // to stay quiet. When it sends, the voice writes the chat message and the push notification.
 
-export type OutreachKind = 'post_workout' | 'absence_check_in' | 'commitment_follow_up' | 'goal_drift' | 'reward' | 'weekly_reflection';
+type OutreachKind = 'post_workout' | 'absence_check_in' | 'commitment_follow_up' | 'goal_drift' | 'reward' | 'weekly_reflection';
 
-export type OutreachDecision = { send: false; reason: string } | { send: true; reason: string; kind: OutreachKind; sendInHours: number };
+type OutreachDecision = { send: false; reason: string } | { send: true; reason: string; kind: OutreachKind; sendInHours: number };
 
 export type OutreachResult = { decision: OutreachDecision; chatMessage: string | null; pushTitle: string | null; pushBody: string | null; brief: string; effects: TurnEffects };
 

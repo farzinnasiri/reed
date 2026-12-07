@@ -2,14 +2,12 @@ import { StyleSheet, useWindowDimensions } from 'react-native';
 import { reedRadii, reedSessionMetrics, SCREEN_CHROME_HORIZONTAL_MARGIN } from '@/design/system';
 
 export const DOCK_PADDING_TOP = 4;
-export const DOCK_PADDING_BOTTOM = 8;
+const DOCK_PADDING_BOTTOM = 8;
 /** The button row. Reed is taller than it and rises above it, so the row stays slim. */
 export const DOCK_ROW_HEIGHT = 56;
 /** What the dock takes above the safe inset; pages keep this much clear at their bottom. */
 export const DOCK_HEIGHT = DOCK_ROW_HEIGHT + DOCK_PADDING_TOP + DOCK_PADDING_BOTTOM;
-export const DOCK_FADE_HEIGHT = 20;
-/** How far Reed's slot rises above the row. */
-export const DOCK_MASCOT_RISE = reedSessionMetrics.dock - DOCK_ROW_HEIGHT;
+const DOCK_FADE_HEIGHT = 20;
 
 export function useExerciseDockSize() {
   const { height } = useWindowDimensions();

@@ -84,7 +84,7 @@ function hexToRgb(hex: string) {
 }
 
 /** Blend two #rrggbb colours. Levels warm from the accent blue toward the data-warm orange. */
-export function mixHex(from: string, to: string, amount: number) {
+function mixHex(from: string, to: string, amount: number) {
   const [a, b] = [hexToRgb(from), hexToRgb(to)];
   const channel = (index: number) => Math.round(a[index] + (b[index] - a[index]) * amount).toString(16).padStart(2, '0');
   return `#${channel(0)}${channel(1)}${channel(2)}`;
@@ -115,7 +115,7 @@ export function Chip({ label, onPress, selected }: { label: string; onPress: () 
   );
 }
 
-export function ChipRow({ children, center }: { children: ReactNode; center?: boolean }) {
+function ChipRow({ children, center }: { children: ReactNode; center?: boolean }) {
   return <View style={[styles.chipRow, center ? styles.chipRowCenter : null]}>{children}</View>;
 }
 
@@ -304,7 +304,7 @@ function NumberTile({ big, label, onPress, selected, theme }: { big: string; lab
   );
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { theme } = useReedTheme();
   return <View style={[styles.card, { backgroundColor: theme.colors.surface }, style]}>{children}</View>;
 }

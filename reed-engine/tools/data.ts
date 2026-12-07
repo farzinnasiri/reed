@@ -10,7 +10,7 @@ const MAX_TOOL_OUTPUT = 14_000;
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD in the person\'s local calendar');
 const range = { from: isoDate, to: isoDate };
 
-export function toolOutput(value: unknown) {
+function toolOutput(value: unknown) {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   if (text.length <= MAX_TOOL_OUTPUT) return text;
   // The cursor sits at the end of a page; keep it so the next page is still reachable.

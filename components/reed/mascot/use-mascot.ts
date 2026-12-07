@@ -5,14 +5,14 @@ import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
 import { MASCOT_TRANSITION_MS, type MascotExpression } from './mascot-engine';
 
 /** How long a reaction or sequence step holds when the caller does not say. */
-export const MASCOT_REACTION_MS = 1600;
+const MASCOT_REACTION_MS = 1600;
 
 /**
  * How the face moves into an expression: a named feel or a duration in ms.
  * `instant` snaps (actions such as hops still play), `quick` is for fast reactions, `smooth` is the
  * designed default, `slow` is for drifting off or settling.
  */
-export type MascotTransition = 'instant' | 'quick' | 'smooth' | 'slow' | number;
+type MascotTransition = 'instant' | 'quick' | 'smooth' | 'slow' | number;
 const TRANSITION_MS = { instant: 0, quick: 220, smooth: MASCOT_TRANSITION_MS, slow: 900 } as const;
 
 export function resolveMascotTransition(transition: MascotTransition) {
@@ -24,9 +24,9 @@ export type MascotFeel = { speed?: number; transition?: MascotTransition };
 
 /** A bare expression uses the defaults; an object sets its own hold, transition and speed for that step. */
 export type MascotStep = MascotExpression | ({ expression: MascotExpression; ms?: number } & MascotFeel);
-export type MascotGaze = { x: number; y: number };
-export type MascotGazeTarget = 'center' | 'composer' | 'message' | 'suggestions' | 'pulse' | 'left' | 'right';
-export type MascotReaction = { kind: 'tick' | 'hop' | 'bounce' | 'wobble' | 'shake' | 'spring'; startedAt: number };
+type MascotGaze = { x: number; y: number };
+type MascotGazeTarget = 'center' | 'composer' | 'message' | 'suggestions' | 'pulse' | 'left' | 'right';
+type MascotReaction = { kind: 'tick' | 'hop' | 'bounce' | 'wobble' | 'shake' | 'spring'; startedAt: number };
 
 const GAZE_TARGETS: Record<MascotGazeTarget, MascotGaze> = {
   center: { x: 0, y: 0.1 },

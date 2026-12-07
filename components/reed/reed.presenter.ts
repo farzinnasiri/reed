@@ -1,27 +1,3 @@
-export function buildCoachReply(prompt: string, displayName: string) {
-  const normalized = prompt.toLowerCase();
-
-  if (normalized.includes('week')) {
-    return `${displayName}, look at the week in three parts: what you did, what changed, and what to protect next.`;
-  }
-
-  if (normalized.includes('focus')) {
-    return 'Next focus: keep the next session narrow. One main lift, one support pattern, no junk volume.';
-  }
-
-  if (normalized.includes('progress') || normalized.includes('improving') || normalized.includes('performance')) {
-    return 'Progress needs comparison, not mood. Reed should call out the change, the evidence, and the next thing to watch.';
-  }
-
-  return 'Good. Keep the question concrete and I’ll keep the answer useful.';
-}
-
-export function formatMessageTime(createdAt: number) {
-  return new Date(createdAt).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 /** Calendar separators use the profile timezone, including midnight and DST boundaries. */
 function messageDayKey(at: number, timeZone?: string) {

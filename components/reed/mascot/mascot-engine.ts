@@ -346,7 +346,7 @@ const SOUND_BAR_HEIGHTS = [12, 19, 27, 18, 11];
 type ActionPose = { angle: number; scaleX: number; scaleY: number; y: number };
 type BlinkPose = { scaleX: number; scaleY: number; y: number };
 
-export type MascotRuntime = {
+type MascotRuntime = {
   blinkStartedAt: number;
   /** Accumulated phase: changing period/tempo must never reinterpret the wall clock. */
   breathPhase: number;

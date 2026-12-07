@@ -6,7 +6,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 // Builds a LangChain chat model from a model name. The provider is inferred from the name:
 // "vendor/model" goes through OpenRouter, "gpt-*" to OpenAI, "gemini-*" to Google, "grok-*" to xAI.
 
-export type ModelProvider = 'google' | 'openai' | 'xai' | 'openrouter';
+type ModelProvider = 'google' | 'openai' | 'xai' | 'openrouter';
 export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'max';
 
 /** OpenRouter routing for the speaking model. Mirrors the admin-editable coach reply settings. */

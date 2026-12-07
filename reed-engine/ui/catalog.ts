@@ -73,7 +73,7 @@ const Stack = defineComponent({
   component: null,
 });
 
-export const reedUiLibrary = createLibrary({ components: [Stack, Choices, Scale, Stats, Bars, Steps, Callout], root: 'Stack' });
+const reedUiLibrary = createLibrary({ components: [Stack, Choices, Scale, Stats, Bars, Steps, Callout], root: 'Stack' });
 
 const parser = createParser(reedUiLibrary.toJSONSchema(), 'Stack');
 
@@ -95,7 +95,7 @@ export function reedUiPrompt() {
   });
 }
 
-export type ParsedUi = { ok: true; ui: ReedUi } | { ok: false; errors: string[] };
+type ParsedUi = { ok: true; ui: ReedUi } | { ok: false; errors: string[] };
 
 /** Parses OpenUI Lang into Reed's UI tree. Errors are returned so the model can fix them. */
 export function parseReedUi(program: string): ParsedUi {

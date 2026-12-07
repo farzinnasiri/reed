@@ -88,7 +88,7 @@ const SITUATIONS: Record<Exclude<SituationId, 'neutral'>, Situation> = {
 };
 
 /** How long Reed holds the greeting's face before relaxing back to how it feels now. */
-export const GREETING_FACE_MS = 6000;
+const GREETING_FACE_MS = 6000;
 
 /** The greeting's face as a mascot step: drowsy faces arrive slowly and move slowly. */
 export function greetingFaceStep(expression: MascotExpression): MascotStep {
@@ -97,7 +97,7 @@ export function greetingFaceStep(expression: MascotExpression): MascotStep {
     : { expression, ms: GREETING_FACE_MS };
 }
 
-export function timeOfDay(hour: number) {
+function timeOfDay(hour: number) {
   return hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : 'evening';
 }
 

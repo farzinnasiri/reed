@@ -1,17 +1,17 @@
 import { resolveCatalogModifierOverride } from './catalog-modifier-overrides';
 
-export const setupModifierKeys = ['inclineAngle', 'assistanceSupport'] as const;
-export const setOutcomeDetailKeys = ['failure', 'rangeOfMotion'] as const;
+const setupModifierKeys = ['inclineAngle', 'assistanceSupport'] as const;
+const setOutcomeDetailKeys = ['failure', 'rangeOfMotion'] as const;
 
-export type SetupModifierKey = (typeof setupModifierKeys)[number];
-export type SetOutcomeDetailKey = (typeof setOutcomeDetailKeys)[number];
+type SetupModifierKey = (typeof setupModifierKeys)[number];
+type SetOutcomeDetailKey = (typeof setOutcomeDetailKeys)[number];
 
 export type ExerciseModifierCapabilities = {
   setup: SetupModifierKey[];
   setOutcome: SetOutcomeDetailKey[];
 };
 
-export type ExerciseCapabilityInput = {
+type ExerciseCapabilityInput = {
   canonicalFamily?: string;
   equipment?: string[];
   exerciseId: string;
@@ -42,20 +42,6 @@ export function normalizeExerciseModifierCapabilities(
     setup: dedupeKnownKeys(capabilities?.setup ?? [], setupModifierKeys),
     setOutcome: dedupeKnownKeys(capabilities?.setOutcome ?? [], setOutcomeDetailKeys),
   };
-}
-
-export function hasSetupModifierCapability(
-  capabilities: Partial<ExerciseModifierCapabilities> | null | undefined,
-  modifier: SetupModifierKey,
-) {
-  return normalizeExerciseModifierCapabilities(capabilities).setup.includes(modifier);
-}
-
-export function hasSetOutcomeDetailCapability(
-  capabilities: Partial<ExerciseModifierCapabilities> | null | undefined,
-  detail: SetOutcomeDetailKey,
-) {
-  return normalizeExerciseModifierCapabilities(capabilities).setOutcome.includes(detail);
 }
 
 function supportsAssistanceSupport(input: ExerciseCapabilityInput) {

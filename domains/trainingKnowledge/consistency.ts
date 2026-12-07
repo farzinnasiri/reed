@@ -5,7 +5,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const GRID_WEEK_COUNT = 12;
 const RECENT_WEEK_COUNT = 8;
 
-export type ConsistencyDay = {
+type ConsistencyDay = {
   activityCount: number;
   activityCountIsCapped: boolean;
   active: boolean;

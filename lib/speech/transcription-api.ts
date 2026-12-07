@@ -14,7 +14,7 @@ export type SpeechTranscriptionResponse = { text: string; rawText?: string; form
 const SAFE_CODES = new Set(['configuration', 'empty_audio', 'empty_transcript', 'provider', 'too_large', 'unauthorized', 'bad_request', 'unsupported_media', 'local_audio_read', 'retryable', 'deadline', 'rate_limited', 'transcription_failed']);
 // Rate limits fail straight to the user's retry: an automatic retry seconds later only spends more quota.
 const PERMANENT = new Set(['rate_limited', 'configuration', 'empty_audio', 'empty_transcript', 'provider', 'too_large', 'unauthorized', 'bad_request', 'unsupported_media', 'local_audio_read']);
-export class SpeechTranscriptionError extends Error {
+class SpeechTranscriptionError extends Error {
   constructor(message: string, public code: string, public retryable: boolean) { super(message); this.name = 'SpeechTranscriptionError'; }
 }
 type Input = { actor: SpeechTranscriptionActor; getToken: () => Promise<string | null>; recording: LocalSpeechRecording; clipId?: string; signal?: AbortSignal };

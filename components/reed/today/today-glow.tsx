@@ -2,9 +2,8 @@ import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { useId } from 'react';
 import { useReedTheme } from '@/design/provider';
 
-export const GLOW_WIDTH = 540;
-export const GLOW_HEIGHT = 440;
-export const GLOW_TOP = -140;
+const GLOW_WIDTH = 540;
+const GLOW_HEIGHT = 440;
 
 function GlowDefinition({ id, accent }: { id: string; accent: string }) {
   return (

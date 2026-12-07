@@ -9,10 +9,9 @@ import { useLowPower } from '../presence/use-low-power';
 import { usePresenceActivity } from '../presence/use-presence-activity';
 import { computeMascotFrame, createMascotRuntime, getMascotExpressionLabel, getMascotNextFrameDelay, setMascotExpression, type MascotExpression, type MascotFrame } from './mascot-engine';
 import { resolveMascotTransition, type MascotController, type MascotFeel } from './use-mascot';
-
-export type { MascotExpression } from './mascot-engine';
+;
 export const mascotSizes = { xs: 24, sm: 40, md: 64, corner: 96, heroSmall: 112, hero: 150, lg: 120, xl: 200 } as const;
-export type MascotSize = keyof typeof mascotSizes;
+type MascotSize = keyof typeof mascotSizes;
 
 // Fixed illustration palette; surface colors still come from the theme.
 const MASCOT_INK = ['#15161a', '#0e0f12', '#090a0c'] as const;

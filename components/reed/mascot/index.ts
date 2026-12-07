@@ -8,6 +8,6 @@
 //   <ReedMascot expression="sleepy" speed={0.6} transition="slow" />   // fixed face with its own feel
 //
 // Every face lives in mascot-engine.ts; `npm run mascot:sheet` draws them all.
-export { ReedMascot, mascotSizes, type MascotSize } from './reed-mascot';
-export { MASCOT_EXPRESSIONS, type MascotExpression } from './mascot-engine';
-export { MASCOT_REACTION_MS, resolveMascotTransition, useMascot, type MascotController, type MascotFeel, type MascotStep, type MascotTransition } from './use-mascot';
+export { ReedMascot, mascotSizes,  } from './reed-mascot';
+export {  type MascotExpression } from './mascot-engine';
+export {   useMascot, type MascotController, type MascotFeel, type MascotStep,  } from './use-mascot';

@@ -17,7 +17,7 @@ export interface EngineTracer {
   flush(): Promise<void>;
 }
 
-export type TracerOptions = {
+type TracerOptions = {
   distinctId: string;
   traceId?: string;
   properties?: Record<string, unknown>;

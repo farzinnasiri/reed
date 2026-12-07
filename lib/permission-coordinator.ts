@@ -2,7 +2,7 @@ import type { PermissionPrompt, PermissionPromptChoice } from './permission-prom
 
 export type PermissionKind = 'microphone' | 'camera' | 'camera_storage' | 'notifications';
 export type PermissionSnapshot = { granted: boolean; canAskAgain: boolean; status: string };
-export type PermissionAdapter = {
+type PermissionAdapter = {
   get: () => Promise<PermissionSnapshot>;
   request: () => Promise<PermissionSnapshot>;
   browser?: boolean;

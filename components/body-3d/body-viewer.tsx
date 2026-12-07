@@ -7,7 +7,7 @@ import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
 import BodyViewerDOM from './body-viewer-dom';
 import { BASE_APPEARANCE, EMPTY_HIGHLIGHTS, type BodyAppearance, type BodyHighlights, type BodyPick, type BodyStatus, type BodyVariant } from './contract';
 
-export type BodyViewerProps = {
+type BodyViewerProps = {
   variant: BodyVariant;
   appearance?: BodyAppearance;
   highlights?: BodyHighlights;

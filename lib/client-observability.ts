@@ -8,7 +8,7 @@ type ClientWideEventAttrs = Record<string, ClientWideEventValue>;
 
 const CLIENT_WIDE_EVENT_NAME = 'client_wide_event';
 
-export type ClientWideEvent = {
+type ClientWideEvent = {
   end: (attrs?: ClientWideEventAttrs) => void;
   fail: (error: unknown, slug: string, attrs?: ClientWideEventAttrs) => void;
   set: (attrs: ClientWideEventAttrs) => void;

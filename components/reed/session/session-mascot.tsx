@@ -109,7 +109,7 @@ export function useSessionMascotBridge() {
   if (!value) throw new Error("Session mascot requires its workout provider.");
   return { drive: value.drive, sheetPosition: value.sheetPosition };
 }
-export function useSessionMascot(controller: MascotController, sheet: boolean) {
+function useSessionMascot(controller: MascotController, sheet: boolean) {
   const context = useContext(Context);
   if (!context)
     throw new Error("Session mascot requires its workout provider.");

@@ -28,7 +28,7 @@ export function profileEditorTitle(editor: ProfileEditorId) {
   return editor.startsWith('world:') ? CATEGORY_BY_ID[editor.slice(6) as CategoryId].label : titles[editor as keyof typeof titles];
 }
 
-export function profileChangeFromDraft(editor: ProfileEditorId, draft: Draft): ProfileChange {
+function profileChangeFromDraft(editor: ProfileEditorId, draft: Draft): ProfileChange {
   const { answers, displayName } = onboardingPayload(draft);
   if (editor.startsWith('world:') || editor === 'worlds') return { field: 'practices', value: answers.practices };
   switch (editor) {

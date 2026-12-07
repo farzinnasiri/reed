@@ -9,7 +9,7 @@ import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 
 const LAST_SEEN_COACH_NOTE_KEY = 'reed:home:last-seen-coach-note:v1';
 
-export type HomeMode = 'chat' | 'today';
+type HomeMode = 'chat' | 'today';
 
 /**
  * Which middle home opens in (plan decision 2.4). Today mode when Reed has a coach note you have

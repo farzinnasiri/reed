@@ -1,7 +1,7 @@
 // Plain data shapes the engine works with. No Convex, LangChain or React types here, so every
 // client of the engine (Convex, scripts, tests, a future MCP server) can use them.
 
-export type Role = 'user' | 'assistant';
+type Role = 'user' | 'assistant';
 
 export type ConversationMessage = {
   role: Role;
@@ -20,8 +20,8 @@ export type ConversationMessage = {
  */
 export type Surface = 'chat' | 'workout' | 'intake' | 'session_review' | 'check_in' | 'background_job';
 
-export type NoteKind = 'fact' | 'preference' | 'coaching_style' | 'observation' | 'commitment' | 'health';
-export type NoteSource = 'user' | 'inferred' | 'onboarding';
+type NoteKind = 'fact' | 'preference' | 'coaching_style' | 'observation' | 'commitment' | 'health';
+type NoteSource = 'user' | 'inferred' | 'onboarding';
 
 /** One thing Reed knows about the person. Facts come from them, observations from patterns. */
 export type MemoryNote = {
@@ -43,7 +43,7 @@ export type MemoryNote = {
 };
 
 /** A note Reed wants to write. The host decides whether it may (see the memory rules in the README). */
-export type NoteDraft = {
+type NoteDraft = {
   key: string;
   kind: NoteKind;
   text: string;
@@ -54,7 +54,7 @@ export type NoteDraft = {
   until?: string;
 };
 
-export type JobDraft = { kind: 'analysis' | 'research'; title: string; brief: string };
+type JobDraft = { kind: 'analysis' | 'research'; title: string; brief: string };
 
 /**
  * Everything a turn wants to change, besides the message itself. Tools only record these; the
@@ -73,9 +73,9 @@ export type TurnEffects = {
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
-export type JournalEntry = { day: string; weekday: string; text: string };
+type JournalEntry = { day: string; weekday: string; text: string };
 
-export type Journey = {
+type Journey = {
   /** Stable across renames. */
   key: string;
   title: string;
@@ -113,7 +113,7 @@ export type CoachingAgreement = {
   setByPerson: boolean;
 };
 
-export type PersonProfile = {
+type PersonProfile = {
   displayName: string | null;
   timeZone: string;
   /** Free-text summary of onboarding answers and the training profile, if any. */
@@ -123,7 +123,7 @@ export type PersonProfile = {
 export type PhotoKind = 'body' | 'food' | 'data_screen' | 'text' | 'exercise' | 'injury' | 'place_or_equipment' | 'other';
 
 /** A photo on the current message, as the vision step read it. */
-export type ImageObservation = {
+type ImageObservation = {
   index: number;
   /** Pass to look_again to ask about this photo. */
   id?: string;
@@ -167,7 +167,7 @@ export type ReedWidget =
   | { kind: 'session_change'; actionId: string }
   | { kind: 'coaching'; setting: CoachingSetting; value: string | number; why: string };
 
-export type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
+type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
 
 /** What Reed attached to a reply besides the text. Collected from tool calls during the turn. */
 export type Presentation = {

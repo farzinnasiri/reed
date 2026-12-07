@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useSyncExternalStore } from 'react';
 
-export type StartCountdownSeconds = 0 | 3 | 5;
+type StartCountdownSeconds = 0 | 3 | 5;
 const KEY = 'reed.start-countdown.v1';
 let seconds: StartCountdownSeconds = 3;
 let touched = false;

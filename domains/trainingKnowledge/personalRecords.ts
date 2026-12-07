@@ -1,7 +1,7 @@
 import type { RecipeKey } from '../workout/recipes';
 import { summarizeMetrics } from '../workout/recipes';
 
-export type RecordKind =
+type RecordKind =
   | 'estimated_1rm'
   | 'heaviest_load'
   | 'rep_best'
@@ -26,7 +26,7 @@ export type ActivityRecordInput = {
   warmup: boolean;
 };
 
-export type PersonalRecord = {
+type PersonalRecord = {
   exerciseCatalogId: string;
   exerciseName: string;
   kind: RecordKind;
@@ -44,13 +44,8 @@ export type PersonalRecord = {
   };
 };
 
-export type RecordHighlight = PersonalRecord & {
+type RecordHighlight = PersonalRecord & {
   priority: number;
-};
-
-export type SessionRecordResult = {
-  nearRecords: PersonalRecord[];
-  records: PersonalRecord[];
 };
 
 type RecordCandidate = Omit<PersonalRecord, 'exerciseName'>;

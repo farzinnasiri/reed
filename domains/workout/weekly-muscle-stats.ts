@@ -19,7 +19,7 @@ export type WeeklyGranularMuscleGroupId =
   | 'cardio'
   | 'other';
 
-export const weeklyPrimaryMuscleGroupOrder: WeeklyMuscleGroupId[] = [
+const weeklyPrimaryMuscleGroupOrder: WeeklyMuscleGroupId[] = [
   'arms',
   'shoulders',
   'chest',
@@ -40,7 +40,7 @@ export const weeklyMuscleGroupLabels: Record<WeeklyMuscleGroupId, string> = {
   shoulders: 'Shoulders',
 };
 
-export const weeklyGranularMuscleGroupOrder: WeeklyGranularMuscleGroupId[] = [
+const weeklyGranularMuscleGroupOrder: WeeklyGranularMuscleGroupId[] = [
   'quads',
   'hamstrings',
   'glutes',

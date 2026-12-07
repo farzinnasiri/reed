@@ -1,5 +1,5 @@
 // The weight stepper's numbers, shared by the home widget and the Log weight sheet.
-export const STEP_KG = 0.1;
+const STEP_KG = 0.1;
 // Where the stepper starts when there is no previous weigh-in. The server accepts 25-300 kg.
 export const DEFAULT_KG = 70;
 export const MIN_KG = 25;

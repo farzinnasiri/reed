@@ -7,11 +7,11 @@ import {
   type WeeklyStatsLogInput,
 } from '../workout/weekly-muscle-stats';
 
-export type TrainingWindowExerciseInput = WeeklyStatsExerciseInput & {
+type TrainingWindowExerciseInput = WeeklyStatsExerciseInput & {
   exerciseName: string;
 };
 
-export type TrainingWindowLogInput = WeeklyStatsLogInput & {
+type TrainingWindowLogInput = WeeklyStatsLogInput & {
   loggedAt: number;
   recipeKey: RecipeKey;
   setOutcome?: SetOutcomeDetails | null;

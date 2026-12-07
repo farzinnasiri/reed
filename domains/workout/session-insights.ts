@@ -62,7 +62,7 @@ type HistoricalPerformanceEntry = {
 
 type MeasurableModality = 'cardio' | 'holds' | 'load';
 type SetModality = MeasurableModality | 'unmeasured';
-export type WorkSplit = 'legs' | 'other' | 'pull' | 'push';
+type WorkSplit = 'legs' | 'other' | 'pull' | 'push';
 
 type MetricChip = {
   label: string;
@@ -103,7 +103,7 @@ type TopSet = {
   summary: string;
 };
 
-export type LiveSessionStatusStrip = {
+type LiveSessionStatusStrip = {
   completedSetsLabel: string;
   durationLabel: string;
   microLineTokens: string[];
@@ -111,7 +111,7 @@ export type LiveSessionStatusStrip = {
   workSlotLabel: string;
 };
 
-export type LiveSessionSummary = {
+type LiveSessionSummary = {
   distribution: {
     byGranularMuscleGroup: DistributionRow[];
     byMuscleGroup: DistributionRow[];
@@ -139,7 +139,7 @@ export type LiveSessionSummary = {
   };
 };
 
-export type LiveSessionFullInsights = {
+type LiveSessionFullInsights = {
   exerciseMap: {
     entries: ExerciseMapEntry[];
     setsPerHour: number | null;
@@ -183,7 +183,7 @@ export type LiveSessionFullInsights = {
   };
 };
 
-export type LiveSessionInsightsResult = {
+type LiveSessionInsightsResult = {
   fullInsights: LiveSessionFullInsights;
   statusStrip: LiveSessionStatusStrip;
   summary: LiveSessionSummary;
@@ -936,7 +936,7 @@ function isHoldRecipe(recipeKey: RecipeKey) {
   return recipeKey === 'hold' || recipeKey === 'weighted_hold' || recipeKey === 'unilateral_duration_rpe_pair';
 }
 
-export function resolveWorkSplit(exercise: Pick<SessionInsightsExercise, 'mainMuscleGroups' | 'movementPatterns'>): WorkSplit {
+function resolveWorkSplit(exercise: Pick<SessionInsightsExercise, 'mainMuscleGroups' | 'movementPatterns'>): WorkSplit {
   const movementPatterns = exercise.movementPatterns.map(item => item.trim().toLowerCase());
   const muscleGroups = exercise.mainMuscleGroups.map(item => item.trim().toLowerCase());
 

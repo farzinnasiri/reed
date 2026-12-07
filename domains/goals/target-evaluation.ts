@@ -20,7 +20,7 @@ export type TargetRule = {
   thresholdUnit: string;
 };
 
-export type TargetEvaluationSubject = {
+type TargetEvaluationSubject = {
   endsAt: number;
   rule: TargetRule;
   startsAt: number;
@@ -39,7 +39,7 @@ export type TargetEvidenceLog = {
   warmup: boolean;
 };
 
-export type TargetProgressSummary = {
+type TargetProgressSummary = {
   current: number;
   currentLabel: string;
   currentPeriod?: TargetProgressSlice;
@@ -50,20 +50,20 @@ export type TargetProgressSummary = {
   totalPeriods?: number;
 };
 
-export type TargetProgressSlice = {
+type TargetProgressSlice = {
   current: number;
   label: string;
   required: number;
   valueLabel: string;
 };
 
-export type TargetVerifiedSnapshot = {
+type TargetVerifiedSnapshot = {
   evaluatedAt: number;
   evidenceActivityLogIds: string[];
   summary: string;
 };
 
-export type TargetEvaluationResult = {
+type TargetEvaluationResult = {
   completed: boolean;
   progressSummary: TargetProgressSummary;
   verifiedSnapshot?: TargetVerifiedSnapshot;

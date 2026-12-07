@@ -1,14 +1,14 @@
 import { roundMetric } from './recipes';
 
-export type QuickLogInputKind = 'reps' | 'duration' | 'duration_or_distance';
+type QuickLogInputKind = 'reps' | 'duration' | 'duration_or_distance';
 
-export type QuickLogInputValues = {
+type QuickLogInputValues = {
   distanceKm: number | null;
   durationSeconds: number | null;
   reps: number | null;
 };
 
-export function getQuickLogInputError(
+function getQuickLogInputError(
   inputKind: QuickLogInputKind,
   values: QuickLogInputValues,
 ) {

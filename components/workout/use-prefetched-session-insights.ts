@@ -4,7 +4,7 @@ import type { Id } from '@/convex/_generated/dataModel';
 import { api } from '@/convex/_generated/api';
 import type { LiveSessionFullInsights, LiveSessionStatusStrip, LiveSessionSummary } from './workout-surface.types';
 
-export type PrefetchedSessionInsights = {
+type PrefetchedSessionInsights = {
   fullInsights: LiveSessionFullInsights;
   statusStrip: LiveSessionStatusStrip;
   summary: LiveSessionSummary;

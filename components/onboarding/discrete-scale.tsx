@@ -6,7 +6,7 @@ import * as haptics from '@/design/haptics';
 import { useReedTheme } from '@/design/provider';
 import { reedOnboardingMetrics, reedRadii } from '@/design/system';
 
-export type ScaleStop = { label: string; color: string };
+type ScaleStop = { label: string; color: string };
 
 /** The rail can be dragged; every stop is also a labeled, keyboard-accessible button. */
 export function DiscreteScale({ label, stops, value, onChange, numberOffset = 1, compact = false }: { compact?: boolean; numberOffset?: number; label: string; stops: ScaleStop[]; value: number | null; onChange: (value: number) => void }) {

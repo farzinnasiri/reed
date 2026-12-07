@@ -4,7 +4,7 @@ import { useReedTheme } from '@/design/provider';
 import { reedFonts } from '@/design/system';
 import { parseMarkdown, type Inline, type MarkdownBlock } from './markdown';
 
-export { markdownToPlain, previewBlocks, type MarkdownBlock } from './markdown';
+export {  previewBlocks,  } from './markdown';
 
 // Renders the markdown subset Reed writes (see ./markdown) with the app's own text styles.
 

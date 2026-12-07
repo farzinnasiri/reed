@@ -3,7 +3,7 @@ import type { LocalSpeechRecording } from './audio-recording';
 import type { SpeechTranscriptionResponse } from './transcription-api';
 import { MAX_PENDING_CLIPS, MAX_TRANSCRIPTION_JOBS, SPEECH_JOB_DEADLINE_MS, MAX_RECORDING_MS, RECORDING_FINAL_WARNING_MS, RECORDING_WARNING_MS } from './limits';
 
-export type CaptureState = 'idle' | 'starting' | 'recording' | 'finalizing';
+type CaptureState = 'idle' | 'starting' | 'recording' | 'finalizing';
 export type ClipJob = {
   id: string; sequence: number; recording: LocalSpeechRecording;
   status: 'saving' | 'queued' | 'transcribing' | 'ready' | 'failed' | 'overflow' | 'delivered' | 'discarded';
@@ -19,14 +19,14 @@ export interface SpeechJournalStorage {
   retain(id: string, recording: LocalSpeechRecording): Promise<LocalSpeechRecording>;
   remove(recording: LocalSpeechRecording): Promise<void>;
 }
-export type SessionState = {
+type SessionState = {
   journal: SpeechJournal; loaded: boolean; saving: boolean; storageError: string | null;
   capture: CaptureState; elapsedMs: number; warning: 'gentle' | 'ending' | null; notice: string | null;
   blocked: boolean;
   /** Clips dropped because nothing was heard. Increments so editors can react to each one. */
   silent: number;
 };
-export function appendSpeechText(current: string, transcript: string, separator = ' ') {
+function appendSpeechText(current: string, transcript: string, separator = ' ') {
   return current.trim() ? `${current.trimEnd()}${separator}${transcript.trim()}` : transcript.trim();
 }
 export function newSpeechId() {

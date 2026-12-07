@@ -6,7 +6,7 @@
 
 import type { MascotExpression, MascotFeel, MascotStep } from '../mascot';
 
-export type HoldEggStep = { at: number; expression: MascotExpression } & MascotFeel;
+type HoldEggStep = { at: number; expression: MascotExpression } & MascotFeel;
 
 export type HoldEgg = {
   id: string;

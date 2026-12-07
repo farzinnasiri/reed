@@ -17,7 +17,7 @@ const SESSIONS_LINES = {
   default: { faces: ['ready', 'curious', 'idle'], lines: ['Ready when you are.', 'Start empty and add as you go.', 'What are we training?'] },
 } satisfies Record<string, { faces: MascotExpression[]; lines: string[] }>;
 
-export type SessionsSituation = keyof typeof SESSIONS_LINES;
+type SessionsSituation = keyof typeof SESSIONS_LINES;
 
 export type SessionsContext = {
   /** A session is open right now. */

@@ -5,7 +5,7 @@ import { REED_SKILL_FILES } from '../assets.generated';
 // Coaching procedures in the Agent Skills format (reed-skills/*/SKILL.md). The prompt
 // lists each skill's name and description; the full procedure is read only when one fits.
 
-export type Skill = { name: string; description: string; content: string };
+type Skill = { name: string; description: string; content: string };
 
 export function loadSkills(files: Record<string, string> = REED_SKILL_FILES): Skill[] {
   return Object.entries(files)

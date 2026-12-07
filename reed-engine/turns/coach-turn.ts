@@ -25,7 +25,7 @@ export type CoachModels = { thinker: ModelPair; analyst: ModelPair; researcher: 
 
 export type CoachSurface = 'chat' | 'workout' | 'intake';
 
-export type CoachTurnInput = {
+type CoachTurnInput = {
   surface: CoachSurface;
   context: TurnContext;
   message: string;

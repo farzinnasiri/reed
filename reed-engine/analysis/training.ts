@@ -14,7 +14,7 @@ export type AnalysisSet = {
 };
 
 type Local = { day: number; weekday: number; hour: number };
-export type LocalTimeFn = (timestamp: number) => Local;
+type LocalTimeFn = (timestamp: number) => Local;
 
 const DAY_MS = 86_400_000;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

@@ -1,4 +1,4 @@
-export type BodyMeasurementTrendPoint = {
+type BodyMeasurementTrendPoint = {
   observedAt: number;
   unit: string;
   value: number;

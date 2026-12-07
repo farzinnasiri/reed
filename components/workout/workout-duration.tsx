@@ -28,7 +28,7 @@ export type WorkoutTiming = {
   endedAt?: number;
   manualDurationSeconds?: number;
 };
-export type TimingPart = 'date' | 'duration';
+type TimingPart = 'date' | 'duration';
 export type TimingEdit = { part: TimingPart; openedAt: number };
 
 /** Date and duration are separate facts with separate edits: when you trained, and for how long. */

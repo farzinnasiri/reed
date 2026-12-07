@@ -97,7 +97,7 @@ export const exerciseTargetAreaParents: Record<ExerciseTargetArea, ExerciseFocus
   'upper-back': ['back'],
 };
 
-export type ExerciseFocusInput = {
+type ExerciseFocusInput = {
   canonicalFamily: string;
   contextTags: string[];
   equipment: string[];
@@ -113,7 +113,7 @@ export type ExerciseFocusInput = {
   skillTags: string[];
 };
 
-export type ExerciseFocusAreas = {
+type ExerciseFocusAreas = {
   primaryFocusAreas: ExerciseFocusArea[];
   primaryTargetAreas: ExerciseTargetArea[];
   secondaryFocusAreas: ExerciseFocusArea[];

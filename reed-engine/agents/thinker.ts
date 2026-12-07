@@ -29,7 +29,7 @@ export const INTAKE_LIMITS: Limits = { modelCalls: 16, toolCalls: 40, timeoutMs:
 export const BACKGROUND_LIMITS: Limits = { modelCalls: 30, toolCalls: 80, timeoutMs: 420_000 };
 export const SUBAGENT_LIMITS: Limits = { modelCalls: 10, toolCalls: 24, timeoutMs: 0 };
 
-export type ThinkArgs = {
+type ThinkArgs = {
   name: string;
   /** Instructions that are the same for everyone on this surface. Cached across people. */
   systemPrompt: string;
@@ -49,7 +49,7 @@ export type ThinkArgs = {
   onRecovery?: RecoveryListener;
 };
 
-export type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
+type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
 
 const SKILLS = loadSkills();
 
@@ -59,7 +59,7 @@ export function thinkingTools<T extends StructuredToolInterface>(tools: T[]): Ar
 }
 
 /** Stable parts first, so the cached prefix is as long as possible. */
-export function composeSystemPrompt(systemPrompt: string, person = '') {
+function composeSystemPrompt(systemPrompt: string, person = '') {
   return [systemPrompt, skillsIndex(SKILLS), person].filter(Boolean).join('\n\n');
 }
 

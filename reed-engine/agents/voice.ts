@@ -23,12 +23,12 @@ export const WORD_BUDGET: Record<Surface, number> = {
 };
 const OVER_BUDGET = 1.4;
 
-export function wordCount(text: string) {
+function wordCount(text: string) {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-export type VoiceUsage = { inputTokens: number; outputTokens: number; reasoningTokens: number };
-export type SpeakArgs = {
+type VoiceUsage = { inputTokens: number; outputTokens: number; reasoningTokens: number };
+type SpeakArgs = {
   systemPrompt: string;
   history: ConversationMessage[];
   /** The last message: the moment, their message, the brief. */

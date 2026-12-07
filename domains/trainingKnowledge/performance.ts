@@ -6,7 +6,7 @@ import {
   type RecipeKey,
 } from '../workout/recipes';
 
-export type PerformanceLogInput = {
+type PerformanceLogInput = {
   derivedEffectiveLoadKg?: number | null;
   loggedAt: number;
   metrics: Record<string, number>;
@@ -15,7 +15,7 @@ export type PerformanceLogInput = {
   setOutcome?: SetOutcomeDetails | null;
 };
 
-export function buildExercisePerformanceSnapshot(args: {
+function buildExercisePerformanceSnapshot(args: {
   at: number;
   exerciseCatalogId: string;
   exerciseName: string;

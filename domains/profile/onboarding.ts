@@ -6,7 +6,7 @@ export const ONBOARDING_SCHEMA_VERSION = 2 as const;
 export const WORLDS = ['dance', 'snow', 'water', 'climb', 'wheels', 'run', 'movement', 'strength', 'combat', 'team'] as const;
 export const VALUES = ['feel-good', 'improve', 'perform', 'appearance', 'longevity', 'social', 'adventure', 'clear-head'] as const;
 export const SHAPES = ['very_lean', 'lean', 'average_lean', 'soft_middle', 'average', 'high_fat', 'larger_high_fat', 'muscular_solid', 'athletic_muscular'] as const;
-export type MovementValue = typeof VALUES[number];
+type MovementValue = typeof VALUES[number];
 export type OnboardingAnswers = {
   practices: { id: string; label: string; world: typeof WORLDS[number]; level: number }[];
   values: MovementValue[];

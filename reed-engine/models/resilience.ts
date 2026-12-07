@@ -8,7 +8,7 @@ import type { RecoveryListener } from '../core/ports';
 
 export type ModelPair = { primary: ModelSpec; backup?: ModelSpec };
 
-export type RetryPolicy = {
+type RetryPolicy = {
   /** Extra attempts on the primary model after the first one fails. */
   retries: number;
   initialDelayMs: number;
@@ -22,7 +22,7 @@ export type RetryPolicy = {
 };
 
 /** Thrown when there is no time left for another attempt. */
-export class DeadlineError extends Error {
+class DeadlineError extends Error {
   constructor() {
     super('Out of time for this turn.');
     this.name = 'DeadlineError';

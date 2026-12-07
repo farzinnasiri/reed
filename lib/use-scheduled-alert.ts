@@ -5,7 +5,6 @@ import {
   clearBackgroundAlertAsync,
   scheduleBackgroundAlertAsync,
   type ScheduledAlertDefinition,
-  type ScheduledAlertPermissionStatus,
 } from '@/lib/background-alerts';
 
 type UseScheduledAlertParams<Payload> = {
@@ -90,5 +89,4 @@ export function useScheduledAlert<Payload>({
     [],
   );
 }
-
-export type { ScheduledAlertPermissionStatus };
+;

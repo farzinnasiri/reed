@@ -1,6 +1,6 @@
 import type { ScheduledAlertDefinition } from '@/lib/background-alerts';
 
-export type RestCompleteAlertPayload = {
+type RestCompleteAlertPayload = {
   exerciseName: string;
   nextSetNumber: number;
 };

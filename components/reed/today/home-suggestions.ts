@@ -2,7 +2,7 @@ import type Ionicons from '@expo/vector-icons/Ionicons';
 import { createSeededRandom } from './seeded-random';
 
 type Intent = 'planning' | 'reflection' | 'recovery' | 'checkin' | 'technique';
-export type HomeSuggestion = { id: string; label: string; prompt: string; icon: keyof typeof Ionicons.glyphMap; intent: Intent };
+type HomeSuggestion = { id: string; label: string; prompt: string; icon: keyof typeof Ionicons.glyphMap; intent: Intent };
 export type SuggestionContext = {
   hour: number;
   weekday: number;
@@ -14,7 +14,7 @@ export type SuggestionContext = {
   hasGoal: boolean;
 };
 
-export const HOME_SUGGESTIONS: HomeSuggestion[] = [
+const HOME_SUGGESTIONS: HomeSuggestion[] = [
   { id: 'plan-today', label: 'Plan today', icon: 'calendar-outline', intent: 'planning', prompt: 'Help me choose what to train today, based on my recent activity, recovery and available time. Ask if anything important is missing.' },
   { id: 'next-focus', label: 'Next focus', icon: 'compass-outline', intent: 'planning', prompt: 'What should I focus on next?' },
   { id: 'week-review', label: 'Review my week', icon: 'calendar-number-outline', intent: 'reflection', prompt: 'How did this week go?' },

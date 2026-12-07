@@ -23,7 +23,7 @@ type DisableDevice = (args: {
   reason: 'logout' | 'permission_denied' | 'user_disabled';
 }) => Promise<null>;
 
-export type PushDeviceRegistrationStatus =
+type PushDeviceRegistrationStatus =
   | 'failed'
   | 'missing_project_id'
   | 'permission_denied'

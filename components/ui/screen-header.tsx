@@ -35,7 +35,7 @@ type DetailHeader = ScreenHeaderBase & {
   title: string;
 };
 
-export type ScreenHeaderProps = IdentityHeader | ModalHeader | DetailHeader;
+type ScreenHeaderProps = IdentityHeader | ModalHeader | DetailHeader;
 
 export function ScreenHeader(props: ScreenHeaderProps) {
   const { theme } = useReedTheme();

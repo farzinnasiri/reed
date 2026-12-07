@@ -8,10 +8,10 @@ export type LocalSpeechRecording = { durationMs: number; mimeType: string; uri: 
 export type SpeechCapture = Readonly<{ id: string; recorderId: string; startedAt: number; preparedUri: string | null }>;
 let microphoneOwner: { id: string; recorder: AudioRecorder; capture?: SpeechCapture } | null = null;
 const MIN_RECORDING_MS = 350;
-export class SpeechRecordingError extends Error {
+class SpeechRecordingError extends Error {
   constructor(message: string, public code: 'empty_recording' | 'permission_denied' | 'recording_failed' | 'microphone_busy') { super(message); this.name = 'SpeechRecordingError'; }
 }
-export async function restoreSpeechAudioMode() {
+async function restoreSpeechAudioMode() {
   await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
 }
 export async function startLocalSpeechRecording(recorder: AudioRecorder, id: string, signal?: AbortSignal): Promise<SpeechCapture> {

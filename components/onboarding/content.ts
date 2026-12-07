@@ -10,9 +10,9 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export type CategoryId = 'dance' | 'snow' | 'water' | 'climb' | 'wheels' | 'run' | 'movement' | 'strength' | 'combat' | 'team';
 
-export type Discipline = { label: string; hint?: string };
+type Discipline = { label: string; hint?: string };
 
-export type Category = {
+type Category = {
   id: CategoryId;
   label: string;
   tagline: string;

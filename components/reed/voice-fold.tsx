@@ -25,9 +25,9 @@ import { useComposerVoiceLevel } from './reed-composer-context';
  * `full` spreads them across the field, `typing` keeps a compact wave in the mic slot,
  * `idle` gathers them back into the microphone. Geometry runs on the UI runtime.
  */
-export type FoldMode = 'idle' | 'full' | 'typing';
-export type FoldTone = 'idle' | 'recording' | 'ending';
-export type FoldGeometry = { micX: SharedValue<number>; fieldX: SharedValue<number>; rightX: SharedValue<number>; rowHeight: SharedValue<number> };
+type FoldMode = 'idle' | 'full' | 'typing';
+type FoldTone = 'idle' | 'recording' | 'ending';
+type FoldGeometry = { micX: SharedValue<number>; fieldX: SharedValue<number>; rightX: SharedValue<number>; rowHeight: SharedValue<number> };
 
 const MODE_INDEX: Record<FoldMode, number> = { idle: 0, full: 1, typing: 2 };
 const TONE_INDEX: Record<FoldTone, number> = { idle: 0, recording: 1, ending: 2 };

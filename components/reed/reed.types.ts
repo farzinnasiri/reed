@@ -3,7 +3,7 @@ import type { MessageReaction } from '@/domains/reed/reactions';
 import type { Doc } from '@/convex/_generated/dataModel';
 
 export type ComposerSource = 'quick-action' | 'typed' | 'voice';
-export type MessageStatus = 'failed' | 'pending' | 'sent';
+type MessageStatus = 'failed' | 'pending' | 'sent';
 export type VoiceComposerStatus = import('@/lib/speech/use-speech-draft').SpeechDraftStatus | 'ready';
 
 export type ReedSurfaceProps = {
@@ -25,7 +25,7 @@ export type ReedQuickAction = {
   sortOrder: number;
 };
 
-export type ReedDraftAttachmentStatus = 'preparing' | 'ready' | 'failed';
+type ReedDraftAttachmentStatus = 'preparing' | 'ready' | 'failed';
 
 export type ReedDraftAttachment = {
   error?: string;

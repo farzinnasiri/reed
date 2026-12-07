@@ -2,7 +2,6 @@ import type { FunctionReturnType } from 'convex/server';
 import type { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import type {
-  ExerciseSetupModifiers,
   RangeOfMotion,
   SetOutcomeDetails,
 } from '@/domains/workout/modifier-aware-calculations';
@@ -32,7 +31,7 @@ export type FilterOption = {
 
 export type MetricValues = Record<string, number>;
 
-export type { ExerciseSetupModifiers, RangeOfMotion, SetOutcomeDetails };
+export type {  RangeOfMotion, SetOutcomeDetails };
 
 export type WorkoutPage = 'timeline' | 'exercise';
 

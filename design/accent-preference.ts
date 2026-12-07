@@ -1,7 +1,7 @@
 import { reedAccentPalettes, type ReedAccent } from './system';
 
 export type AccentChoice = ReedAccent | 'automatic';
-export type AccentPreference = { choice: AccentChoice; automatic: ReedAccent };
+type AccentPreference = { choice: AccentChoice; automatic: ReedAccent };
 export const DEFAULT_ACCENT_PREFERENCE: AccentPreference = { choice: 'automatic', automatic: 'blue' };
 const isAccent = (value: unknown): value is ReedAccent => typeof value === 'string' && Object.hasOwn(reedAccentPalettes, value);
 export function accentForGender(gender: string | null | undefined): ReedAccent {

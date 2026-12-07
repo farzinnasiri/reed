@@ -17,19 +17,19 @@ const KIND_LABEL: Record<MemoryNote['kind'], string> = {
   observation: 'Patterns you noticed',
 };
 
-export function formatLocalDateTime(timestamp: number, timeZone: string) {
+function formatLocalDateTime(timestamp: number, timeZone: string) {
   return new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone }).format(new Date(timestamp));
 }
 
-export function isoLocalDate(timestamp: number, timeZone: string) {
+function isoLocalDate(timestamp: number, timeZone: string) {
   return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(new Date(timestamp));
 }
 
-export function localHour(timestamp: number, timeZone: string) {
+function localHour(timestamp: number, timeZone: string) {
   return Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(new Date(timestamp)));
 }
 
-export function partOfDay(hour: number) {
+function partOfDay(hour: number) {
   if (hour < 5) return 'the middle of the night';
   if (hour < 9) return 'early morning';
   if (hour < 12) return 'morning';
@@ -39,7 +39,7 @@ export function partOfDay(hour: number) {
   return 'late evening';
 }
 
-export function formatAgo(ms: number) {
+function formatAgo(ms: number) {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);

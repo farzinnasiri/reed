@@ -2,23 +2,6 @@ import { formatCompactNumber } from '@/domains/workout/number-format';
 
 export { formatCompactNumber };
 
-export function formatElapsed(startedAt: number, now: number) {
-  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const hours = Math.floor(elapsedSeconds / 3600);
-  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
-  const seconds = elapsedSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m ${seconds}s`;
-  }
-
-  if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
-  }
-
-  return `${seconds}s`;
-}
-
 export function formatElapsedCompact(startedAt: number, now: number) {
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   const totalMinutes = Math.floor(elapsedSeconds / 60);
@@ -47,10 +30,6 @@ export function formatClock(totalSeconds: number) {
   }
 
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
-
-export function clampSeconds(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, Math.round(value)));
 }
 
 export function getErrorMessage(error: unknown) {

@@ -4,7 +4,7 @@ import {
   type ModifierAwareCalculationContext,
 } from './modifier-aware-calculations';
 
-export const supportedRecipeKeys = [
+const supportedRecipeKeys = [
   'standard_load',
   'bodyweight_reps',
   'assist_bodyweight',
@@ -25,16 +25,16 @@ export const supportedRecipeKeys = [
 ] as const;
 
 export type RecipeKey = (typeof supportedRecipeKeys)[number];
-export type LiveCardioRecipeKey =
+type LiveCardioRecipeKey =
   | 'cardio_live_duration_distance'
   | 'cardio_live_duration_distance_pace'
   | 'cardio_live_duration_distance_load'
   | 'cardio_live_duration_floors';
 
-export type RecipeLayoutKind = 'standard' | 'unilateral_pair' | 'cardio_manual' | 'cardio_live';
-export type RecipeProcessKind = 'none' | 'rest_after_log' | 'live_cardio';
-export type RecipeFieldGroup = 'left' | 'right' | 'shared';
-export type ComparisonKind = 'distance' | 'duration' | 'floors' | 'load' | 'reps' | 'volume';
+type RecipeLayoutKind = 'standard' | 'unilateral_pair' | 'cardio_manual' | 'cardio_live';
+type RecipeProcessKind = 'none' | 'rest_after_log' | 'live_cardio';
+type RecipeFieldGroup = 'left' | 'right' | 'shared';
+type ComparisonKind = 'distance' | 'duration' | 'floors' | 'load' | 'reps' | 'volume';
 
 export type RecipeFieldDefinition = {
   adjustInLiveTracking?: boolean;
@@ -55,7 +55,7 @@ export function isDurationField(field: RecipeFieldDefinition) {
   return field.kind === 'duration';
 }
 
-export type RecipeMappingInput = {
+type RecipeMappingInput = {
   exerciseClass: string;
   isCardio: boolean;
   isHold: boolean;
@@ -448,7 +448,7 @@ export function getRecipeDefinition(recipeKey: RecipeKey) {
   return recipeRegistry[recipeKey];
 }
 
-export function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
+function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
   const exerciseClass = normalizeExerciseClass(row.exerciseClass);
   const laterality = normalizeLaterality(row.laterality);
   const cardioLiveTrackable = isCardioLiveTrackable(row, exerciseClass);
@@ -629,7 +629,7 @@ export function getLiveCardioTrackedFields(recipeKey: RecipeKey) {
   return recipeRegistry[recipeKey].fields.filter(field => field.adjustInLiveTracking);
 }
 
-export function isSupportedRecipeKey(value: string): value is RecipeKey {
+function isSupportedRecipeKey(value: string): value is RecipeKey {
   return supportedRecipeKeys.includes(value as RecipeKey);
 }
 

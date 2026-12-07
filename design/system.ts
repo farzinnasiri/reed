@@ -226,7 +226,7 @@ export const workoutSemanticPalette = {
   },
 } as const;
 
-export const reedGlowPalette = { accent: '#3d66f2', light: '#5678ff', deep: '#2d50dc', wave: '#5a7dff', warm: '#e5a36f' } as const;
+const reedGlowPalette = { accent: '#3d66f2', light: '#5678ff', deep: '#2d50dc', wave: '#5a7dff', warm: '#e5a36f' } as const;
 export const reedGlowMetrics = { radii: [270, 205, 225], alpha: [0.4, 0.26, 0.22], tilt: [6, 12, 8], waveRadius: 300, waveX: 1.4, waveY: 0.45, waveAlpha: 0.22 } as const;
 
 export const reedSuggestionMetrics = { height: 36, padding: 15, fontSize: 14, lineHeight: 20, fadeWidth: 28, gap: 8 } as const;

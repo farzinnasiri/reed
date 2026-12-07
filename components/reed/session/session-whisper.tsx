@@ -10,7 +10,7 @@ import { ReedText } from "@/components/ui/reed-text";
 import { useReedTheme } from "@/design/provider";
 import { reedMotion, reedSprings } from "@/design/motion";
 import { useReedReducedMotion } from "@/design/use-reed-reduced-motion";
-export type SessionWhisperValue = {
+type SessionWhisperValue = {
   eventId: string;
   createdAt: number;
   setIndex: number;

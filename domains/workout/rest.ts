@@ -17,17 +17,13 @@ export function getRestSnapshot(process: RestProcessLike, now = Date.now()) {
   };
 }
 
-export function getRemainingSeconds(process: RestProcessLike, now = Date.now()) {
+function getRemainingSeconds(process: RestProcessLike, now = Date.now()) {
   if (!process.isRunning || process.startedAt === null) {
     return clampSeconds(process.remainingSeconds);
   }
 
   const elapsedSeconds = Math.max(0, Math.floor((now - process.startedAt) / 1000));
   return clampSeconds(process.remainingSeconds - elapsedSeconds);
-}
-
-export function getRemainingSecondsUntil(endsAt: number, now = Date.now()) {
-  return clampSeconds(Math.ceil((endsAt - now) / 1000));
 }
 
 export function clampSeconds(value: number, min = 0, max = 240) {

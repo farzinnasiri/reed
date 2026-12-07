@@ -9,7 +9,7 @@ import { useReedReducedMotion } from "@/design/use-reed-reduced-motion";
 import { useReedTheme } from "@/design/provider";
 import { reedRadii, withColorAlpha } from "@/design/system";
 
-export type AfterSet = "rest" | "nextExercise";
+type AfterSet = "rest" | "nextExercise";
 
 /** Where the swipe goes after this set. Next set is accent; Finish exercise is warm, so the choice reads before the label does. */
 export function useAfterSetTone(value: AfterSet) {

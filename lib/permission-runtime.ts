@@ -7,7 +7,7 @@ export function subscribePermissionChanges(listener: (kind: PermissionKind) => v
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-export function notifyPermissionChanged(kind: PermissionKind) {
+function notifyPermissionChanged(kind: PermissionKind) {
   listeners.forEach(listener => listener(kind));
 }
 export const appPermissionCoordinator = createPermissionCoordinator({
