@@ -23,3 +23,11 @@ make control-panel ENV=prod
 ## Secrets
 
 Do not put `REED_CONTROL_PANEL_SECRET` in frontend env. Paste it into the UI when the page opens. The app keeps it in memory for the current browser session and sends it as an `Authorization: Bearer` header. It is not a Convex function argument.
+
+## Package manager
+
+Use pnpm 12.16.1, pinned in `package.json`. Run `make install` to install the
+locked dependencies with `pnpm install --frozen-lockfile`. Commit `pnpm-lock.yaml`
+when changing dependencies. Keep each package root independent; pnpm shares package
+contents through its global store. Do not commit `node_modules` or create npm/yarn
+lockfiles. Dependency build permissions live in `pnpm-workspace.yaml`.

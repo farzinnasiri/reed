@@ -70,3 +70,18 @@ skills-lock.json
 .vercel/
 .vercel
 .env*
+# @generated expo skills start
+.agents/skills/dotenv
+.agents/skills/dotenvx
+.claude/skills/dotenv
+.claude/skills/dotenvx
+# @generated expo skills end
+
+# Local agent and QA artifacts (never commit)
+.kilo/
+.playwright-cli/
+output/
+# Scratch notes: keep markdown issues/plans, ignore screenshots, logs and dumps
+.scratch/**
+!.scratch/**/
+!.scratch/**/*.md

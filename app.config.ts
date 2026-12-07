@@ -6,19 +6,23 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 const selectedEnvFile = process.env.REED_ENV_FILE ?? '.env.local';
 const resolvedEnvFile = resolve(selectedEnvFile);
 
-if (!process.env.CI && !process.env.VERCEL && existsSync(resolvedEnvFile)) {
+if (!process.env.EXPO_NO_DOTENV && !process.env.CI && !process.env.VERCEL && existsSync(resolvedEnvFile)) {
   loadEnv({ path: resolvedEnvFile, override: true, quiet: true });
 }
 
 // Reed is dark only; this is `canvas` from design/system.ts, which Expo config cannot import.
 const canvasColor = '#121110';
 const slug = 'reed';
+const microphonePermission = 'Reed records your voice to turn spoken notes into editable text.';
 const appVariant = getAppVariant();
 const appName = appVariant === 'development' ? 'Reed Development' : appVariant === 'dev' ? 'Reed Dev' : 'Reed';
 const scheme = appVariant === 'production' ? 'reed' : `reed-${appVariant}`;
 const androidPackage = appVariant === 'production'
   ? 'com.farzinnasiri.reed'
   : `com.farzinnasiri.reed.${appVariant}`;
+const iosBundleIdentifier = appVariant === 'production'
+  ? 'com.oooflabs.reed'
+  : `com.oooflabs.reed.${appVariant}`;
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -32,11 +36,23 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   backgroundColor: canvasColor,
   ios: {
     supportsTablet: true,
-    bundleIdentifier: androidPackage,
+    bundleIdentifier: iosBundleIdentifier,
+    config: {
+      usesNonExemptEncryption: false,
+    },
+    // Rest alerts are Time Sensitive so a Focus lets the end of rest through.
+    entitlements: { 'com.apple.developer.usernotifications.time-sensitive': true },
   },
   android: {
     package: androidPackage,
     permissions: ['android.permission.SCHEDULE_EXACT_ALARM'],
+    blockedPermissions: [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VIDEO',
+      'android.permission.READ_MEDIA_AUDIO',
+      'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+    ],
     adaptiveIcon: {
       foregroundImage: './assets/images/adaptive-icon.png',
       monochromeImage: './assets/images/monochrome-icon.png',
@@ -51,6 +67,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: './assets/images/favicon.png',
   },
   plugins: [
+    '@react-native-community/datetimepicker',
+    ['expo-dev-client', { addGeneratedScheme: appVariant === 'development' }],
     '@clerk/expo',
     'expo-router',
     'expo-font',
@@ -71,26 +89,40 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-image-picker',
       {
-        cameraPermission: 'Allow Reed to take training photos you choose to send.',
-        photosPermission: 'Allow Reed to attach training photos you choose from your library.',
+        cameraPermission: 'Reed uses the camera to take training photos you choose to attach.',
+        photosPermission: false,
+        // ImagePicker also writes this key. Keep it aligned with expo-audio;
+        // setting false here would block Android dictation's RECORD_AUDIO.
+        microphonePermission,
       },
     ],
     'expo-document-picker',
+    './plugins/with-picker-permissions.cjs',
     [
       'expo-audio',
       {
-        microphonePermission: 'Allow Reed to record voice notes you choose to transcribe.',
+        microphonePermission,
         recordAudioAndroid: true,
         enableBackgroundPlayback: false,
+      },
+    ],
+    [
+      'expo-widgets',
+      {
+        // The workout Live Activity: Dynamic Island and Lock Screen. Layout in lib/live-activity.
+        bundleIdentifier: `${iosBundleIdentifier}.workout`,
+        groupIdentifier: `group.${iosBundleIdentifier}`,
+        enablePushNotifications: false,
+        frequentUpdates: false,
       },
     ],
     [
       'expo-notifications',
       {
         color: '#3d66f2',
-        defaultChannel: 'rest-timer-alerts-v4',
+        defaultChannel: 'rest-timer-alerts-v5',
         icon: './assets/images/notification-icon.png',
-        sounds: ['./assets/sounds/rest_timer_complete.wav'],
+        sounds: ['./assets/sounds/rest_alarm.wav'],
       },
     ],
   ],
