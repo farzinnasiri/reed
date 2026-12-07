@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm ci && npm run convex:codegen",
-  "buildCommand": "npm run web:build",
+  "installCommand": "pnpm install --frozen-lockfile && pnpm run convex:codegen",
+  "buildCommand": "pnpm run web:build",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "headers": [

@@ -85,3 +85,4 @@ output/
 .scratch/**
 !.scratch/**/
 !.scratch/**/*.md
+.scratch/**/node_modules/

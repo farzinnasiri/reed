@@ -1,6 +1,39 @@
 # AGENTS.md
 
+## Expo CLI and agent CLI
+
+Read [docs/EXPO-AGENT.md](docs/EXPO-AGENT.md) for the agent workflow.
+Expo CLI is the underlying SDK development tool; `@expo/agent-cli` adds
+structured status/plans, package skills, local docs and runtime automation.
+For agent work use the pinned Make entrypoints: `make agent-status`,
+`make agent-plan PLATFORM=ios`, `make agent-start`, and
+`make agent ARGS="help workflow"`. Refresh setup with `make agent-setup`
+and dependency skills with `make agent-skills`.
+The existing `make expo-dev`, `make expo-go`, `make dev`, checks and release
+commands retain their roles. Follow this project's Make commands and environment,
+build and delivery rules when using the generic Expo reference below.
+`agent-start` only starts Metro for an installed client using EAS development
+settings; it does not compile native code. `agent-plan` only reports a plan.
+Do not execute `dev` or `smoke` plans that build, install tooling or start paid
+EAS sessions without the corresponding explicit request. Runtime commands may
+require a CLI-bound supported device; report that limitation rather than
+starting a build to satisfy it.
+
 The role of this file is to describe common mistakes and confusion points that agents might encounter as they work in the project. If you ever encounter something in the project that surprises you, please alert the developer working with you and indicate that this is the case in the agent MD file to help prevent future agents from having the same issue.
+
+## Expo development workflow
+
+Read [README.md](README.md) for the working flow and [docs/ios-testing.md](docs/ios-testing.md) for Reed's Apple setup. [docs/expo-development-template.md](docs/expo-development-template.md) contains reusable project fragments; its placeholder identifiers must never replace Reed's registered identities.
+
+1. Default to `make expo-dev` for daily native work. It serves JavaScript through Metro to the installed **Reed Development** client on iOS or Android. `make dev` remains the browser workflow. Use `make expo-go` only for an explicitly chosen preview whose SDK and native modules are supported; Expo Go does not establish native SSO, notification or release readiness.
+2. Build the development client once with `make ios-dev-client` or `make android-dev-client`, then reuse it. JavaScript, styles and worklet changes normally need Fast Refresh or reload. Changes to native dependencies, SDK, plugins, permissions, entitlements, schemes, icons or native config need a new EAS build and reinstall. Cache clearing is `make expo-dev-clean`, not a native rebuild.
+3. For a standalone dev-backend Android app, use `make android-arm-dev`. For the iOS internal beta, use `make ios-testflight`; check it with `make ios-testflight-status`. Neither standalone path needs Metro or supports Fast Refresh. EAS Update is not configured. Native compilation stays on EAS; do not run `expo run:*`, local EAS builds, Xcode builds or install SDKs/emulators unless explicitly requested.
+4. Keep build type, distribution, app identity and backend separate. `developmentClient: true` enables development tools. EAS `distribution: internal` is direct installation; TestFlight internal testing uses `distribution: store`. Reed's TestFlight Release binary deliberately uses EAS `development` and the permanent `com.oooflabs.reed` identity. `REED_APP_VARIANT` controls identity, not the backend. A public production release is separate authorized work.
+5. Canonical native launch and development-client build commands use saved EAS `development` settings with `EXPO_NO_DOTENV=1`. They do not switch environments with `ENV=prod`. The owner runs `make eas-env-sync ENV=dev` on setup or public-config changes; agents never inspect local env files. Restart Metro after changing those settings. Keep auth, API URLs and backend issuer aligned. Native builds do not deploy backend functions.
+6. Do not set `CI=1` on the local Metro server: Expo disables file watching and Fast Refresh in that mode. Use `EXPO_NO_DOTENV` to prevent local env loading. Keep the phone and server reachable; Portless applies to web only. `make ios-metro` aliases `make expo-dev`; the older `expo`/`expo-clean` targets retain the original local-env launcher for compatibility.
+7. Validate behavior at the right level. Fast Refresh can preserve state; verify cold launch, sign-in, permissions and background/resume on the device and standalone beta. Browser tests and compiler tests cannot establish physical-device behavior. Preserve the worklet-boundary and native Skia-context regression checks when touching those paths.
+8. Track delivery states separately: EAS build finished, upload finished, Apple processing finished, intended group/tester access, then device installation. A queued upload is pending. Retry a failed upload with its explicit successful build ID; do not rebuild a valid binary for an account/upload-only issue. Do not expand tester access or submit public/external review without authorization.
+9. Confirm permanent bundle/package IDs before first registration, then preserve them. Development and store identities remain separate so both apps can coexist. Copy command/profile structure to other projects, replacing their own IDs, schemes, EAS project, Apple team/app IDs and private-key path. Never copy credentials or an existing app's registered identity.
 
 ## Agent skills
 
@@ -34,7 +67,7 @@ These skills do not auto-trigger. Use them explicitly when the situation matches
 
 ## Surprise Notes
 
-1. Convex generated files under `convex/_generated/` do not exist until `npx convex dev` or `npx convex codegen` runs against a configured deployment. Avoid assuming those files are present in a fresh clone.
+1. Convex generated files under `convex/_generated/` do not exist until `pnpm exec convex dev` or `pnpm exec convex codegen` runs against a configured deployment. Avoid assuming those files are present in a fresh clone.
 2 . GitHub CLI auth may be invalid in some local sessions even if an account appears configured. Verify `gh auth status` before planning repo creation or push steps.
 3. Reed now uses Clerk for Expo auth. The older Better Auth server-side Google credentials and Convex site callback are obsolete. Clerk browser SSO uses `expo-auth-session`, the app scheme callback, and a Clerk allowlisted redirect URL.
 4. When removing a field from an existing Convex table schema, dev deployment data may still contain legacy documents and block `convex codegen`/deploy with schema validation errors. Use a widen-migrate-narrow cleanup step rather than assuming local dev data is empty.
@@ -52,7 +85,7 @@ These skills do not auto-trigger. Use them explicitly when the situation matches
 
 16. Calling gorhom modal `dismiss()` again after `onDismiss` leaves its internal status as DISMISSING and prevents later `present()` calls from rendering. `ReedSheet` guards repeated dismissals; keep that guard when changing the shared sheet.
 
-17. In the installed Convex CLI, `npm run convex:codegen` bundles and uploads functions for code analysis before generating bindings, but does not make new public functions callable on the app's development deployment. Sync backend changes with `npm run convex:dev -- --once --env-file .env.dev` before browser QA. Do not mistake codegen's upload message for a published backend change.
+17. In the installed Convex CLI, `pnpm run convex:codegen` bundles and uploads functions for code analysis before generating bindings, but does not make new public functions callable on the app's development deployment. Sync backend changes with `pnpm run convex:dev --once --env-file .env.dev` before browser QA. Do not mistake codegen's upload message for a published backend change.
 18. `FlatList.scrollToEnd()` uses the last item and measured footer, rather than content-container bottom padding. Put the chat's mascot/composer clearance in `ListFooterComponent`; otherwise jumping to latest can leave the final reply beneath the presence fade.
 
 Essential thread positioning must not wait for `requestAnimationFrame`: T3 previews can suspend that clock while still reporting the page as visible. On web, the latest row's commit reads the list's live scroll host before ResizeObserver catches up; placement is immediate and row entrances supply motion. Keep the automatic scroll guard until its measured target is reached on native. Only actual drag/wheel/touch/keyboard intent opts out of following: focus, anchoring and layout can emit scroll events too. Use the thread's controlled `scrollToEnd` handle for Latest; RN Web does not emit native drag callbacks.
@@ -75,17 +108,17 @@ Essential thread positioning must not wait for `requestAnimationFrame`: T3 previ
 
 27. React Native Web drops `box-none` when passed as a CSS style value. Decorative portal hosts must use `style.pointerEvents: "none"`; an empty full-screen host can otherwise block every control beneath it.
 
-28. Quote the recursive test glob in npm scripts. With nested test directories present, shell expansion of `tests/**/*.test.ts` can select only nested tests and silently omit the root regression suite. `npm test` passes the quoted glob to the test runner.
+28. Quote the recursive test glob in pnpm scripts. With nested test directories present, shell expansion of `tests/**/*.test.ts` can select only nested tests and silently omit the root regression suite. `pnpm test` passes the quoted glob to the test runner.
 
 29. Body GLBs must go through `art/body-3d/export_assets.py`. Blender can export the vertex-alpha highlight material as `MASK`; the script normalizes it to `BLEND`, transfers continuous-body normals to patch borders, and generates the picking map from final exported triangles. Reordering triangles afterward invalidates that map. Hide inactive highlight nodes at runtime, and apply all morph weights to the hidden patches too. Patch correspondence uses exact authored offset positions; exported custom normals can be quantized at borders and must not be used to infer source vertex IDs. The shipped body is `assets/body-3d/v3.4/compressed/`. Older GLBs, previews, and Blender files were removed. Smaller standalone files do not establish APK savings when the package already compresses assets.
 
 30. Reed history uses the existing thread-wide paginated subscription. Chapters are visual moments, not separate lists: keep the thread mounted across chapter changes and load older pages near the top. All loaded pages receive reaction updates; do not restore chapter resets or row-local historical reaction caches.
 
-31. The final coach reply reads `globalSettings` through `aiSettings.load` once per turn; `REED_CHAT_MODEL` does not select it. MiniMax M3 supports native reasoning but does not expose effort/budget controls. See `docs/ai-models.md`; do not copy GLM/DeepSeek effort settings onto MiniMax.
+31. Every engine role defaults to GPT-6.1 Terra in `reed-engine/models/roles.ts` (medium for voice/thinker, low for memory/summary/vision), with GLM 5.3 Flash through OpenRouter as the single backup (vision falls back to Gemini, which takes images). The old `globalSettings` admin record is gone; choose models with the role environment variables, and keep them unset to use the defaults. Terra returns content blocks rather than a string, so read replies with `textOf`. See `docs/ai-models.md`.
 
 32. The installed gorhom `BottomSheetModalProvider` uses a generated portal host name, so a plain `<Portal>` targeting the default `root` host renders nothing. Message actions use their dedicated `reed-message-actions` host in the authenticated shell; keep it inside the shared portal provider.
 
-33. Reed now targets Expo SDK 57. Keep Expo Go and the project SDK aligned, and use `npx expo install --fix` to align React Native, Reanimated and Worklets together. `expo-localization` needs an explicit plugin entry in the dynamic `app.config.ts`; Expo cannot insert it automatically. Browser QA does not require Android tooling. Do not download SDKs, emulators or Gradle artifacts or run native builds on this machine unless explicitly requested.
+33. Reed now targets Expo SDK 58. Keep Expo Go and the project SDK aligned, and use `pnpm exec expo install --fix` to align React Native, Reanimated and Worklets together. `expo-localization` needs an explicit plugin entry in the dynamic `app.config.ts`; Expo cannot insert it automatically. Browser QA does not require Android tooling. Do not download SDKs, emulators or Gradle artifacts or run native builds on this machine unless explicitly requested.
 
 34. The workout mascot bridge maps drafting's `focused` expression to `watching`. Keep that mapping gated by `presence.state !== 'thinking'`; the pending-reply loop also uses `focused` as an activity glyph and should pass through unchanged.
 
@@ -125,7 +158,7 @@ Essential thread positioning must not wait for `requestAnimationFrame`: T3 previ
 
 52. `listEndedSummaries` pages by `startedAt` cursor and the Sessions list accumulates pages. Only the newest page is a live query, so the list starts over when you come back from a session (edits to durations show). Sessions can repeat across pages when one ended in between; `useWorkoutHistory` dedupes by id and filters successfully deleted IDs from every cached page.
 
-53. The timeline's sets carry `loggedAt` (the finish sheet and recap judge a forgotten session by the last set). History rows use `presentation` (upper, lower, full, cardio). Push/pull/legs `workSplit` stays on session insights (`summary.distribution.workSplit`); do not put it back on the ended-session summary until a screen reads it. `loggedAt` needs `npm run convex:dev -- --once --env-file .env.dev` on a deployment before the app can use it.
+53. The timeline's sets carry `loggedAt` (the finish sheet and recap judge a forgotten session by the last set). History rows use `presentation` (upper, lower, full, cardio). Push/pull/legs `workSplit` stays on session insights (`summary.distribution.workSplit`); do not put it back on the ended-session summary until a screen reads it. `loggedAt` needs `pnpm run convex:dev --once --env-file .env.dev` on a deployment before the app can use it.
 
 54. React Native Web does not map `accessibilityState` into checked/selected DOM attributes; the web `HapticPressable` supplies explicit ARIA state. Web haptics must bypass Expo’s imperative web fallback: iPhone feedback requires the actual user to tap a native `input[type=checkbox][switch]` (iOS 18+), never a programmatic hidden-input click. The shared `HapticPressable` limits that enhancement to compatible controls and guards dragged/canceled actions. Browser automation verifies mechanics, not physical haptics; validate feel and scroll behavior on real iPhones and Androids. Native Android uses the installed Expo haptics view-feedback API and requires a binary with that module version.
 
@@ -146,6 +179,38 @@ Essential thread positioning must not wait for `requestAnimationFrame`: T3 previ
 62. `trainingKnowledge.getRecordHighlights` uses a five-year activity lookback, while journey snapshot records use 365 days and clamp to the profile's creation time. Importing older workouts does not expand the snapshot's evidence window. Verify record calculations through Training Knowledge as well as rebuilding the coaching snapshot.
 
 63. Clerk login persistence is configured under `session_settings`, not `session.lifetime`, which is the short-lived access-token lifetime. Reed's current development instance uses a 30-day inactivity timeout with maximum lifetime disabled for rolling sessions; tokens remain 60 seconds. Changing the policy leaves existing sessions' old `expire_at` values intact, so verify a fresh sign-in rather than assuming old sessions received the new lifetime. Carry this policy over when configuring the production Clerk instance.
+
+64. The iOS `testflight` profile uses store signing and Release compilation with the EAS `development` environment for the initial private beta. `REED_APP_VARIANT=production` selects its permanent app identity, not the backend. Confirm the identifier before first Apple registration, and do not promote this development-backed binary to the App Store. EAS's `distribution: internal` means ad hoc device installation, not TestFlight internal testing. The custom app-config loader must honor `EXPO_NO_DOTENV` so local files cannot override the EAS settings used by the iOS commands. See `docs/ios-testing.md`.
+
+65. First-time iOS signing with EAS CLI 25.2.0 and an ASC API key can fail capability sync with `Unexpected or invalid value at data.relationships.bundleIdCapabilities...attributes`. Register the required push and Apple sign-in capabilities through `asc`, including `APPLE_ID_AUTH_APP_CONSENT` with `PRIMARY_APP_CONSENT`, verify them, then use `EXPO_NO_CAPABILITY_SYNC=1` for that setup invocation. Do not disable capability sync globally or remove required entitlements. The EAS key-management menu can also require Apple Account login even when supplying an existing key; the submit profile supports the existing `.p8` directly through `EXPO_ASC_API_KEY_PATH`.
+
+66. The initial EAS iOS worker's global libvips made `sharp` attempt a source build and fail for missing `node-addon-api`. iOS profiles use `SHARP_IGNORE_GLOBAL_LIBVIPS=1` to select the packaged binaries. They pin Node 24.22.0 because `html2canvas-pro` requires Node 24+, while the worker initially defaulted to Node 22. These settings are scoped to iOS and do not require local native compilation.
+
+67. Reanimated runs a `useDerivedValue` updater once on JavaScript before installing its UI mapper. A nested `SharedValue.modify` callback can therefore cross to UI as a remote function even though the outer updater is automatically compiled. Mark the modifier explicitly with `'worklet'`; web-only animation tests do not exercise this boundary. `tests/mascot-worklet.test.ts` checks the actual mascot updater with the installed Worklets compiler.
+
+68. Native Skia Canvas children render in a separate React root and cannot read the app's theme context. Read `useReedTheme` above the Canvas and pass its current palette into drawing components, including the send wave. Keep the glow's pause-effect modifier explicitly marked `'worklet'`, since that effect runs on JavaScript when presence or reduced motion stops animation. `tests/native-glow-theme.test.ts` exercises the isolated drawing tree with two palettes.
+
+69. EAS CLI 25.2.0's default `env:exec` mode pipes child output and can suppress Metro's terminal QR code. The native launch scripts use EAS's `--non-interactive` option, which inherits terminal streams for the child. This preserves Metro's interactive controls when run in a terminal and does not set `CI=1` or disable Fast Refresh.
+
+70. Expo's Connections page can show Convex as "Not connected" while Reed already uses its existing deployment through EAS public settings and `ConvexProviderWithClerk`. In EAS CLI 25.2.0, `integrations:convex:connect` provisions a new Convex project/deployment, writes local env configuration and can replace `EXPO_PUBLIC_CONVEX_URL` across development, preview and production. It has no existing-deployment selection flag. Do not run it to fix that dashboard badge or replace Reed's backend. Verify the saved EAS URLs separately; see [Expo's integration guide](https://docs.expo.dev/guides/using-convex/).
+
+71. In SDK 58, `expo-audio`'s web `getRecordingPermissionsAsync` can fall back to `getUserMedia` and prompt. Use `ensureMicrophonePermissionAsync` from `lib/app-permissions.ts` only for a Dictate action; its web status check uses the browser Permissions API without that fallback. Startup, foreground refresh, push registration and alert scheduling never request access. `AppPermissionProvider` owns the explanations above onboarding and feature sheets.
+
+72. Expo ImagePicker's camera launcher still requires write-storage access on Android below API 29. Reed requests it only for that legacy camera path and `plugins/with-picker-permissions.cjs` caps its manifest declaration at API 28. System photo/file pickers need no broad library/storage request, including when Photos access is denied or limited. Do not set ImagePicker's `microphonePermission` to false: its plugin would block dictation's Android `RECORD_AUDIO` too. The native permission changes require a new EAS binary.
+
+73. A gorhom permission explanation can become stuck in DISMISSING when Cancel/Back arrives while its opening detent is still being measured, especially over another sheet. The permission presenter queues early cancellation until `onSnapIndexChange` reports the opening settled, keeps a separate host beside the feature-provider tree, and keys callbacks by request so a late dismissal cannot resolve a newer request. Preserve these guards when changing `AppPermissionProvider`.
+
+74. The current chat path is `reed.sendMessage` → `reedEngine.respond` → `reed-engine/turns/coach-turn.ts`. The former `reedAgent`, `reedReplyModel` and context graph files are removed. Thinker and voice are stages of this one engine. The temporary reply comparison was removed on 2026-11-14, including its schema fields; do not restore it as a voice fan-out.
+
+75. Active-session date edits use `recordedStartedAt` while `startedAt` continues to drive the live capture clock. Finishing shifts the session, set `loggedAt` values and exercise `addedAt` values together. Historical date edits use the same evidence shift; moving only the session row leaves training days and records on the wrong date.
+
+76. `convex-test` 0.0.60's `storage.store` fixture omits `contentType` from `_storage`, even when the Blob has a type. Storage-validation tests must supply the metadata a real upload creates. Under pnpm's strict dependency layout, the existing Convex tests also reference `vite/client` without a direct Vite dependency; codegen's full typecheck reports that missing type even when the test runner passes.
+
+77. In RN 0.88's Fabric iOS TextInput, `onContentSizeChange` is emitted from `updateLayoutMetrics`; a fixed native input and parent height can prevent wrapped text from triggering the relayout needed to grow. The composer uses intrinsic native height with min/max bounds instead. Keep Return as `submitBehavior="newline"` and `blurOnSubmit=false`; do not insert newlines manually on keypress. RN's `InputAccessoryView` wraps even a zero-height child in `SafeAreaView`, so an empty accessory is not reliably zero-height. Avoid restoring that workaround to hide platform keyboard controls.
+
+78. Today’s mascot anchor is the sum of local `onLayout` offsets through stack → hero area → hero content → slot. Do not restore `measureInWindow` plus scroll offsets there: during native keyboard/layout animations that reads presentation positions back into the moving mascot, causing retargeting and shake. Software keyboard progress owns dismissal size/position; a separate focus tween must not hold it small or resume after the keyboard hides. Extinguish the composer halo on native blur before its frame changes.
+
+79. Mascot breathing integrates frame deltas into `breathPhase`. Do not compute `sin(epochTime * speed / interpolatedPeriod)`: changing the expression’s breathing period reinterprets years of wall-clock time and causes rapid body/glyph vibration during an otherwise smooth morph (notably upright eyes → idle line). Preserve phase across expression and tempo changes; see `tests/mascot-breath-continuity.test.ts`.
 
 ## Keep These Invariants
 
@@ -177,14 +242,14 @@ Portal context note: gorhom's portal renders content at its host. Keep the share
 
 ## Operational Rules
 
-1. Prefer `npm` scripts for install, Expo, and Convex workflows.
+1. Prefer `pnpm` scripts for install, Expo, and Convex workflows.
 2. Never commit secrets or env files (`.env`, `.env.local`, `.env.convex.local`), never read them, only ask the user.
 3. Keep `convex/_generated/` out of git; it is deployment-generated state.
 4. **Frontend / design work:** Read `DESIGN.md` before implementing or modifying any UI component, screen layout, animation, or colour. It is the single source of truth for tokens, shapes, motion, widgets and component contracts; `prototypes/redesign/home.html` is its interactive mockup.
 5. Android build variants are intentionally distinct:
    - `make android-arm-dev` builds the installable dev-backend APK. It uses `.env.dev`/EAS `development`, is named `Reed Dev`, and uses package `com.farzinnasiri.reed.dev`.
    - `make android-arm-prod` builds the installable production APK. It uses `.env.prod`/EAS `production`, is named `Reed`, and uses package `com.farzinnasiri.reed`.
-   - `make android-dev-client` builds the Expo development-client APK. It uses `.env.dev`/EAS `development`, is named `Reed Development`, and uses package `com.farzinnasiri.reed.development`.
+   - `make android-dev-client` builds the Expo development-client APK using saved EAS `development` settings, is named `Reed Development`, and uses package `com.farzinnasiri.reed.development`. Sync public settings separately with `make eas-env-sync ENV=dev` when needed.
    - If the user asks for an Android build that points to the development backend, use `make android-arm-dev`, not `make android-dev-client`, unless they explicitly ask for an Expo development client.
 
 ### Disposable development test account
@@ -196,13 +261,13 @@ For local browser QA, use the existing test account at `https://reed.localhost` 
 
 This is a disposable development-only account, not a production or personal account. Onboarding was completed for UI review. Reuse its session when available; do not recreate the account or bypass authentication. Its password is the `design` object in `/Users/farzin/.config/reed/generic-test-account.json` (mode 0600). Passwords are not stored in the repo. If credentials stop working, ask the user rather than changing auth configuration. Never copy credentials into reports, screenshots, logs, or handoff documents.
 
-For data-rich development QA, sign in as `reed-generic+clerk_test@example.com`. Its password is the top-level `password` in that same local file. Use the Clerk test code `424242` if prompted. This account owns the former `farzin2@gmail.com` profile, its completed onboarding and older workout history, plus six explicitly labeled synthetic September 2026 sessions. The legacy Better Auth identity was removed from the development deployment; do not recreate or migrate it again.
+For data-rich development QA, sign in as `reed-generic+clerk_test@example.com`. Its password is the top-level `password` in that same local file. Use the Clerk test code `424242` if prompted. This account is now the seeded persona John (`devSeed:seedAdversarialAthlete`, generator in `convex/devSeedAthlete.ts`): a synthetic multi-sport year whose last phase runs up to the day before the seed. The former `farzin2@gmail.com` history is gone. Re-seeding wipes John's Reed conversation and memory. The legacy Better Auth identity was removed from the development deployment; do not recreate or migrate it again.
 
 ### Local development with Portless
 
 - For Reed's browser build, run `make dev` and open `https://reed.localhost`; the Makefile runs Expo Web through Portless.
 - Use that named URL as the canonical origin for browser QA; do not select, expose, or hard-code the internal localhost port assigned by Portless.
-- Native Expo development remains `make expo` (or the platform-specific Make target). Portless is for the browser-facing local server and does not replace Metro's device connection workflow.
+- Native development uses `make expo-dev` with the installed development client, or the optional `make expo-go` preview. Portless is for the browser-facing local server and does not replace Metro's device connection workflow.
 - Keep `make dev` running while testing. Run the web script without Portless only when specifically diagnosing Portless itself.
 
 ## Observability
@@ -222,10 +287,10 @@ For data-rich development QA, sign in as `reed-generic+clerk_test@example.com`. 
 
 ## Required Validation Before Finalizing
 
-1. `npm install`
-2. `npm run typecheck`
-3. `npm run doctor`
-4. `npm run convex:codegen` after Convex deployment/env is configured
+1. `pnpm install`
+2. `pnpm run typecheck`
+3. `pnpm run doctor`
+4. `pnpm run convex:codegen` after Convex deployment/env is configured
 
 Checkout the makefile for common tasks
 
@@ -249,6 +314,84 @@ how to correctly use Convex APIs and patterns. The file contains rules that
 override what you may have learned about Convex from training data.
 
 Convex agent skills for common tasks can be installed by running
-`npx convex ai-files install`.
+`pnpm exec convex ai-files install`.
 
 <!-- convex-ai-end -->
+
+## Package manager
+
+Use pnpm 12.16.1, pinned in `package.json`. Run `make install` to install the
+locked dependencies with `pnpm install --frozen-lockfile`. Commit `pnpm-lock.yaml`
+when changing dependencies. Keep each package root independent; pnpm shares package
+contents through its global store. Do not commit `node_modules` or create npm/yarn
+lockfiles. Dependency build permissions live in `pnpm-workspace.yaml`.
+Add Expo/native packages with `pnpm exec expo install` to preserve SDK compatibility.
+
+<!-- BEGIN EXPO AGENT CLI MANAGED BLOCK -->
+<!-- Generated by `npx @expo/agent-cli agents:setup`. Everything inside the markers is overwritten on the next run. -->
+
+## Expo project
+
+- Project: reed
+- SDK: 58.0.14
+- Native: CNG (no native directories; they are generated by `npx expo prebuild`)
+- Expo Go: not compatible (7 reasons; needs a development build, run `npx @expo/agent-cli status --json` for the details)
+- Dev client: `expo-dev-client` is installed
+
+## Commands
+
+For the operations listed below, use `@expo/agent-cli` in place of the equivalent commands elsewhere in this file or in loaded skills. Package installation still uses Expo’s SDK-compatible version resolution. Use `bunx` instead of `npx` when `bun.lock` is present.
+
+Most commands take `--json` for a machine-readable report.
+
+- `npx @expo/agent-cli status` — where the project is right now, and what would happen next: which sources changed since the last build, whether an update can ship over the air, and whether EAS already has a build for this fingerprint
+- `npx @expo/agent-cli status --json` — the same report as one object, with the raw project probe under `probe`
+- `npx @expo/agent-cli status --assert js-only` — a gate on what a change costs: exit 20 when it costs more than the class named, 22 when nothing could be measured, 0 otherwise
+- `npx @expo/agent-cli dev --ios` — get the app onto that platform's device: it prints the plan, then runs it. The platform flag (--ios, --android, --web) is required; add --plan to print the steps without running them
+- `npx @expo/agent-cli start` — `expo start` and nothing else: a dev server no planning may touch
+- `npx @expo/agent-cli install <pkg>` — install a package and report what it changes natively
+- `npx @expo/agent-cli install --fix` — fix incompatible package versions using Expo's SDK-compatible version resolution
+- `npx @expo/agent-cli lint` — run the project's Expo lint command
+- `npx @expo/agent-cli doctor` — diagnose dependency and configuration issues with expo-doctor
+- `npx @expo/agent-cli typecheck` — run the TypeScript compiler of this project as a gate: exit 20 with the diagnostics, exit 0 when there are none. A bundle that builds and an app that does not throw do not cover this.
+- `npx @expo/agent-cli runtime:eval <js>` — evaluate JavaScript in the running app
+- `npx @expo/agent-cli runtime:errors` — collect the runtime errors of the running app
+- `npx @expo/agent-cli navigate <route>` — open a route as a deep link on a device
+- `npx @expo/agent-cli runtime:tree` — what is on the screen of the running app, by testID
+- `npx @expo/agent-cli runtime:tap <testID>` — tap an element; `--verify` reports what changed
+- `npx @expo/agent-cli runtime:type <text> --testID <id>` — type into an input
+- `npx @expo/agent-cli skills:list` — the agent skills the installed packages ship
+- `npx @expo/agent-cli new <dir>` / `npx @expo/agent-cli deploy` — create a project headlessly / deploy web and native
+- `npx @expo/agent-cli smoke --ios` — the whole gate in one command: the dev server bundles, the app is up, and nothing threw
+
+## Expo docs
+
+The full Expo docs for this project’s SDK can be local Markdown files.
+- `npx @expo/agent-cli docs:sync` downloads them and prints two directories: all docs, and this SDK’s API reference. Grep those directories.
+- `npx @expo/agent-cli docs:search <query>` returns ranked pages with file paths and line numbers.
+Links in the docs point to `https://docs.expo.dev/<path>.md`. To read one locally, open `<path>.md` in the docs directory that `docs:sync` printed.
+Prefer the local docs over web fetches of docs.expo.dev.
+
+## Devices
+
+Run `npx @expo/agent-cli dev` before `navigate`, `runtime:reload` or `runtime:stop`, or they refuse with `NO_BOUND_DEVICE` and name the command. Never boot, shut down or delete a simulator named `agent-cli …` yourself, and never kill an emulator instance started with `-read-only`; it may be bound to another worktree.
+
+## Expo skills
+
+For Expo or EAS work, start with the `expo-overview` skill when it is available in your agent’s skill list. It routes your goal to the relevant Expo or EAS skill. Then read any matching package skills listed below for guidance specific to the installed packages.
+
+<!-- BEGIN EXPO PACKAGE SKILLS -->
+## Package skills
+
+Before using or modifying a package listed below, read its relevant skill for package-specific guidance. Each link for a row opens the same skill.
+
+| Package | Skill | Read |
+| --- | --- | --- |
+| dotenv | dotenv | [.agents/skills/dotenv/SKILL.md](.agents/skills/dotenv/SKILL.md), [.claude/skills/dotenv/SKILL.md](.claude/skills/dotenv/SKILL.md) |
+| dotenv | dotenvx | [.agents/skills/dotenvx/SKILL.md](.agents/skills/dotenvx/SKILL.md), [.claude/skills/dotenvx/SKILL.md](.claude/skills/dotenvx/SKILL.md) |
+
+Run `npx @expo/agent-cli skills:sync` after changing dependencies to refresh this index. Run `npx @expo/agent-cli skills:list` to see available package skills.
+<!-- END EXPO PACKAGE SKILLS -->
+
+Commands end with a `Suggested next:` section — suggested follow-up commands, not required steps. Run one only when it serves your current goal.
+<!-- END EXPO AGENT CLI MANAGED BLOCK -->

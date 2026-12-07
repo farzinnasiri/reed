@@ -230,6 +230,10 @@ A training-day goal counts distinct local days. New goals use metric kind `train
 
 ## Ended Live Session Lifecycle
 
+Session timing is editable from the workout panel or the recap's Date & duration row. A backdated active session keeps its capture clock until finish, then moves its set evidence to the chosen date. Historical edits move the session and its evidence together. Sessions supports previous-week swipes and arrow controls, up to the current week.
+
+A workout can have one optional photo, added from Camera or Photos at finish or on its recap. The existing image editor supplies crop and rotation before upload. Photos belong to the session, are not coach message attachments, and are removed when replaced, explicitly removed, or when the workout is deleted.
+
 Persisted in database. **De-emphasized in UI.** User sees insights, not raw session replays.
 
 ---

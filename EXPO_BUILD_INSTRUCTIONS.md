@@ -25,7 +25,7 @@ make android-arm-prod
 Play Store style production bundle:
 
 ```sh
-npx eas-cli build -p android -e production
+pnpm dlx eas-cli@25.2.0 build -p android -e production
 ```
 
 The Makefile targets load the matching `.env.*` file and sync `EXPO_PUBLIC_CONVEX_URL` plus `EXPO_PUBLIC_CONVEX_SITE_URL` into EAS before submitting the build.
@@ -46,18 +46,15 @@ make expo-clean ENV=dev
 
 ## Before Building
 
-Run this if dependencies changed:
+Install the committed lockfile with the pinned pnpm version before a build:
 
 ```sh
-npx -p npm@10.9.3 npm ci --include=dev
+make install
 ```
 
-EAS Android currently uses npm 10. If this fails because the lockfile is stale, fix it with:
-
-```sh
-npx -p npm@10.9.3 npm install --package-lock-only
-npx -p npm@10.9.3 npm ci --include=dev
-```
+When dependencies change, use `pnpm exec expo install <package>` for SDK-managed
+packages, then commit `package.json` and `pnpm-lock.yaml`. EAS profiles pin the
+same pnpm version. A cloud build is still needed to verify native compilation.
 
 ## Repo-Specific Pitfalls
 
@@ -66,5 +63,5 @@ npx -p npm@10.9.3 npm ci --include=dev
 - If a build fails, inspect the EAS log before changing code:
 
 ```sh
-npx eas-cli build:view <build-id> --json
+pnpm dlx eas-cli@25.2.0 build:view <build-id> --json
 ```
