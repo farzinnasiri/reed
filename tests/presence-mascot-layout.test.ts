@@ -22,9 +22,14 @@ test('focus does not snap the mascot to its constrained position before the size
     }
     return ref.current;
   };
-  const Host = (props: any) => createElement('div', null, props.children);
+  const renderedStyles: any[] = [];
+  const Host = (props: any) => {
+    renderedStyles.push(props.style);
+    return createElement('div', null, props.children);
+  };
+  const Platform = { OS: 'ios' as 'ios' | 'web' };
   const mocks = {
-    'react-native': { View: Host, StyleSheet: { create: (s: unknown) => s, absoluteFill: {} } },
+    'react-native': { Platform, View: Host, StyleSheet: { create: (s: unknown) => s, absoluteFill: {} } },
     'react-native-reanimated': { __esModule: true, default: { View: Host }, useSharedValue,
       useAnimatedStyle(fn: () => unknown) { styles.push(fn); return {}; },
       withTiming: () => ({ animation: true }), withSpring: () => ({ animation: true }), ReduceMotion: { Never: 'never' } },
@@ -68,6 +73,15 @@ test('focus does not snap the mascot to its constrained position before the size
     keyboardP = 0.5;
     assert.equal(styles.at(-1)!().transform[2].scale, (150 + (96 - 150) * 0.5) / 150,
       'dismissal must expand with the keyboard, not wait for a second focus animation');
+
+    // On web, RN Web drops `pointerEvents: 'box-none'`, turning a full-screen overlay into a tap
+    // trap. Verify web uses `none` on the layer and `auto` on the mascot child.
+    Platform.OS = 'web';
+    renderedStyles.length = 0;
+    await act(async () => root.render(createElement(PresenceMascot, { ...props, editing: false, keyboardOpen: false })));
+    const flat = (entry: any) => Object.assign({}, ...(Array.isArray(entry) ? entry : [entry]));
+    assert.equal(flat(renderedStyles[0]).pointerEvents, 'none', 'web mascot overlay must pass background taps through');
+    assert.equal(flat(renderedStyles[1]).pointerEvents, 'auto', 'web mascot itself must remain tappable');
   } finally {
     await act(async () => root.unmount()); dom.window.close();
   }

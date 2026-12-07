@@ -174,23 +174,24 @@ export function OffFlagButton({ state }: { state: OffFlagState }) {
   );
 }
 
-/** One line under the action row for the optional correction. The flag is already saved. */
+/** Compact note box under the action row for the optional correction. The flag is already saved. */
 export function OffFlagEditor({ state, inSheet }: { state: OffFlagState; inSheet: boolean }) {
   const { theme } = useReedTheme();
+  const [focused, setFocused] = useState(false);
   const input = useRef<TextInputInstance>(null);
   const Input = inSheet ? ReedSheetTextInput : TextInput;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xxs }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: theme.spacing.xxs }}>
       <View
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: 40,
+          minHeight: metrics.targetSize,
           justifyContent: 'center',
           paddingHorizontal: theme.spacing.sm,
           borderRadius: theme.radii.md,
           borderWidth: 1,
-          borderColor: theme.colors.lineStrong,
+          borderColor: focused ? theme.colors.accent : theme.colors.lineStrong,
           backgroundColor: theme.colors.surface,
         }}
       >
@@ -201,13 +202,19 @@ export function OffFlagEditor({ state, inSheet }: { state: OffFlagState; inSheet
           placeholderTextColor={String(theme.colors.inkMuted)}
           value={state.draft}
           onChangeText={state.setDraft}
-          onBlur={() => void state.persistDraft()}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            void state.persistDraft();
+          }}
           onSubmitEditing={state.save}
+          multiline
+          submitBehavior="blurAndSubmit"
           maxLength={NOTE_MAX_CHARS}
           returnKeyType="done"
           autoCapitalize="sentences"
           // 16px keeps iPhone Safari from zooming the page when the field takes focus.
-          style={[{ color: theme.colors.ink, fontFamily: theme.typography.body.fontFamily, fontSize: 16, paddingVertical: theme.spacing.xs, minWidth: 0 }, bareInputStyle]}
+          style={[{ color: theme.colors.ink, fontFamily: theme.typography.body.fontFamily, fontSize: 16, lineHeight: 22, maxHeight: 88, paddingVertical: theme.spacing.xs, minWidth: 0 }, bareInputStyle]}
         />
       </View>
       <HapticPressable

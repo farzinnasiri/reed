@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -147,11 +147,16 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
   // In today mode nothing is drawn until the hero slot has been measured.
   const inactive = editing || keyboardOpen;
   const isPlaced = placement === 'corner' || hero !== null;
+  // RN Web drops `pointerEvents: 'box-none'` in inline styles, turning a full-screen overlay into
+  // `pointer-events: auto` that swallows every tap behind it. On web, CSS `none` on the layer plus
+  // `auto` on the mascot child preserves pass-through while keeping mascot taps working.
+  const layerPointerEvents = inactive || Platform.OS === 'web' ? 'none' : 'box-none';
+  const mascotPointerEvents = inactive ? 'none' : 'auto';
 
   return (
     <View accessibilityElementsHidden={inactive} importantForAccessibility={inactive ? 'no-hide-descendants' : 'auto'}
-      style={[styles.layer, { opacity: isPlaced ? 1 : 0, pointerEvents: inactive ? 'none' : 'box-none' }]}>
-      <Animated.View style={[styles.mascot, style]}>
+      style={[styles.layer, { opacity: isPlaced ? 1 : 0, pointerEvents: layerPointerEvents }]}>
+      <Animated.View style={[styles.mascot, style, { pointerEvents: mascotPointerEvents }]}>
         <Animated.View style={entry}><MascotTouch mascot={mascot} state={state} onTalk={onTalk}><ReedMascot mascot={mascot} size={BASE_SIZE} /></MascotTouch></Animated.View>
       </Animated.View>
     </View>
@@ -161,7 +166,6 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
 const styles = StyleSheet.create({
   layer: {
     ...StyleSheet.absoluteFill,
-    pointerEvents: 'box-none',
     // Above the dock, whose fade would otherwise dim the mascot's lower edge.
     zIndex: 21,
   },
