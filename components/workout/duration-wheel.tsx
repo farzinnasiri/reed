@@ -5,6 +5,8 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollViewInstance,
+  type KeyDownEvent,
 } from 'react-native';
 import { ReedText } from '@/components/ui/reed-text';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
@@ -26,7 +28,7 @@ export function DurationWheel({
   onChange: (value: number) => void;
 }) {
   const { theme } = useReedTheme();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const selected = useRef(value);
   const interacting = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,13 +89,10 @@ export function DurationWheel({
         {...(Platform.OS === 'web'
           ? {
               tabIndex: 0,
-              onKeyDown: (event: {
-                key: string;
-                preventDefault: () => void;
-              }) => {
-                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+              onKeyDown: (event: KeyDownEvent) => {
+                if (event.nativeEvent.key === 'ArrowUp' || event.nativeEvent.key === 'ArrowDown') {
                   event.preventDefault();
-                  move(value + (event.key === 'ArrowUp' ? 1 : -1));
+                  move(value + (event.nativeEvent.key === 'ArrowUp' ? 1 : -1));
                 }
               },
             }

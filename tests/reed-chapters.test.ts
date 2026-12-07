@@ -85,6 +85,21 @@ test('historical backfill is idempotent and splits at both gaps and workout boun
   assert.equal(f.tables.reedThreads[0].currentChapterId, f.tables.reedChapters[3]._id);
 });
 
+test('a closed chapter stays closed when the next session starts', async () => {
+  const f = fixture();
+  await closeChapterForSession(f.ctx, 'profile' as Id<'profiles'>, 'first' as Id<'liveSessions'>, 100, 'session_started');
+  await closeChapterForSession(f.ctx, 'profile' as Id<'profiles'>, 'first' as Id<'liveSessions'>, 200, 'session_ended');
+  const closed = f.tables.reedChapters[0];
+  await closeChapterForSession(f.ctx, 'profile' as Id<'profiles'>, 'second' as Id<'liveSessions'>, 300, 'session_started');
+  assert.equal(closed.closedAt, 200);
+  assert.equal(closed.closedBySessionId, 'first');
+  assert.equal(closed.closedByBoundary, 'session_ended');
+  assert.equal(f.tables.reedChapters.length, 2);
+  assert.equal(f.tables.reedChapters[1].boundary, 'session_started');
+  assert.equal(f.tables.reedChapters[1].sessionId, 'second');
+  assert.equal(f.tables.reedThreads[0].currentChapterId, f.tables.reedChapters[1]._id);
+});
+
 test('starting the first workout creates an empty chapter and keeps its first message there', async () => {
   const f = fixture();
   await closeChapterForSession(f.ctx, 'profile' as Id<'profiles'>, 'session' as Id<'liveSessions'>, 100, 'session_started');

@@ -86,11 +86,12 @@ export function PlanCard({ onOpenSession, onOpenWorkout, plannedSessionId }: Pla
   };
 
   if (!isReady) {
-    const canOpen = plan.status === 'started' && plan.liveSessionId !== null;
+    const canOpen = (plan.status === 'started' || plan.status === 'completed') && plan.liveSessionId !== null;
+    const caption = isLive ? 'in progress' : plan.status === 'started' || plan.status === 'completed' ? 'Done' : plan.status;
     return (
       <Pressable
         accessibilityRole={canOpen ? 'button' : 'text'}
-        accessibilityLabel={`Plan, ${plan.title}, ${plan.status}`}
+        accessibilityLabel={`Plan, ${plan.title}, ${caption}`}
         accessibilityHint={canOpen ? 'Opens the session started from this plan.' : undefined}
         disabled={!canOpen}
         onPress={openStarted}
@@ -100,7 +101,7 @@ export function PlanCard({ onOpenSession, onOpenWorkout, plannedSessionId }: Pla
           <Ionicons name="barbell-outline" color={String(theme.colors.inkMuted)} size={16} />
         </View>
         <ReedText numberOfLines={1} style={styles.pastTitle} tone="secondary">Plan · {plan.title}</ReedText>
-        <ReedText tone="muted" variant="caption">{isLive ? 'in progress' : plan.status}</ReedText>
+        <ReedText tone="muted" variant="caption">{caption}</ReedText>
         {canOpen ? <Ionicons name="chevron-forward" color={String(theme.colors.inkMuted)} size={15} /> : null}
       </Pressable>
     );

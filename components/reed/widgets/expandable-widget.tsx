@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View, type ViewInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle, reedMotion } from '@/design/motion';
@@ -34,7 +34,7 @@ export function ExpandableWidget({ disclosure, summary, children, actions }: {
   const reduced = useReedReducedMotion();
   const id = useId();
   const { expanded, onChange } = disclosure;
-  const panelRef = useRef<View>(null);
+  const panelRef = useRef<ViewInstance>(null);
   const [contentHeight, setContentHeight] = useState(0);
   useEffect(() => {
     // aria-hidden alone does not prevent keyboard focus in clipped web descendants.

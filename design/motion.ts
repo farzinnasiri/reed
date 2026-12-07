@@ -45,8 +45,8 @@ export const reedMotion = {
   messageEntry: { durationMs: 260, userDelayMs: 80, userY: 44, userX: 8, userScale: 0.97, replyY: 14 },
   reply: { sentenceMs: 180, sentenceStaggerMs: 90, sentenceY: 4, widgetY: 12, widgetScale: 0.96, widgetSettleMs: 420, reducedMs: 200 },
   composer: {
+    editingMs: 125,
     focusMs: 110,
-    focusScale: 1.03,
     iconFadeMs: 120,
     iconFromScale: 0.6,
     refusedMs: 200,
@@ -124,6 +124,7 @@ export const reedEasing = {
 } as const;
 
 export const reedReanimatedEasing = {
+  composerEditing: ReanimatedEasing.bezier(0.23, 1, 0.32, 1),
   linear: ReanimatedEasing.linear,
   easeInOut: ReanimatedEasing.inOut(ReanimatedEasing.quad),
   easeOut: ReanimatedEasing.out(ReanimatedEasing.quad),

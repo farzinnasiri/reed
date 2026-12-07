@@ -287,8 +287,8 @@ export function AddExerciseSheet({
                 initialNumToRender={12}
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={(item: CatalogItem) => item._id}
-                ListEmptyComponent={isLoadingMoreResults || !effectiveData ? null : <ReedText tone="muted" variant="caption">No exercises match.</ReedText>}
-                ListFooterComponent={isLoadingMoreResults ? <View style={styles.loadingSpacer} /> : null}
+                ListEmptyComponent={isLoadingMoreResults || !effectiveData ? undefined : <ReedText tone="muted" variant="caption">No exercises match.</ReedText>}
+                ListFooterComponent={isLoadingMoreResults ? <View style={styles.loadingSpacer} /> : undefined}
                 ListHeaderComponent={<ReedText style={styles.resultsHeader} tone="muted" variant="caption">Results</ReedText>}
                 maxToRenderPerBatch={8}
                 onEndReached={hasMoreResults ? loadMoreResults : undefined}

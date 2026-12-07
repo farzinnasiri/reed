@@ -1,4 +1,7 @@
-import type { SignInFutureResource, SignUpFutureResource } from '@clerk/shared/types';
+import type { useSignIn, useSignUp } from '@clerk/expo';
+
+export type SignInFutureResource = ReturnType<typeof useSignIn>['signIn'];
+export type SignUpFutureResource = ReturnType<typeof useSignUp>['signUp'];
 
 export type AuthStage = 'credentials' | 'verification' | 'recovery-email' | 'recovery-code' | 'recovery-password';
 

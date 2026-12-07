@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { startClientWideEvent } from './client-observability';
+import { usePermissionRevision } from './use-permission-revision';
 import {
   clearBackgroundAlertAsync,
   scheduleBackgroundAlertAsync,
@@ -13,6 +14,7 @@ type UseScheduledAlertParams<Payload> = {
   enabled: boolean;
   fireAt: number | null;
   onPermissionDenied: () => void;
+  onPermissionGranted?: () => void;
   payload: Payload | null;
 };
 
@@ -22,8 +24,10 @@ export function useScheduledAlert<Payload>({
   enabled,
   fireAt,
   onPermissionDenied,
+  onPermissionGranted,
   payload,
 }: UseScheduledAlertParams<Payload>) {
+  const permissionRevision = usePermissionRevision('notifications');
   const generationRef = useRef(0);
   const notificationIdRef = useRef<string | null>(null);
   const queueRef = useRef(Promise.resolve());
@@ -58,6 +62,8 @@ export function useScheduledAlert<Payload>({
         notificationIdRef.current = null;
       } else if (result.status === 'permission_denied') {
         onPermissionDenied();
+      } else if (result.status === 'scheduled') {
+        onPermissionGranted?.();
       }
       event.end({ 'alert.status': result.status });
     };
@@ -67,7 +73,7 @@ export function useScheduledAlert<Payload>({
     return () => {
       generationRef.current += 1;
     };
-  }, [alertKey, definition, enabled, fireAt, onPermissionDenied, payload]);
+  }, [alertKey, definition, enabled, fireAt, onPermissionDenied, onPermissionGranted, payload, permissionRevision]);
 
   useEffect(
     () => () => {

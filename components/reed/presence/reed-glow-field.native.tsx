@@ -17,6 +17,7 @@ import {
 import {
   reedGlowMetrics as metrics,
   withColorAlpha,
+  type ReedGlowPalette,
 } from "@/design/system";
 import { reedMotion } from "@/design/motion";
 import { useReedReducedMotion } from "@/design/use-reed-reduced-motion";
@@ -45,6 +46,7 @@ export function ReedGlowField({
   scrollY,
   sleeping,
 }: GlowProps) {
+  const { glowPalette: palette } = useReedTheme();
   const reduced = useReedReducedMotion();
   const visible = usePresenceActivity();
   const lowPower = useLowPower();
@@ -155,14 +157,17 @@ export function ReedGlowField({
     frames.setActive(active);
     lastDraw.set(Date.now());
     if (!active)
-      frame.modify((current) => ({
-        ...current,
-        ...glowTarget(state.get(), heroY),
-        x: 0,
-        y: 0,
-        wave: 1,
-        pulse: 0,
-      }));
+      frame.modify((current) => {
+        'worklet';
+        return {
+          ...current,
+          ...glowTarget(state.get(), heroY),
+          x: 0,
+          y: 0,
+          wave: 1,
+          pulse: 0,
+        };
+      });
     return () => frames.setActive(false);
   }, [active, frame, frames, heroY, lastDraw, state]);
   const rendered = useDerivedValue(() =>
@@ -188,9 +193,10 @@ export function ReedGlowField({
             frame={rendered}
             width={width}
             active={active}
+            palette={palette}
           />
         ))}
-        <SendWave frame={rendered} width={width} height={height} />
+        <SendWave frame={rendered} width={width} height={height} palette={palette} />
       </Group>
     </Canvas>
   );
@@ -200,13 +206,14 @@ function GlowBlob({
   index,
   width,
   active,
+  palette,
 }: {
   frame: SharedValue<Frame>;
   index: number;
   width: number;
   active: boolean;
+  palette: ReedGlowPalette;
 }) {
-  const { glowPalette: palette } = useReedTheme();
   const transparent = [palette.accent, palette.light, palette.deep].map(color => withColorAlpha(color, 0));
   const middleColors = [palette.accent, palette.light, palette.deep, palette.warm].map(color => withColorAlpha(color, .38));
   const center = useDerivedValue(() => {
@@ -275,12 +282,13 @@ function SendWave({
   frame,
   width,
   height,
+  palette,
 }: {
   frame: SharedValue<Frame>;
   width: number;
   height: number;
+  palette: ReedGlowPalette;
 }) {
-  const { glowPalette: palette } = useReedTheme();
   const transparentWave = withColorAlpha(palette.wave, 0);
   const y = useDerivedValue(() => {
     const p = frame.get().wave;

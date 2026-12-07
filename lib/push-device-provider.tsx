@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { useMutation } from 'convex/react';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { api } from '@/convex/_generated/api';
 import { createPushDeviceLifecycle } from './push-device-lifecycle';
 import { disablePushDeviceAsync, registerPushDeviceAsync } from './push-notifications';
+import { subscribePermissionChanges } from './permission-runtime';
 
 const Context = createContext<ReturnType<typeof createDeviceOwner> | null>(null);
 
@@ -13,7 +14,7 @@ function createDeviceOwner(
   registerDevice: Parameters<typeof registerPushDeviceAsync>[0]['registerDevice'],
 ) {
   return createPushDeviceLifecycle({
-    register: () => registerPushDeviceAsync({ disableDevice, registerDevice }),
+    register: (requestPermission = false) => registerPushDeviceAsync({ disableDevice, registerDevice, requestPermission }),
     disable: (reason) => disablePushDeviceAsync(disableDevice, reason),
   });
 }
@@ -41,8 +42,16 @@ export function PushDeviceProvider({
     const subscription = Notifications.addPushTokenListener(() => {
       void owner.register();
     });
+    const foreground = AppState.addEventListener('change', state => {
+      if (state === 'active') void owner.register();
+    });
+    const unsubscribe = subscribePermissionChanges(kind => {
+      if (kind === 'notifications') void owner.register();
+    });
     return () => {
       subscription.remove();
+      foreground.remove();
+      unsubscribe();
       owner.dispose();
     };
   }, [owner, profileId]);

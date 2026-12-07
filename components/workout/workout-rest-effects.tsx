@@ -10,9 +10,11 @@ import { useRestCountdown } from './use-rest-countdown';
 
 export function WorkoutRestEffects({
   onPermissionDenied,
+  onPermissionGranted,
   restCard,
 }: {
   onPermissionDenied: () => void;
+  onPermissionGranted?: () => void;
   restCard: RestCard | null;
 }) {
   const remaining = useRestCountdown(restCard)?.remainingSeconds ?? 0;
@@ -58,6 +60,7 @@ export function WorkoutRestEffects({
   useRestBackgroundAlerts({
     cardMode: restCard ? 'rest' : 'capture',
     onPermissionDenied,
+    onPermissionGranted,
     restCard,
   });
 

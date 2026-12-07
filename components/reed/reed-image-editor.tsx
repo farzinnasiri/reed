@@ -10,6 +10,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type ViewInstance,
 } from 'react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { PanGestureHandler } from 'react-native-gesture-handler';
@@ -137,7 +138,7 @@ function panPayload(event: PanGestureEvent | PanStateEvent) {
 export function ReedImageEditor({ image, onCancel, onUseImage, visible }: Props) {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { theme } = useReedTheme();
-  const captureViewRef = useRef<View | null>(null);
+  const captureViewRef = useRef<ViewInstance | null>(null);
   const cropGestureRef = useRef<{ handle: CropHandle; rect: CropRect } | null>(null);
   const paintGestureRef = useRef<string | null>(null);
   const [mode, setMode] = useState<'crop' | 'paint'>('crop');

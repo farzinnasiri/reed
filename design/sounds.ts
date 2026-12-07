@@ -4,7 +4,7 @@ import { createSoundPolicy, reedSounds, type SoundMoment } from './sound-policy'
 export const soundSources = {
   workoutStart: require('../assets/sounds/workout_start.mp3'),
   workoutComplete: require('../assets/sounds/workout_complete.mp3'),
-  restComplete: require('../assets/sounds/rest_timer_complete.wav'),
+  restComplete: require('../assets/sounds/rest_complete.wav'),
   reply: require('../assets/sounds/reed_reply.mp3'),
   saved: require('../assets/sounds/saved.mp3'),
   onboardingComplete: require('../assets/sounds/onboarding_complete.mp3'),

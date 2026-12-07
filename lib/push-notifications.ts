@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { Platform } from 'react-native';
 import { appPulseRoute, appYouRoute } from '@/components/home/app-routes';
-import { requestAppNotificationPermissionsAsync } from '@/lib/background-alerts';
+import { getAppNotificationPermissionStatusAsync, requestAppNotificationPermissionsAsync } from '@/lib/background-alerts';
 import { startClientWideEvent } from '@/lib/client-observability';
 
 const CLIENT_INSTALL_ID_KEY = 'reed.push.clientInstallId.v1';
@@ -36,9 +36,12 @@ let responseHandlerInstalled = false;
 export async function registerPushDeviceAsync({
   disableDevice,
   registerDevice,
+  requestPermission = false,
 }: {
   disableDevice: DisableDevice;
   registerDevice: RegisterDevice;
+  /** True only for the Coach updates opt-in, never lifecycle/token registration. */
+  requestPermission?: boolean;
 }): Promise<PushDeviceRegistrationStatus> {
   const event = startClientWideEvent('push_device_registration', {
     'push.platform': Platform.OS,
@@ -56,7 +59,9 @@ export async function registerPushDeviceAsync({
 
     const clientInstallId = await getClientInstallIdAsync();
     event.set({ 'push.step': 'permission' });
-    const permissionStatus = await requestAppNotificationPermissionsAsync();
+    const permissionStatus = requestPermission
+      ? await requestAppNotificationPermissionsAsync('coach_updates')
+      : await getAppNotificationPermissionStatusAsync();
     event.set({ 'push.permission.status': permissionStatus });
     if (permissionStatus !== 'granted') {
       await disableDevice({ clientInstallId, reason: 'permission_denied' });
@@ -66,6 +71,8 @@ export async function registerPushDeviceAsync({
 
     if (Platform.OS === 'android') {
       event.set({ 'push.step': 'android_channel' });
+      // eslint-plugin-import cannot read enums from the SDK 58 build output; both exist at runtime.
+      /* eslint-disable import/namespace */
       await Notifications.setNotificationChannelAsync(REMOTE_NOTIFICATION_CHANNEL_ID, {
         importance: Notifications.AndroidImportance.DEFAULT,
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
@@ -73,6 +80,7 @@ export async function registerPushDeviceAsync({
         sound: 'default',
         vibrationPattern: [0, 250, 200, 250],
       });
+      /* eslint-enable import/namespace */
     }
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;

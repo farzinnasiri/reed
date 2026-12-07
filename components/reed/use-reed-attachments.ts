@@ -5,12 +5,13 @@ import { File as ExpoFile } from 'expo-file-system';
 import * as haptics from '@/design/haptics';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { sizeBucket, startClientWideEvent } from '@/lib/client-observability';
+import { ensureCameraPermissionAsync } from '@/lib/app-permissions';
 import type { ReedDraftAttachment } from './reed.types';
 
 const MAX_ATTACHMENTS = 5;
@@ -50,7 +51,7 @@ function resizeActionForImage(width?: number, height?: number): ImageManipulator
     : [{ resize: { height: MAX_IMAGE_EDGE } }];
 }
 
-async function compressToJpeg(image: PendingImage) {
+export async function compressToJpeg(image: PendingImage) {
   return await ImageManipulator.manipulateAsync(
     image.uri,
     resizeActionForImage(image.width, image.height),
@@ -82,7 +83,7 @@ function toUserAttachmentError(step: string) {
 
 type UploadableJpeg = Blob | ExpoFile;
 
-async function getReadableJpeg(uri: string): Promise<UploadableJpeg> {
+export async function getReadableJpeg(uri: string): Promise<UploadableJpeg> {
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
     if (!response.ok) throw new Error(`Prepared image is not readable. status=${response.status}`);
@@ -106,7 +107,7 @@ function uploadableType(file: UploadableJpeg) {
   return file.type || 'image/jpeg';
 }
 
-async function uploadJpeg(uploadUrl: string, file: UploadableJpeg) {
+export async function uploadJpeg(uploadUrl: string, file: UploadableJpeg) {
   const uploadResponse = await expoFetch(uploadUrl, {
     body: file,
     headers: { 'Content-Type': 'image/jpeg' },
@@ -122,6 +123,16 @@ export function useReedAttachments() {
   const [attachments, setAttachments] = useState<ReedDraftAttachment[]>([]);
   const [editingImages, setEditingImages] = useState<PendingImage[]>([]);
   const [lastError, setLastError] = useState<string | null>(null);
+  const pickerBusy = useRef(false);
+
+  const runPicker = useCallback(async (pick: () => Promise<void>) => {
+    if (pickerBusy.current) return;
+    pickerBusy.current = true;
+    setLastError(null);
+    try { await pick(); }
+    catch { setLastError('Could not open this image source. Try Photos or Files instead.'); }
+    finally { pickerBusy.current = false; }
+  }, []);
 
   const canAttachMore = attachments.length < MAX_ATTACHMENTS;
   const editingImage = editingImages[0] ?? null;
@@ -265,75 +276,72 @@ export function useReedAttachments() {
 
   const attachFromCamera = useCallback(async () => {
     if (!canAttachMore) return;
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      setLastError('Camera access is needed to take a photo for Reed.');
-      return;
-    }
+    await runPicker(async () => {
+      if (Platform.OS !== 'web' && !await ensureCameraPermissionAsync()) return;
 
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: false,
-      mediaTypes: ['images'],
-      quality: 1,
+      const result = await ImagePicker.launchCameraAsync({
+        allowsEditing: false,
+        mediaTypes: ['images'],
+        quality: 1,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      openImageEditor([{
+        height: asset.height,
+        mimeType: asset.mimeType,
+        name: asset.fileName ?? 'Camera photo',
+        uri: asset.uri,
+        width: asset.width,
+      }]);
     });
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    if (!asset) return;
-    openImageEditor([{
-      height: asset.height,
-      mimeType: asset.mimeType,
-      name: asset.fileName ?? 'Camera photo',
-      uri: asset.uri,
-      width: asset.width,
-    }]);
-  }, [canAttachMore, openImageEditor]);
+  }, [canAttachMore, openImageEditor, runPicker]);
 
   const attachFromLibrary = useCallback(async () => {
     const slots = remainingSlots(attachments.length);
     if (slots <= 0) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync(false);
-    if (!permission.granted) {
-      setLastError('Photo library access is needed to attach images for Reed.');
-      return;
-    }
+    await runPicker(async () => {
+      // System photo pickers grant access to selected images, including when
+      // broad library access is denied or limited. Do not request library access.
+      const result = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: false,
+        allowsMultipleSelection: slots > 1,
+        mediaTypes: ['images'],
+        orderedSelection: true,
+        preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+        quality: 1,
+        selectionLimit: slots,
+      });
+      if (result.canceled) return;
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: false,
-      allowsMultipleSelection: slots > 1,
-      mediaTypes: ['images'],
-      orderedSelection: true,
-      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-      quality: 1,
-      selectionLimit: slots,
+      openImageEditor(result.assets.slice(0, slots).map(asset => ({
+        height: asset.height,
+        mimeType: asset.mimeType,
+        name: asset.fileName ?? 'Library image',
+        uri: asset.uri,
+        width: asset.width,
+      })));
     });
-    if (result.canceled) return;
-
-    openImageEditor(result.assets.slice(0, slots).map(asset => ({
-      height: asset.height,
-      mimeType: asset.mimeType,
-      name: asset.fileName ?? 'Library image',
-      uri: asset.uri,
-      width: asset.width,
-    })));
-  }, [attachments.length, openImageEditor]);
+  }, [attachments.length, openImageEditor, runPicker]);
 
   const attachFromFiles = useCallback(async () => {
     const slots = remainingSlots(attachments.length);
     if (slots <= 0) return;
+    await runPicker(async () => {
+      const result = await DocumentPicker.getDocumentAsync({
+        copyToCacheDirectory: true,
+        multiple: slots > 1,
+        type: 'image/*',
+      });
+      if (result.canceled) return;
 
-    const result = await DocumentPicker.getDocumentAsync({
-      copyToCacheDirectory: true,
-      multiple: slots > 1,
-      type: 'image/*',
+      openImageEditor(result.assets.slice(0, slots).map(asset => ({
+        mimeType: asset.mimeType,
+        name: asset.name,
+        uri: asset.uri,
+      })));
     });
-    if (result.canceled) return;
-
-    openImageEditor(result.assets.slice(0, slots).map(asset => ({
-      mimeType: asset.mimeType,
-      name: asset.name,
-      uri: asset.uri,
-    })));
-  }, [attachments.length, openImageEditor]);
+  }, [attachments.length, openImageEditor, runPicker]);
 
   const removeAttachment = useCallback((attachmentId: string) => {
     setAttachments(current => current.filter(attachment => attachment.id !== attachmentId));

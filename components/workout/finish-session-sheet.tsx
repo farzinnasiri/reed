@@ -1,5 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
+import type { Id } from '@/convex/_generated/dataModel';
+import { WorkoutPhoto } from './workout-photo';
 import { StyleSheet, View } from 'react-native';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
@@ -11,6 +13,7 @@ import { useCompactElapsedLabel } from './use-compact-elapsed-label';
 import { formatCompactDuration, formatClockTime } from './session-time-format';
 
 type FinishSessionSheetProps = {
+  sessionId: Id<'liveSessions'>;
   /** A planned session with nothing logged is deleted and the plan returns to the queue. */
   discardsOnFinish: boolean;
   exerciseCount: number;
@@ -30,10 +33,11 @@ type FinishSessionSheetProps = {
  * Finishing a session, with a way out for the one you forgot: if the clock has run far past the
  * last set, offer the length the sets point to before saving a 17 hour workout.
  */
-export function FinishSessionSheet({ discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, manualDurationSeconds, onClose, onFinish, open, startedAt }: FinishSessionSheetProps) {
+export function FinishSessionSheet({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, manualDurationSeconds, onClose, onFinish, open, startedAt }: FinishSessionSheetProps) {
   return (
-    <ReedSheet onDismiss={onClose} open={open}>
+    <ReedSheet onDismiss={onClose} open={open} scrollable>
       <FinishBody
+        sessionId={sessionId}
         discardsOnFinish={discardsOnFinish}
         exerciseCount={exerciseCount}
         fromPlan={fromPlan}
@@ -49,10 +53,12 @@ export function FinishSessionSheet({ discardsOnFinish, exerciseCount, fromPlan, 
 }
 
 // Mounted only while the sheet is open, so the clock and the suggestion are read at the moment of finishing.
-function FinishBody({ discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, manualDurationSeconds, onClose, onFinish, startedAt }: Omit<FinishSessionSheetProps, 'open'>) {
+function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, manualDurationSeconds, onClose, onFinish, startedAt }: Omit<FinishSessionSheetProps, 'open'>) {
   const { theme } = useReedTheme();
   const elapsed = useCompactElapsedLabel(startedAt, manualDurationSeconds) ?? '0s';
   const isEmpty = discardsOnFinish;
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const blocked = isWorking || photoBusy;
   // Read once, when the sheet opens: the suggestion should not shift under the user's thumb.
   const [suggestion] = useState(() => suggestSessionDuration({ startedAt, lastSetAt, manualDurationSeconds }, Date.now()));
 
@@ -69,6 +75,8 @@ function FinishBody({ discardsOnFinish, exerciseCount, fromPlan, isWorking, last
         </ReedText>
       </View>
 
+      {!isEmpty ? <WorkoutPhoto sessionId={sessionId} disabled={isWorking} onBusyChange={setPhotoBusy} /> : null}
+
       {suggestion !== null && lastSetAt !== null ? (
         <>
           <View style={[styles.note, { backgroundColor: theme.colors.surfaceRaised }]}>
@@ -77,13 +85,13 @@ function FinishBody({ discardsOnFinish, exerciseCount, fromPlan, isWorking, last
               This session has been open for {elapsed}. Your last set was at {formatClockTime(lastSetAt)}.
             </ReedText>
           </View>
-          <ReedButton hapticTap={!isEmpty} disabled={isWorking} label={`Finish as ${formatCompactDuration(suggestion)}`} onPress={() => onFinish(suggestion)} />
-          <ReedButton hapticTap={!isEmpty} disabled={isWorking} label={`Finish at ${elapsed}`} onPress={() => onFinish()} variant="quiet" />
+          <ReedButton hapticTap={!isEmpty} disabled={blocked} label={`Finish as ${formatCompactDuration(suggestion)}`} onPress={() => onFinish(suggestion)} />
+          <ReedButton hapticTap={!isEmpty} disabled={blocked} label={`Finish at ${elapsed}`} onPress={() => onFinish()} variant="quiet" />
         </>
       ) : (
-        <ReedButton hapticTap={!isEmpty} disabled={isWorking} label={isEmpty ? 'Close session' : 'Finish workout'} onPress={() => onFinish()} />
+        <ReedButton hapticTap={!isEmpty} disabled={blocked} label={isEmpty ? 'Close session' : 'Finish workout'} onPress={() => onFinish()} />
       )}
-      <ReedButton label="Keep going" onPress={onClose} variant="quiet" />
+      <ReedButton disabled={isWorking || photoBusy} label="Keep going" onPress={onClose} variant="quiet" />
     </View>
   );
 }

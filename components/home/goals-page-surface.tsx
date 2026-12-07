@@ -112,7 +112,20 @@ function GoalDetailCard({ target }: { target: TrainingTarget }) {
   const archive = useMutation(api.trainingTargets.archive);
   const recompute = useMutation(api.trainingTargets.recompute);
   const [isOpen, setIsOpen] = useState(false);
+  const pendingAction = useRef<'archive' | 'complete' | 'recompute' | null>(null);
+  const [actionsLocked, setActionsLocked] = useState(false);
   const progressSlices = getProgressSlices(target);
+  const canRecompute = target.status === 'active' || (target.status === 'completed' && target.completionSource !== 'manual');
+
+  function run(action: 'archive' | 'complete' | 'recompute', work: () => Promise<unknown>) {
+    if (pendingAction.current) return;
+    pendingAction.current = action;
+    setActionsLocked(true);
+    void work().finally(() => {
+      pendingAction.current = null;
+      setActionsLocked(false);
+    });
+  }
 
   function toggle() {
     runReedLayoutAnimation();
@@ -167,20 +180,25 @@ function GoalDetailCard({ target }: { target: TrainingTarget }) {
             {target.status === 'active' ? (
               <IconAction
                 accessibilityLabel="Mark goal complete"
+                disabled={actionsLocked}
                 icon="checkmark-done-outline"
-                onPress={() => completeManually({ targetId: target._id })}
+                onPress={() => run('complete', () => completeManually({ targetId: target._id }))}
               />
             ) : null}
-            <IconAction
-              accessibilityLabel="Recompute goal progress"
-              icon="refresh-outline"
-              onPress={() => recompute({ targetId: target._id })}
-            />
+            {canRecompute ? (
+              <IconAction
+                accessibilityLabel="Recompute goal progress"
+                disabled={actionsLocked}
+                icon="refresh-outline"
+                onPress={() => run('recompute', () => recompute({ targetId: target._id }))}
+              />
+            ) : null}
             {target.status !== 'archived' ? (
               <IconAction
                 accessibilityLabel="Archive goal"
+                disabled={actionsLocked}
                 icon="archive-outline"
-                onPress={() => archive({ targetId: target._id })}
+                onPress={() => run('archive', () => archive({ targetId: target._id }))}
               />
             ) : null}
           </View>
@@ -190,14 +208,16 @@ function GoalDetailCard({ target }: { target: TrainingTarget }) {
   );
 }
 
-function IconAction({ accessibilityLabel, icon, onPress }: { accessibilityLabel: string; icon: keyof typeof Ionicons.glyphMap; onPress: () => void }) {
+function IconAction({ accessibilityLabel, disabled, icon, onPress }: { accessibilityLabel: string; disabled?: boolean; icon: keyof typeof Ionicons.glyphMap; onPress: () => void }) {
   const { theme } = useReedTheme();
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
       hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
       onPress={onPress}
-      style={({ pressed }) => [styles.iconAction, getTapScaleStyle(pressed)]}
+      style={({ pressed }) => [styles.iconAction, disabled ? { opacity: 0.4 } : null, getTapScaleStyle(pressed)]}
     >
       <Ionicons color={String(theme.colors.inkMuted)} name={icon} size={20} />
     </Pressable>

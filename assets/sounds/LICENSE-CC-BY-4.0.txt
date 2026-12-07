@@ -1,0 +1,7 @@
+The audio files in this directory are adapted from Google's Material Design product sounds
+(https://m2.material.io/design/sound/sound-resources.html), © Google, licensed under the
+Creative Commons Attribution 4.0 International License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Changes: trimmed, faded at the cut, converted to MP3 or 16-bit mono WAV, and one file raised 6 dB.
+See README.md for the exact source file and processing of each.

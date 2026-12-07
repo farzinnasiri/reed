@@ -8,7 +8,7 @@ import { updateTimeZone } from '../convex/profiles';
 import { backfillProfileTimeZone } from '../convex/profileTimeZoneMigrations';
 import { getOrCreateNotificationPreferences, isInsideNotificationQuietHours, updatePreferences, viewerPreferences } from '../convex/notificationPreferences';
 import { claimDueIntents } from '../convex/notificationIntents';
-import { runContextTools } from '../convex/reedContextTools';
+import { runDataTool } from '../convex/reedEngineData';
 import { create as createTarget } from '../convex/trainingTargets';
 
 function handler<Visibility extends 'public' | 'internal', Args extends Record<string, unknown>, Result>(
@@ -184,13 +184,13 @@ test('profile timezone backfill is paged, preserves existing zones and other fie
   assert.equal(f.scheduled.length, 0);
 });
 
-test('Reed context ranges use the profile calendar even when the old client timezone differs', async () => {
+test('Reed data tool ranges use the profile calendar', async () => {
   const f = fixture([profile(profileId, 'Europe/Rome')], [preference('America/Los_Angeles')]);
-  const blocks = await handler(runContextTools)(f.ctx, {
-    profileId, clientNow: Date.parse('2026-10-04T23:30:00Z'), clientTimeZone: 'America/Los_Angeles',
-    calls: [{ name: 'summarize_training_window', args: { range: { preset: 'this_week' } } }],
+  const result = await handler(runDataTool)(f.ctx, {
+    profileId, now: Date.parse('2026-10-04T23:30:00Z'),
+    request: { tool: 'summarize', range: { from: '2026-10-05', to: '2026-10-05' } },
   });
-  assert.equal(blocks.length, 1);
+  assert.ok(result);
   assert.deepEqual(f.rangeStarts, [Date.parse('2026-10-04T22:00:00Z'), Date.parse('2026-10-04T22:00:00Z')]);
 });
 

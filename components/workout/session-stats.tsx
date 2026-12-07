@@ -40,11 +40,10 @@ export function SessionStats({
       </View>
       <View
         style={{
-          borderTopColor: theme.colors.line,
-          borderTopWidth: 1,
-          borderBottomColor: theme.colors.line,
-          borderBottomWidth: 1,
-          paddingVertical: theme.spacing.xs,
+          backgroundColor: theme.colors.surface,
+          borderRadius: theme.radii.card,
+          paddingHorizontal: theme.spacing.gutter,
+          paddingVertical: theme.spacing.xxs,
         }}
       >
         {duration}

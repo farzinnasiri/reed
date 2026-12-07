@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reed · Live Activity</title>
+<!-- Built by prototypes/dynamic-island/build.mjs. Edit this file, then run: node prototypes/dynamic-island/build.mjs -->
+<style>
+/*__FONTS__*/
+:root {
+  --page: #0b0a09; --doc: #efe9e1; --doc-2: #a39a8f; --doc-3: #6f675e; --doc-line: rgba(255, 240, 220, .08); --doc-card: #141311;
+  --canvas: #121110; --surface: #1c1a18; --raised: #26231f; --high: #302c27; --sheet: #1a1816;
+  --ink: #f4efe8; --ink-2: #b8afa4; --ink-3: #938a7f;
+  --accent: #3d66f2; --accent-ink: #aec2ff; --accent-soft: rgba(61, 102, 242, .16); --warm: #e5a36f;
+  --line: rgba(255, 240, 220, .07); --line-2: rgba(255, 240, 220, .14);
+  --track: #34302a;
+  --sans: Figtree, system-ui, sans-serif;
+  --sys: -apple-system, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  --spring: cubic-bezier(.3, 1.3, .5, 1);
+  --k: 1;
+}
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html { background: var(--page) }
+body { color: var(--doc); font: 400 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; padding: 0 16px 120px }
+code { font: 500 12.5px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--accent-ink); background: rgba(61, 102, 242, .1); padding: 2px 5px; border-radius: 5px }
+b, strong { font-weight: 600; color: var(--doc) }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" }
+
+/* ---------- document ---------- */
+.intro { max-width: 720px; margin: 72px auto 0; text-align: center }
+.kicker { font-size: 13px; color: var(--doc-3); font-weight: 500 }
+h1 { font-size: 40px; line-height: 1.1; letter-spacing: -.03em; font-weight: 600; margin: 10px 0 18px }
+.intro p { color: var(--doc-2); font-size: 16.5px; line-height: 1.6; margin-top: 12px; text-wrap: pretty }
+h2.sec { max-width: 1180px; margin: 112px auto 6px; font-size: 26px; letter-spacing: -.02em; font-weight: 600; text-align: center }
+p.sec { max-width: 680px; margin: 0 auto; text-align: center; color: var(--doc-2); text-wrap: pretty }
+
+/* ---------- idea strip ---------- */
+.idea { display: flex; justify-content: center; align-items: flex-end; gap: 28px; margin: 56px auto 0; flex-wrap: wrap }
+.idea figure { display: flex; flex-direction: column; align-items: center; gap: 16px }
+.idea figcaption { font-size: 13px; color: var(--doc-3); text-align: center; line-height: 1.4 }
+.idea figcaption b { display: block; color: var(--doc-2); font-weight: 600 }
+.idea .arrow { color: var(--doc-3); padding-bottom: 64px; font-size: 18px }
+.appicon { width: 120px; height: 120px; border-radius: 27px; background: var(--canvas); display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06) }
+.zoom { display: grid; place-items: center; height: 120px }
+
+/* ---------- player ---------- */
+.player { display: grid; grid-template-columns: 260px 413px 330px; gap: 40px; justify-content: center; margin: 48px auto 0; align-items: start }
+.col-label { font-size: 12px; color: var(--doc-3); font-weight: 500; margin-bottom: 12px }
+.steps { list-style: none; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 24px }
+.steps button { all: unset; cursor: pointer; display: grid; grid-template-columns: 26px 1fr; gap: 2px 10px; padding: 10px 12px; border-radius: 14px; width: 100%; box-sizing: border-box }
+.steps button:hover { background: var(--doc-card) }
+.steps button.on { background: #1b1916; box-shadow: inset 0 0 0 1px var(--doc-line) }
+.steps .n { grid-row: span 2; width: 24px; height: 24px; border-radius: 12px; background: var(--doc-card); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--doc-3) }
+.steps .on .n { background: var(--accent); color: #fff }
+.steps .done .n { color: var(--accent-ink) }
+.steps .t { font-size: 14.5px; font-weight: 600 }
+.steps .u { font-size: 13px; color: var(--doc-3); line-height: 1.4 }
+.phone-col { display: flex; flex-direction: column; align-items: center; gap: 18px }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+.ctl { all: unset; cursor: pointer; height: 38px; padding: 0 16px; border-radius: 19px; background: var(--doc-card); color: var(--doc-2); font-size: 13.5px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--doc-line) }
+.ctl:hover { color: var(--doc) }
+.ctl.primary { background: var(--accent); color: #fff; box-shadow: none }
+.ctl:disabled { opacity: .35; cursor: default }
+.readout { display: flex; gap: 8px; height: 28px }
+.pill-ro { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--doc-card); font-size: 12.5px; color: var(--doc-3); transition: color .2s, background .2s }
+.pill-ro.fire { color: #fff; background: var(--accent) }
+.notes { background: var(--doc-card); border-radius: 22px; padding: 20px 22px 22px; box-shadow: inset 0 0 0 1px var(--doc-line); position: sticky; top: 24px }
+.notes h3 { font-size: 18px; letter-spacing: -.01em; font-weight: 600 }
+.notes .u { color: var(--doc-3); font-size: 13.5px; margin-top: 2px }
+.notes h4 { font-size: 12px; color: var(--doc-3); font-weight: 500; margin: 18px 0 6px }
+.notes ul { list-style: none; display: flex; flex-direction: column; gap: 7px }
+.notes li { font-size: 13.5px; color: var(--doc-2); line-height: 1.5; padding-left: 14px; position: relative; text-wrap: pretty }
+.notes li::before { content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; border-radius: 3px; background: var(--high) }
+.notes .when li { padding-left: 0 }
+.notes .when li::before { display: none }
+.notes .when li span { display: inline-block; min-width: 54px; color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums }
+
+/* ---------- the phone ---------- */
+.phone { width: 393px; height: 852px; border-radius: 56px; position: relative; overflow: hidden; background: #000;
+  box-shadow: 0 0 0 10px #0d0d0c, 0 0 0 11px #2b2926, 0 50px 90px rgba(0, 0, 0, .55); margin: 10px; isolation: isolate }
+.phone.instant *, .phone.instant { transition: none !important; animation-duration: 0s !important }
+.layer { position: absolute; inset: 0; transition: opacity calc(var(--k) * 420ms) ease, transform calc(var(--k) * 520ms) cubic-bezier(.2, .9, .25, 1), border-radius calc(var(--k) * 520ms) }
+.wall { position: absolute; inset: 0;
+  background: radial-gradient(120% 70% at 20% 10%, #3a2b22 0%, transparent 60%), radial-gradient(90% 60% at 90% 80%, #24283a 0%, transparent 65%), linear-gradient(180deg, #1b1714, #0f0e10) }
+.status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; align-items: center; justify-content: space-between; padding: 6px 34px 0 46px; z-index: 40; color: #fff; pointer-events: none; transition: opacity calc(var(--k) * 200ms) }
+.status .t { font: 600 17px/1 var(--sys); letter-spacing: -.01em }
+.status .sys { display: flex; gap: 6px; align-items: center }
+.phone.exp .status { opacity: 0 }
+.phone.locked .status .t { opacity: 0 }
+.phone.two .status .sys { opacity: 0 }
+.home-ind { position: absolute; bottom: 8px; left: 50%; width: 140px; height: 5px; margin-left: -70px; border-radius: 3px; background: #fff; opacity: .8; z-index: 45 }
+
+/* home screen */
+.grid { position: absolute; top: 76px; left: 26px; right: 26px; display: grid; grid-template-columns: repeat(4, 64px); justify-content: space-between; row-gap: 26px }
+.ap { display: flex; flex-direction: column; align-items: center; gap: 6px }
+.ap i { width: 64px; height: 64px; border-radius: 15px; display: block; background: var(--c, #2a2a2c); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .08) }
+.ap span { font: 500 11.5px/1 var(--sys); color: rgba(255, 255, 255, .85) }
+.ap.reed i { background: var(--canvas); display: grid; place-items: center }
+.dock { position: absolute; left: 12px; right: 12px; bottom: 22px; height: 92px; border-radius: 34px; background: rgba(60, 54, 50, .45); display: flex; justify-content: space-around; align-items: center; padding: 0 12px }
+.dock i { width: 62px; height: 62px; border-radius: 15px; background: var(--c); display: block }
+.search { position: absolute; bottom: 132px; left: 50%; transform: translateX(-50%); height: 30px; padding: 0 14px; border-radius: 15px; background: rgba(60, 54, 50, .5); font: 500 13px/30px var(--sys); color: rgba(255, 255, 255, .8) }
+
+/* Reed, the app (rest view) */
+.app { background: var(--canvas); transform-origin: 50% 0; z-index: 10; overflow: hidden }
+.app.gone { opacity: 0; transform: translate(var(--gx, 0), var(--gy, 0)) scale(.16); border-radius: 90px; pointer-events: none }
+.strip { position: absolute; top: 58px; left: 14px; right: 14px; height: 52px; border-radius: 26px; background: var(--accent-soft); display: flex; align-items: center; gap: 10px; padding: 0 18px 0 16px; font-size: 14px; font-weight: 600 }
+.strip .dot, .live-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent); flex: none; animation: live 1.6s ease-in-out infinite }
+@keyframes live { 50% { opacity: .35 } }
+.strip small { font-size: 13px; color: var(--ink-3); font-weight: 500 }
+.strip .where { margin-left: auto; color: var(--accent-ink); font-weight: 600; font-size: 13.5px }
+.rcard { position: absolute; top: 124px; left: 18px; right: 18px; height: 560px; background: var(--surface); border-radius: 26px; padding: 18px; display: flex; flex-direction: column; align-items: center }
+.rcard .cap { align-self: flex-start; font-size: 13px; color: var(--ink-3); font-weight: 500 }
+.rring { margin-top: 34px; position: relative; width: 228px; height: 228px; display: grid; place-items: center }
+.rring svg { position: absolute; inset: 0 }
+.rring b { font-size: 68px; font-weight: 600; letter-spacing: -2px; line-height: 64px; display: block; text-align: center }
+.rring small { display: block; text-align: center; font-size: 17.5px; color: var(--ink-3); font-weight: 600; margin-top: 6px }
+.steps15 { display: flex; gap: 10px; margin-top: 26px }
+.steps15 span { height: 44px; width: 88px; border-radius: 22px; background: var(--raised); display: grid; place-items: center; font-weight: 600 }
+.presets { display: flex; gap: 8px; margin-top: 14px }
+.presets span { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--raised); display: grid; place-items: center; font-weight: 600; color: var(--ink-2); font-size: 14.5px }
+.presets span.on { background: var(--accent-soft); color: var(--accent-ink) }
+.rcard .foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 10px }
+.rcard .foot small { font-size: 13px; color: var(--ink-3) }
+.rcard .foot div { display: flex; gap: 20px; color: var(--accent-ink); font-weight: 600; font-size: 15px }
+.app .reed-dock { position: absolute; left: 10px; bottom: 26px; width: 104px; height: 104px }
+
+/* lock screen */
+.lock { z-index: 30; opacity: 0; pointer-events: none }
+.phone.locked .lock { opacity: 1 }
+.lock .wall { filter: brightness(.7) }
+.lock .date { position: absolute; top: 66px; left: 0; right: 0; text-align: center; font: 600 20px/1 var(--sys); color: rgba(255, 255, 255, .9) }
+.lock .time { position: absolute; top: 84px; left: 0; right: 0; text-align: center; font: 700 96px/1.05 var(--sys); letter-spacing: -2px; color: rgba(255, 255, 255, .94) }
+.lock .bottom-btn { position: absolute; bottom: 44px; width: 50px; height: 50px; border-radius: 25px; background: rgba(40, 36, 34, .6); display: grid; place-items: center; color: #fff }
+.lock .stack { position: absolute; left: 16px; right: 16px; bottom: 120px; display: flex; flex-direction: column; gap: 8px }
+.banner { border-radius: 22px; background: rgba(48, 44, 40, .78); backdrop-filter: blur(20px); padding: 12px 14px; display: grid; grid-template-columns: 38px 1fr auto; gap: 0 10px; align-items: center; color: #fff; font-family: var(--sys);
+  transform: translateY(-14px) scale(.96); opacity: 0; transition: transform calc(var(--k) * 520ms) var(--spring), opacity calc(var(--k) * 240ms) }
+.banner.on { transform: none; opacity: 1 }
+.banner .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--canvas); display: grid; place-items: center; grid-row: span 2 }
+.banner b { font: 600 15px/1.3 var(--sys); color: #fff }
+.banner span { font: 400 15px/1.3 var(--sys); color: rgba(255, 255, 255, .92) }
+.banner em { font: 400 13px/1 var(--sys); color: rgba(255, 255, 255, .55); font-style: normal; align-self: start; padding-top: 2px }
+
+/* ---------- the island ---------- */
+.island { position: absolute; top: 11px; left: 50%; z-index: 50; background: #000; color: var(--ink); width: 126px; height: 37px; border-radius: 19px; transform: translateX(-50%);
+  transition: width calc(var(--k) * 560ms) var(--spring), height calc(var(--k) * 560ms) var(--spring), border-radius calc(var(--k) * 560ms) var(--spring), top calc(var(--k) * 560ms) var(--spring) }
+.island.compact { width: 212px }
+.island.expanded { width: 371px; height: 154px; border-radius: 48px }
+.island > .cc, .island > .ce, .island > .co { position: absolute; inset: 0; opacity: 0; transition: opacity calc(var(--k) * 160ms) ease; pointer-events: none }
+.island.compact > .cc, .island.expanded > .ce, .island.other > .co { opacity: 1; transition: opacity calc(var(--k) * 240ms) ease calc(var(--k) * 140ms) }
+.island.other { width: 186px }
+.island.other > .cc, .island.other > .ce { opacity: 0 }
+.mini { position: absolute; top: 11px; left: calc(50% + 93px + 8px); width: 37px; height: 37px; border-radius: 19px; background: #000; z-index: 50; transform: scale(.2); opacity: 0;
+  transition: transform calc(var(--k) * 560ms) var(--spring), opacity calc(var(--k) * 200ms) }
+.mini.on { transform: none; opacity: 1 }
+.mini > div { position: absolute; inset: 0; display: grid; place-items: center }
+.swap { animation: swap calc(var(--k) * 360ms) ease }
+@keyframes swap { from { opacity: 0; filter: blur(4px) } to { opacity: 1; filter: none } }
+
+/* island content, shared by the phone and the reference sheet */
+.lead { position: absolute; left: 6px; top: 5.5px; width: 26px; height: 26px }
+.trail { position: absolute; right: 13px; top: 0; height: 37px; display: flex; align-items: center; font-size: 15px; font-weight: 600; letter-spacing: -.1px; font-variant-numeric: tabular-nums; white-space: nowrap }
+.c-acc { color: var(--accent-ink) } .c-ink { color: var(--ink) } .c-mut { color: var(--ink-3) } .c-2 { color: var(--ink-2) }
+.ex-lead { position: absolute; left: 16px; top: 16px }
+.ex-trail { position: absolute; right: 22px; top: 16px; height: 56px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center }
+.ex-trail .big { font-size: 38px; font-weight: 600; letter-spacing: -1.2px; line-height: 40px; font-variant-numeric: tabular-nums }
+.ex-trail .sub { font-size: 12px; font-weight: 500; color: var(--ink-3); margin-top: 2px }
+.ex-bottom { position: absolute; left: 22px; right: 22px; top: 88px; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px }
+.ex-bottom .title { font-size: 17.5px; font-weight: 600; letter-spacing: -.2px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ex-bottom .detail { font-size: 13px; font-weight: 500; color: var(--ink-2); line-height: 18px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums }
+.ex-bottom > div:first-child { min-width: 0; flex: 1 }
+.ex-bottom .right { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; flex: none; padding-bottom: 1px }
+.ex-bottom .right small { font-size: 12px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap }
+.bars { display: flex; gap: 3px; align-items: flex-end }
+.bars i { width: 6px; height: 14px; border-radius: 3px; background: var(--track); display: block }
+.bars i.done { background: var(--accent) }
+.bars i.next { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent) }
+
+/* lock screen activity: a Reed canvas card */
+.lcard { width: 361px; border-radius: 24px; background: var(--canvas); color: var(--ink); padding: 16px 18px 15px 16px; transition: opacity calc(var(--k) * 300ms), transform calc(var(--k) * 520ms) var(--spring) }
+.lcard.off { opacity: 0; transform: translateY(16px) }
+.lc-top { display: flex; align-items: center; gap: 14px }
+.lc-top .words { flex: 1; min-width: 0 }
+.lc-top .title { font-size: 17.5px; font-weight: 600; letter-spacing: -.2px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.lc-top .detail { font-size: 13px; font-weight: 500; color: var(--ink-2); line-height: 18px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums }
+.lc-top .big { font-size: 40px; font-weight: 600; letter-spacing: -1.4px; line-height: 40px; font-variant-numeric: tabular-nums; flex: none }
+.lc-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line) }
+.lc-foot .l { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600 }
+.lc-foot .r { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums }
+.lc-foot .live-dot { width: 6px; height: 6px; animation: none }
+
+/* ---------- reference sheet ---------- */
+.ref-wrap { overflow-x: auto; margin: 40px auto 0; max-width: 1320px; padding-bottom: 8px }
+.ref { display: grid; grid-template-columns: 236px 72px 400px 400px; gap: 12px; min-width: 1144px; margin: 0 auto; width: max-content }
+.ref .h { font-size: 12px; color: var(--doc-3); font-weight: 500; padding: 0 4px }
+.ref .lab { grid-column: 1 / -1; padding: 22px 4px 2px; display: flex; gap: 10px; align-items: baseline }
+.ref .lab b { font-size: 15px }
+.ref .lab span { font-size: 13px; color: var(--doc-3) }
+.cell { background: var(--doc-card); border-radius: 20px; box-shadow: inset 0 0 0 1px var(--doc-line); display: grid; place-items: center; padding: 14px; min-height: 182px; position: relative }
+.cell.wall-cell { background: radial-gradient(120% 90% at 10% 0%, #3a2b22 0%, transparent 60%), radial-gradient(90% 80% at 100% 100%, #24283a 0%, transparent 65%), #141210; box-shadow: none }
+.cell .none { font-size: 12.5px; color: var(--doc-3); text-align: center; line-height: 1.45; max-width: 220px }
+.ref .island-static { position: relative; background: #000; border-radius: 19px; height: 37px; color: var(--ink) }
+.ref .island-static.exp { width: 371px; height: 154px; border-radius: 48px }
+.ref .island-static.cmp { width: 212px }
+.ref .mini-static { width: 37px; height: 37px; border-radius: 19px; background: #000; display: grid; place-items: center }
+
+/* faces */
+.faces { display: grid; grid-template-columns: repeat(3, 300px); gap: 14px; justify-content: center; margin: 40px auto 0 }
+.face-card { background: var(--doc-card); border-radius: 22px; padding: 18px; box-shadow: inset 0 0 0 1px var(--doc-line) }
+.face-card .row { display: flex; align-items: center; gap: 14px; height: 76px }
+.face-card .blk { background: #000; border-radius: 19px; display: grid; place-items: center }
+.face-card b { display: block; font-size: 15px; margin-top: 12px }
+.face-card code { font-size: 11.5px }
+.face-card p { font-size: 13px; color: var(--doc-2); line-height: 1.5; margin-top: 6px; text-wrap: pretty }
+.face-card.no { opacity: .78 }
+.face-card.no b { color: var(--doc-2) }
+
+/* build notes */
+.build { max-width: 860px; margin: 40px auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
+.build .bc { background: var(--doc-card); border-radius: 22px; padding: 20px 22px; box-shadow: inset 0 0 0 1px var(--doc-line) }
+.build .bc.wide { grid-column: span 2 }
+.build h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px }
+.build p, .build li { font-size: 14px; color: var(--doc-2); line-height: 1.6; text-wrap: pretty }
+.build ul { list-style: none; display: flex; flex-direction: column; gap: 6px }
+.build li { padding-left: 14px; position: relative }
+.build li::before { content: ""; position: absolute; left: 0; top: 10px; width: 5px; height: 5px; border-radius: 3px; background: var(--high) }
+.build pre { font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--doc-2); background: #0e0d0c; border-radius: 14px; padding: 14px 16px; overflow-x: auto; margin-top: 10px }
+
+@media (max-width: 1140px) {
+  .player { grid-template-columns: 413px; }
+  .steps, .notes { position: static }
+  .player > aside { max-width: 413px }
+  .faces { grid-template-columns: repeat(2, 260px) }
+  .build { grid-template-columns: 1fr }
+  .build .bc.wide { grid-column: auto }
+}
+</style>
+</head>
+<body>
+
+<section class="intro">
+  <div class="kicker">Reed · Live Activity · Dynamic Island and Lock Screen</div>
+  <h1>Reed comes with you</h1>
+  <p>Reed's app icon is a dark orb with a face. The Dynamic Island is a black shape at the top of the phone. So the island doesn't get a logo pasted into it. When you leave a workout, Reed's own orb moves into the island and keeps your session.</p>
+  <p>Everything else comes from the workout screen you just left: the rest ring, Figtree numbers, Reed's colours, the set bars from the Pulse, and the same words the rest view and the rest alert already use.</p>
+</section>
+
+<div class="idea" id="idea"></div>
+
+<h2 class="sec">Walk through a session</h2>
+<p class="sec">Press Next or use the arrow keys. Each step starts from where the last one ended. The clocks are live.</p>
+
+<div class="player">
+  <aside><div class="col-label">Steps</div><ol class="steps" id="steps"></ol></aside>
+  <div class="phone-col">
+    <div class="readout"><span class="pill-ro" id="ro-scene">Reed</span><span class="pill-ro" id="ro-fx">haptic · sound</span></div>
+    <div class="phone" id="phone">
+      <div class="layer home" id="home">
+        <div class="wall"></div>
+        <div class="grid" id="grid"></div>
+        <div class="search">Search</div>
+        <div class="dock"><i style="--c:#3b3f46"></i><i style="--c:#2f4a3c"></i><i style="--c:#4a3a31"></i><i style="--c:#3a3550"></i></div>
+      </div>
+      <div class="layer app" id="app"></div>
+      <div class="layer lock" id="lock">
+        <div class="wall"></div>
+        <div class="date">Saturday 7 November</div>
+        <div class="time">9:41</div>
+        <div class="stack" id="stack"><div class="banner" id="banner"></div><div class="lcard off" id="lcard"></div></div>
+        <div class="bottom-btn" style="left:46px"><svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="#fff" stroke-width="1.6"><path d="M6 1h8v5l-2 3v12H8V9L6 6z"/></svg></div>
+        <div class="bottom-btn" style="right:46px"><svg width="22" height="18" viewBox="0 0 22 18" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="4" width="20" height="13" rx="3"/><circle cx="11" cy="10.5" r="3.6"/><path d="M7 4l1.5-3h5L15 4"/></svg></div>
+      </div>
+      <div class="status"><span class="t">9:41</span><span class="sys">
+        <svg width="18" height="12" viewBox="0 0 18 12" fill="#fff"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="#fff"><path d="M8 2.5c2.3 0 4.4.9 6 2.4l1.1-1.2A10.2 10.2 0 0 0 8 .8C5.3.8 2.8 1.8.9 3.7L2 4.9a8.5 8.5 0 0 1 6-2.4zm0 3.4c1.4 0 2.6.5 3.6 1.4l1.1-1.2A7 7 0 0 0 8 4.2c-1.8 0-3.5.7-4.7 1.9l1.1 1.2c1-.9 2.2-1.4 3.6-1.4zM8 9.2c-.6 0-1.2.2-1.6.6L8 11.5l1.6-1.7c-.4-.4-1-.6-1.6-.6z"/></svg>
+        <svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="#fff" opacity=".4"/><rect x="2" y="2" width="17" height="9" rx="2" fill="#fff"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="#fff" opacity=".4"/></svg>
+      </span></div>
+      <div class="island" id="island"><div class="cc"></div><div class="ce"></div><div class="co"></div></div>
+      <div class="mini" id="mini"><div></div></div>
+      <div class="home-ind"></div>
+    </div>
+    <div class="controls">
+      <button class="ctl" id="prev">← Prev</button>
+      <button class="ctl" id="replay">↻ Replay</button>
+      <button class="ctl primary" id="next">Next →</button>
+    </div>
+  </div>
+  <aside><div class="col-label">Notes for this step</div><div class="notes" id="notes"></div></aside>
+</div>
+
+<h2 class="sec">Every state, every place</h2>
+<p class="sec">The reference for building it. Actual size in points. Compact is the normal island, minimal is the circle when another app shares the island, expanded is a long-press, and the lock screen is the same activity as a card.</p>
+<div class="ref-wrap"><div class="ref" id="ref"></div></div>
+
+<h2 class="sec">Reed's faces on the island</h2>
+<p class="sec">These come from the app's mascot engine, settled and still. The island can't run the engine, so each face ships as a fixed image and changes only when the session changes phase. These are the faces that still read at 24 points.</p>
+<div class="faces" id="faces"></div>
+
+<h2 class="sec">How it gets built</h2>
+<div class="build">
+  <div class="bc wide">
+    <h3>The same shape as Al Dente</h3>
+    <p><code>expo-widgets</code> with an <code>@expo/ui/swift-ui</code> layout, one activity per live session. Every number on the island is a native SwiftUI timer (<code>Text(timerInterval:)</code> and <code>ProgressView(timerInterval:)</code>), so it keeps counting while Reed is suspended or the phone is locked. Nothing ticks in JavaScript. The layout is a single function like <code>CookingTimerActivity.native.tsx</code>.</p>
+<pre>type ReedSessionActivity = {
+  phase: 'set' | 'rest' | 'restPaused' | 'run' | 'runPaused' | 'saved';
+  exercise: string;            // "Bench press"
+  detail: string;              // "Rest · 8 × 42.5 kg", "3.2 km · 5:40 /km"
+  setNext: number | null;      // 3
+  sets: { done: number; planned: number | null };
+  restFrom?: number; restUntil?: number; restLeft?: number;   // rest ring
+  runFrom?: number;  runElapsed?: number;                      // run clock
+  sessionFrom: number; sessionSets: number;                    // "18:42 · 9 sets"
+  face: 'ready' | 'setComplete' | 'idle' | 'focused' | 'happy' | 'proud';
+  accent: string;              // the device's personal accent
+};</pre>
+  </div>
+  <div class="bc">
+    <h3>Reed's face in the extension</h3>
+    <ul>
+      <li>Extend <code>scripts/render-app-icons.ts</code> to export the six island faces from <code>mascot-engine.ts</code> as custom symbol sets (<code>reed.face.ready</code> and so on) into the widget's asset catalog. One source, the same engine as the app icon.</li>
+      <li>The orb is a SwiftUI <code>Circle</code> with the ink gradient and the rim arc. The face is <code>Image(assetName:)</code> in white on top. Symbols stay sharp from 18 to 64 points.</li>
+      <li>A phase change swaps the face with SwiftUI's default content transition. No blinking or breathing on the island.</li>
+    </ul>
+  </div>
+  <div class="bc">
+    <h3>Rest complete without the app</h3>
+    <ul>
+      <li>Each rest update sets <code>staleDate</code> to the rest deadline. When it passes, the view sees <code>isStale</code> and draws "Rest complete" with the next set. Al Dente uses the same switch for "Time's up".</li>
+      <li>The sound is the rest alert Reed already schedules: "Rest complete", "Bench press · Set 3 is ready.", <code>rest_timer_complete.wav</code>. Mark it Time Sensitive so a Workout Focus lets it through.</li>
+      <li>The local notification works offline, which matters in a basement gym. No server push is needed.</li>
+    </ul>
+  </div>
+  <div class="bc">
+    <h3>Type and colour</h3>
+    <ul>
+      <li>Figtree SemiBold through <code>font({ family: 'Figtree' })</code>. The TTF has to be copied into the extension and listed under <code>UIAppFonts</code> by a small config plugin. If <code>expo-widgets</code> won't carry it, fall back to SF Pro with <code>monospacedDigit</code>. The face and colours still say Reed.</li>
+      <li>The island is always black. Ring and countdown use the accent, elapsed time is ink, paused is muted. The lock card is <code>canvas</code> <code>#121110</code> on every wallpaper.</li>
+      <li>Always On (<code>isLuminanceReduced</code>): the ring and countdown drop to <code>ink-muted</code>, and the face stays.</li>
+    </ul>
+  </div>
+  <div class="bc">
+    <h3>When it starts and stops</h3>
+    <ul>
+      <li>Start when a session starts in the foreground. Reconcile next to <code>WorkoutSessionRuntimeProvider</code>, which already outlives the workout screen for rest alerts.</li>
+      <li>Update on each phase change: set logged, rest started, paused or adjusted, run started or paused.</li>
+      <li>Finish ends it with the <code>saved</code> state, and the lock card stays for 15 minutes. Deleting the session or signing out ends it immediately with no final card.</li>
+      <li>The content carries no account id, notes or photos.</li>
+    </ul>
+  </div>
+  <div class="bc wide">
+    <h3>Not in the first build</h3>
+    <ul>
+      <li><b>Buttons</b> (+15s, Start set 3). They need a <code>LiveActivityIntent</code> that writes the session in Convex and moves the rest notification while Reed is suspended. They would sit under the bars in the expanded island and the lock card. Worth adding once the read-only version is on a phone.</li>
+      <li><b>Logging a set from the lock screen.</b> A set needs reps and load, and that is the swipe card. A tap anywhere opens the exercise.</li>
+      <li><b>AlarmKit</b> for rest that rings through the silent switch. Only if people actually miss rest because of it.</li>
+      <li><b>Android.</b> The equivalent there is an ongoing workout notification, designed separately.</li>
+    </ul>
+  </div>
+</div>
+
+<script>/*__ENGINE__*/</script>
+<script>
+(() => {
+  const E = ReedMascotEngine;
+  const $ = s => document.querySelector(s);
+  const now = () => Date.now();
+  let uid = 0;
+
+  // ---------------------------------------------------------------- Reed's face, from the app's engine
+  // A settled, still frame: reduced motion (no breath), blinks off, the body pinned so only the face moves.
+  const frames = {};
+  function frameOf(name) {
+    if (frames[name]) return frames[name];
+    const START = 1_000_000;
+    const rt = E.createMascotRuntime('idle', START);
+    E.setMascotExpression(rt, name, START, true);
+    let f;
+    for (let t = START; t <= START + 3200; t += 16) {
+      rt.nextBlinkAt = Infinity; rt.queuedBlinkAt = Infinity;
+      f = E.computeMascotFrame(rt, t, true, 0);
+    }
+    return (frames[name] = JSON.parse(JSON.stringify(f)));
+  }
+  const stroke = (item, color) => item && item.opacity > 0.001
+    ? `<path d="${item.d}" fill="none" stroke="${color}" stroke-width="${item.width}" stroke-linecap="round" stroke-linejoin="round" opacity="${item.opacity}"/>` : '';
+  const strokes = (opacity, items, color) => opacity > 0.001 ? items.map(i => stroke({ ...i, opacity }, color)).join('') : '';
+
+  /** Reed's orb at `size` points. `halo` adds the mascot's own blue halo (lock screen, icon). */
+  function orb(name, size, { halo = false } = {}) {
+    const f = frameOf(name);
+    const id = `o${uid++}`;
+    const A = `url(#${id}a)`;
+    const span = halo ? 168 : 132;
+    const px = size * span / 130;
+    const ring = f.ring.opacity > 0.001
+      ? `<circle r="${f.ring.r}" fill="none" stroke="${A}" stroke-width="${f.ring.width}" stroke-linecap="round" ${f.ring.dash ? `stroke-dasharray="${f.ring.dash.join(' ')}"` : ''} transform="${f.ring.transform}" opacity="${f.ring.opacity}"/>` : '';
+    return `<svg class="orb" width="${px}" height="${px}" viewBox="${-span / 2} ${-span / 2} ${span} ${span}" style="display:block;overflow:visible;margin:${(size - px) / 2}px" aria-label="Reed">
+      <defs>
+        <linearGradient id="${id}i" gradientUnits="userSpaceOnUse" x1="-54" y1="-58" x2="56" y2="58"><stop offset="0" stop-color="#1a1b20"/><stop offset=".55" stop-color="#101115"/><stop offset="1" stop-color="#0a0b0d"/></linearGradient>
+        <linearGradient id="${id}r" gradientUnits="userSpaceOnUse" x1="-55" y1="34" x2="32" y2="-56"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".42" stop-color="#fff" stop-opacity=".42"/><stop offset=".72" stop-color="#d9dce2" stop-opacity=".14"/><stop offset="1" stop-color="#d9dce2" stop-opacity="0"/></linearGradient>
+        <linearGradient id="${id}a" gradientUnits="userSpaceOnUse" x1="-36" y1="0" x2="36" y2="0"><stop offset="0" stop-color="#d9dce2"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#d9dce2"/></linearGradient>
+        <radialGradient id="${id}h"><stop offset="0" stop-color="#3f6dff" stop-opacity=".38"/><stop offset=".7" stop-color="#3f6dff" stop-opacity=".26"/><stop offset="1" stop-color="#3f6dff" stop-opacity="0"/></radialGradient>
+      </defs>
+      ${halo ? `<circle r="82" fill="url(#${id}h)" opacity="${Math.min(1, f.haloOpacity + .15)}"/>` : ''}
+      <circle r="65" fill="url(#${id}i)"/>
+      <path d="M -55 34 A 64.25 64.25 0 0 1 32 -56" fill="none" stroke="url(#${id}r)" stroke-linecap="round" stroke-width="${Math.max(1.4, 130 / size * .9)}"/>
+      <g transform="${f.aperture}">${stroke(f.track, '#fff')}${stroke(f.meter, A)}${stroke(f.main, A)}${stroke(f.second, A)}${stroke(f.wave, A)}${strokes(f.focus.opacity, f.focus.corners, A)}${strokes(f.bars.opacity, f.bars.items, A)}${strokes(f.typing.opacity, f.typing.items, A)}${ring}</g>
+      ${f.accents.map(a => stroke(a, A)).join('')}
+    </svg>`;
+  }
+
+  /** Reed inside the rest ring. The ring is SwiftUI's circular timer view; here it drains with the deadline. */
+  function ringed(name, size, { from, until, left, total, paused = false, over = false } = {}) {
+    const w = Math.max(2.5, size * .085);
+    const r = (size - w) / 2;
+    const c = 2 * Math.PI * r;
+    const inner = size - 2 * (w + Math.max(1.5, size * .05));
+    const attrs = paused || over ? '' : `data-ring-from="${from}" data-ring-until="${until}" data-c="${c}"`;
+    const fraction = over ? 0 : paused ? left / total : 1;
+    const color = paused ? 'var(--ink-3)' : 'var(--accent)';
+    return `<div style="position:relative;width:${size}px;height:${size}px">
+      <svg width="${size}" height="${size}" style="position:absolute;inset:0;overflow:visible">
+        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${w}"/>
+        <circle ${attrs} cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round"
+          stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - fraction)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+      </svg>
+      <div style="position:absolute;left:${(size - inner) / 2}px;top:${(size - inner) / 2}px">${orb(name, inner)}</div>
+    </div>`;
+  }
+
+  // ---------------------------------------------------------------- clocks
+  const fmt = ms => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
+  };
+  const down = (until, cls = 'c-acc') => `<span class="num ${cls}" data-down="${until}">${fmt(until - now())}</span>`;
+  const up = (from, cls = 'c-ink') => `<span class="num ${cls}" data-up="${from}">${fmt(now() - from)}</span>`;
+  function tick() {
+    const t = now();
+    document.querySelectorAll('[data-loop]').forEach(el => {
+      const period = +el.dataset.loop;
+      el.querySelectorAll('[data-down]').forEach(d => { while (+d.dataset.down < t) d.dataset.down = +d.dataset.down + period; });
+      el.querySelectorAll('[data-ring-until]').forEach(d => { while (+d.dataset.ringUntil < t) { d.dataset.ringUntil = +d.dataset.ringUntil + period; d.dataset.ringFrom = +d.dataset.ringFrom + period; } });
+    });
+    document.querySelectorAll('[data-down]').forEach(el => { el.textContent = fmt(+el.dataset.down - t); });
+    document.querySelectorAll('[data-up]').forEach(el => { el.textContent = fmt(t - +el.dataset.up); });
+    document.querySelectorAll('[data-ring-until]').forEach(el => {
+      const from = +el.dataset.ringFrom, until = +el.dataset.ringUntil, c = +el.dataset.c;
+      const left = Math.max(0, Math.min(1, (until - t) / (until - from)));
+      el.setAttribute('stroke-dashoffset', String(c * (1 - left)));
+    });
+  }
+  setInterval(tick, 100);
+
+  // ---------------------------------------------------------------- the session, as the activity sees it
+  // Copy is the app's own: "Rest · 8 × 42.5 kg" (rest view), "Rest complete" / "Set 3 is ready." (rest alert).
+  const T = () => now();
+  const model = {
+    set: () => ({ phase: 'set', face: 'ready', exercise: 'Bench press', detail: 'Last · 8 × 42.5 kg', setNext: 3, sets: { done: 2, planned: 4 }, sessionFrom: T() - 1122e3, sessionSets: 8 }),
+    rest: (leftMs = 84e3, total = 90e3) => ({ phase: 'rest', face: 'setComplete', exercise: 'Bench press', detail: 'Rest · 8 × 42.5 kg', setNext: 3, sets: { done: 2, planned: 4 },
+      restFrom: T() + leftMs - total, restUntil: T() + leftMs, total, sessionFrom: T() - 1122e3, sessionSets: 9 }),
+    restPaused: () => ({ phase: 'restPaused', face: 'idle', exercise: 'Bench press', detail: 'Rest paused · 8 × 42.5 kg', setNext: 3, sets: { done: 2, planned: 4 }, restLeft: 52e3, total: 90e3, sessionFrom: T() - 1180e3, sessionSets: 9 }),
+    restOver: () => ({ phase: 'restOver', face: 'ready', exercise: 'Bench press', detail: 'Rest complete · 8 × 42.5 kg', setNext: 3, sets: { done: 2, planned: 4 }, sessionFrom: T() - 1212e3, sessionSets: 9 }),
+    run: () => ({ phase: 'run', face: 'focused', exercise: 'Treadmill run', detail: '3.2 km · 5:40 /km', runFrom: T() - 768e3, sessionFrom: T() - 2890e3, sessionSets: 14 }),
+    runPaused: () => ({ phase: 'runPaused', face: 'idle', exercise: 'Treadmill run', detail: 'Paused · 3.4 km', runElapsed: 842e3, sessionFrom: T() - 2990e3, sessionSets: 14 }),
+    saved: (record = false) => ({ phase: 'saved', face: record ? 'proud' : 'happy', exercise: 'Workout saved', detail: record ? 'Upper · 52 min · new best on bench' : 'Upper · 52 min · 18 sets', sessionSets: 18 }),
+  };
+
+  const isRest = m => m.phase === 'rest' || m.phase === 'restPaused' || m.phase === 'restOver';
+  /** The leading graphic at `size`: Reed in the rest ring during rest, Reed alone otherwise. */
+  function lead(m, size, opts = {}) {
+    if (m.phase === 'rest') return ringed(m.face, size, { from: m.restFrom, until: m.restUntil });
+    if (m.phase === 'restPaused') return ringed(m.face, size, { paused: true, left: m.restLeft, total: m.total });
+    return orb(m.face, size, opts);
+  }
+  /** The number that matters, in its colour: accent counts down, ink counts up, muted is stopped. */
+  function clock(m) {
+    switch (m.phase) {
+      case 'rest': return down(m.restUntil);
+      case 'restPaused': return `<span class="num c-mut">${fmt(m.restLeft)}</span>`;
+      case 'restOver': return `<span class="c-acc">Set ${m.setNext}</span>`;
+      case 'set': return `<span class="c-ink">Set ${m.setNext}</span>`;
+      case 'run': return up(m.runFrom);
+      case 'runPaused': return `<span class="num c-mut">${fmt(m.runElapsed)}</span>`;
+      default: return '';
+    }
+  }
+  function bars(m) {
+    if (!m.sets) return '';
+    const n = Math.max(m.sets.planned ?? 0, m.sets.done + 1);
+    return `<span class="bars">${Array.from({ length: n }, (_, i) => `<i class="${i < m.sets.done ? 'done' : i === m.sets.done ? 'next' : ''}"></i>`).join('')}</span>`;
+  }
+  const session = m => m.sessionFrom ? `${up(m.sessionFrom, 'c-mut')}<span>·</span><span>${m.sessionSets} sets</span>` : '';
+
+  const compact = m => `<div class="lead">${lead(m, 26)}</div><div class="trail">${clock(m)}</div>`;
+  const minimal = m => m.phase === 'rest' || m.phase === 'restPaused' ? lead(m, 29) : orb(m.face, 25);
+  function expanded(m) {
+    const sub = { rest: 'left', restPaused: 'paused', restOver: 'is ready', set: 'up next', run: 'running', runPaused: 'paused' }[m.phase];
+    const right = m.sets
+      ? `<div class="right">${bars(m)}<small>${m.sets.done} of ${m.sets.planned ?? m.sets.done + 1} sets</small></div>`
+      : `<div class="right"><small style="display:flex;gap:5px">${session(m)}</small></div>`;
+    return `<div class="ex-lead">${lead(m, 56)}</div>
+      <div class="ex-trail"><div class="big">${clock(m)}</div><div class="sub">${sub}</div></div>
+      <div class="ex-bottom"><div><div class="title">${m.exercise}</div><div class="detail">${m.detail}</div></div>${right}</div>`;
+  }
+  function lockCard(m) {
+    const big = m.phase === 'saved' ? '' : `<div class="big">${clock(m)}</div>`;
+    const left = m.sets ? `${bars(m)}<span class="c-2">${m.sets.done} of ${m.sets.planned ?? m.sets.done + 1} sets</span>`
+      : m.phase === 'saved' ? `<span class="c-2">Tap to see the recap</span>` : `<span class="c-2">${m.phase === 'run' ? 'Distance is what you last entered' : 'Tap to resume'}</span>`;
+    const right = m.phase === 'saved' ? `<span>6,420 kg</span>` : `<span class="live-dot" style="${m.phase.endsWith('Paused') ? 'background:var(--ink-3)' : ''}"></span>${session(m)}`;
+    return `<div class="lc-top">${lead(m, 60, { halo: m.phase === 'saved' })}<div class="words"><div class="title">${m.exercise}</div><div class="detail">${m.detail}</div></div>${big}</div>
+      <div class="lc-foot"><div class="l">${left}</div><div class="r">${right}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- idea strip
+  $('#idea').innerHTML = `
+    <figure><div class="appicon">${orb('happy', 92, { halo: true })}</div><figcaption><b>The app icon</b>Smiling Reed on its orb</figcaption></figure>
+    <div class="arrow">→</div>
+    <figure><div class="zoom"><div data-loop="90000" style="transform:scale(3);transform-origin:center"><div class="mini-static" style="width:37px;height:37px;border-radius:19px;background:#000;display:grid;place-items:center">${minimal(model.rest(61e3))}</div></div></div><figcaption><b>Minimal island</b>The same orb, in the rest ring · 3×</figcaption></figure>
+    <div class="arrow">→</div>
+    <figure><div class="zoom" style="width:440px"><div data-loop="90000" style="transform:scale(2);transform-origin:center"><div class="island-static" style="position:relative;background:#000;border-radius:19px;height:37px;width:212px;color:var(--ink)">${compact(model.rest(61e3))}</div></div></div><figcaption><b>Compact island</b>Reed and the countdown · 2×</figcaption></figure>`;
+
+  // ---------------------------------------------------------------- home screen and the app screen
+  const apps = [['Clock', '#2c2c2e'], ['Weather', '#2d4a6b'], ['Calendar', '#5b2b2b'], ['Photos', '#4a4231'], ['Maps', '#2f4a3c'], ['Notes', '#5a4b22'], ['Reed', null], ['Music', '#5a2a3a'],
+    ['Camera', '#2a2a2c'], ['Health', '#4d2a33'], ['Fitness', '#2a3a2a'], ['Settings', '#38383a'], ['Files', '#26364d'], ['Books', '#5a3a22'], ['Wallet', '#1f2a24'], ['Podcasts', '#3d2a52']];
+  $('#grid').innerHTML = apps.map(([n, c]) => c ? `<div class="ap"><i style="--c:${c}"></i><span>${n}</span></div>`
+    : `<div class="ap reed" id="reed-icon"><i>${orb('happy', 50, { halo: true })}</i><span>Reed</span></div>`).join('');
+
+  function appScreen(m) {
+    return `<div class="strip"><span class="dot"></span>${up(m.sessionFrom, 'c-ink')}<small>· ${m.sessionSets} sets</small><span class="where">Bench press · set 3</span></div>
+      <div class="rcard">
+        <div class="cap">Rest · 8 × 42.5 kg</div>
+        <div class="rring"><svg width="228" height="228"><circle cx="114" cy="114" r="107" fill="none" stroke="var(--high)" stroke-width="14"/>
+          <circle data-ring-from="${m.restFrom}" data-ring-until="${m.restUntil}" data-c="${2 * Math.PI * 107}" cx="114" cy="114" r="107" fill="none" stroke="var(--accent)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * 107}" transform="rotate(-90 114 114)"/></svg>
+          <div><b>${down(m.restUntil, 'c-ink')}</b><small>Tap to pause</small></div></div>
+        <div class="steps15"><span>−15s</span><span>+15s</span></div>
+        <div class="presets"><span>30s</span><span>60s</span><span class="on">90s</span><span>120s</span></div>
+        <div class="foot"><small>Swipe right for another set</small><div><span>Another set</span><span>Finish exercise</span></div></div>
+      </div>
+      <div class="reed-dock">${orb('setComplete', 84, { halo: true })}</div>`;
+  }
+
+  // ---------------------------------------------------------------- player
+  const phone = $('#phone'), island = $('#island'), mini = $('#mini'), app = $('#app'), lcard = $('#lcard'), banner = $('#banner');
+  let K = 1, token = 0;
+  class Abort extends Error {}
+  const ctx = {
+    wait(ms) { const t = token; return K ? new Promise(r => setTimeout(r, ms)).then(() => { if (t !== token) throw new Abort(); }) : Promise.resolve(); },
+    scene(name) {
+      phone.classList.toggle('locked', name === 'lock');
+      app.classList.toggle('gone', name !== 'app');
+      $('#ro-scene').textContent = { app: 'In Reed', home: 'Home Screen', lock: 'Lock Screen' }[name];
+    },
+    island(mode, m, other = false) {
+      island.className = `island ${mode}${other ? ' other' : ''}`;
+      phone.classList.toggle('exp', mode === 'expanded');
+      if (m) {
+        const cc = island.querySelector('.cc'), ce = island.querySelector('.ce');
+        const fresh = cc.dataset.phase && cc.dataset.phase !== m.phase && K;
+        cc.innerHTML = compact(m); ce.innerHTML = expanded(m); cc.dataset.phase = m.phase;
+        if (fresh) [cc, ce].forEach(el => { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); });
+      }
+    },
+    other(on) {
+      island.querySelector('.co').innerHTML = on ? `<div style="position:absolute;left:8px;top:8px;width:21px;height:21px;border-radius:5px;background:linear-gradient(135deg,#8a5a3c,#3a2f4a)"></div>
+        <div style="position:absolute;right:14px;top:12px;display:flex;gap:2px;align-items:center;height:13px">${[6, 11, 8, 13, 7].map((h, i) => `<i style="width:2.5px;height:${h}px;border-radius:2px;background:#e9a07a;animation:eq ${0.7 + i * .13}s ease-in-out infinite alternate"></i>`).join('')}</div>` : '';
+    },
+    mini(m) { mini.classList.toggle('on', !!m); phone.classList.toggle('two', !!m); if (m) mini.firstElementChild.innerHTML = minimal(m); },
+    lock(m) { lcard.classList.toggle('off', !m); if (m) lcard.innerHTML = lockCard(m); },
+    banner(on) {
+      banner.innerHTML = `<div class="ic">${orb('happy', 30)}</div><b>Rest complete</b><em>now</em><span style="grid-column:2/4">Bench press · Set 3 is ready.</span>`;
+      banner.classList.toggle('on', on);
+    },
+    fx(text) { const el = $('#ro-fx'); el.textContent = text; el.classList.add('fire'); clearTimeout(el._t); el._t = setTimeout(() => { el.classList.remove('fire'); el.textContent = 'haptic · sound'; }, 1600); },
+  };
+  document.head.insertAdjacentHTML('beforeend', '<style>@keyframes eq{to{transform:scaleY(.4)}}</style>');
+
+  function reset() {
+    const m = model.rest(84e3);
+    app.innerHTML = appScreen(m);
+    const icon = $('#reed-icon i').getBoundingClientRect(), p = phone.getBoundingClientRect();
+    app.style.setProperty('--gx', `${icon.left - p.left + 32 - 196.5}px`);
+    app.style.setProperty('--gy', `${icon.top - p.top + 32 - 0}px`);
+    ctx.scene('app'); ctx.island('pill', m); ctx.other(false); ctx.mini(null); ctx.lock(null); ctx.banner(false);
+    island.querySelector('.cc').dataset.phase = '';
+  }
+
+  const steps = [
+    {
+      t: 'Leave during rest', u: 'You log set 2 and swipe home.',
+      async run(c) {
+        await c.wait(700);
+        c.scene('home');
+        await c.wait(260);
+        c.island('compact', model.rest(82e3));
+        await c.wait(1200);
+      },
+      when: [['0', 'The rest view as it is today, with Reed at the dock.'], ['swipe', 'iOS shrinks Reed into its icon.'], ['+260', 'The island grows from the pill into compact: Reed in the rest ring on the left, the countdown on the right.']],
+      spec: ['Left: Reed at 26 pt, wearing <code>setComplete</code>, inside SwiftUI\'s circular timer ring, accent on the track. The ring drains with the same deadline as the rest view.', 'Right: the countdown in Figtree SemiBold 15, accent ink, tabular digits so the width never jumps.', 'The activity already exists, started when the session started. Leaving the app only makes it visible.'],
+      fx: 'none. iOS draws the transition.',
+      build: ['<code>compactLeading</code>: ring + orb. <code>compactTrailing</code>: <code>Text(timerInterval:, countsDown: true)</code>.'],
+    },
+    {
+      t: 'Long-press the island', u: 'You want to know what\'s next.',
+      async run(c) {
+        await c.wait(500);
+        c.island('expanded', model.rest(78e3));
+        await c.wait(1600);
+      },
+      when: [['press', 'The island opens to the expanded layout. The status bar steps aside.']],
+      spec: ['Top left, beside the camera: Reed in the rest ring at 56 pt.', 'Top right: the countdown at 38 pt, with "left" under it.', 'Below: the exercise, then the rest view\'s own caption, "Rest · 8 × 42.5 kg".', 'Bottom right: this exercise\'s sets as the Pulse\'s bars. Logged sets are accent, the next one is an accent outline, planned ones are track. "2 of 4 sets" under them.', 'Tap opens this exercise in Reed. There are no buttons in the first build.'],
+      fx: 'system long-press haptic',
+      build: ['<code>expandedLeading</code>, <code>expandedTrailing</code>, <code>expandedBottom</code>. The center region stays empty so nothing sits under the camera.'],
+    },
+    {
+      t: 'Lock the phone', u: 'You set it down on the bench.',
+      async run(c) {
+        c.island('pill', model.rest(74e3));
+        await c.wait(300);
+        c.scene('lock');
+        await c.wait(250);
+        c.lock(model.rest(73e3));
+        await c.wait(1400);
+      },
+      when: [['lock', 'The island goes back to the pill. The activity becomes a card on the lock screen.']],
+      spec: ['A Reed card: <code>canvas</code> <code>#121110</code> on any wallpaper, radius from the system.', 'Reed in the rest ring at 60 pt, the exercise and caption beside it, the countdown at 40 pt.', 'Footer, under a <code>line</code> rule: the set bars and "2 of 4 sets" on the left, the live dot, session clock and sets so far on the right, as in the session strip.', 'Phones without an island show this card as the banner when Reed is in the background.'],
+      fx: 'none',
+      build: ['<code>banner</code> layout. <code>activityBackgroundTint(#121110)</code>.'],
+    },
+    {
+      t: 'Rest runs out', u: 'The phone is still locked.',
+      async run(c) {
+        const m = model.rest(4e3);
+        c.lock(m);
+        await c.wait(4100);
+        c.lock(model.restOver());
+        c.banner(true);
+        c.fx('rest alert · rest_timer_complete.wav');
+        await c.wait(1600);
+      },
+      when: [['0:00', 'The activity passes its <code>staleDate</code>. The card redraws itself without the app.'], ['same time', 'The rest alert Reed already schedules arrives with its sound.']],
+      spec: ['Reed\'s face turns <code>ready</code> and the ring goes away. The clock becomes "Set 3" in accent, with "is ready" under it in the island, and the caption says "Rest complete". Both are the alert\'s own words.', 'The bars and the session clock stay. Nothing else moves.', 'If the phone is unlocked, the island shows the same thing in compact: Reed <code>ready</code>, "Set 3" in accent.'],
+      fx: 'the rest alert\'s sound and vibration, unchanged',
+      build: ['<code>staleDate = restUntil</code> on every rest update; the layout checks <code>environment.isStale</code>, as Al Dente does.', 'Notification: Time Sensitive, so a Workout Focus lets it through.'],
+    },
+    {
+      t: 'A run, away from the app', u: 'You start the treadmill in Reed and switch to music.',
+      async run(c) {
+        c.banner(false); c.lock(null);
+        await c.wait(200);
+        c.scene('home');
+        await c.wait(300);
+        c.island('compact', model.run());
+        await c.wait(1500);
+      },
+      when: [['leave', 'Compact shows the run: Reed <code>focused</code>, the elapsed time counting up.']],
+      spec: ['No ring. A run has no deadline, and the ring always means rest.', 'The time is ink, not accent. Accent is reserved for a countdown, so you can tell rest from a run at a glance.', 'Distance is what you last entered in the cardio card. It never ticks on its own.'],
+      fx: 'none',
+      build: ['<code>Text(timerInterval: runFrom..., countsDown: false)</code>.'],
+    },
+    {
+      t: 'Another app shares the island', u: 'Music starts playing.',
+      async run(c) {
+        await c.wait(400);
+        c.island('pill', null, true);
+        c.other(true);
+        await c.wait(80);
+        c.island('compact', null, true);
+        c.mini(model.run());
+        await c.wait(1500);
+      },
+      when: [['+0', 'iOS gives the wide island to one app and the circle to the other.'], ['+80', 'Reed moves into the circle on the right.']],
+      spec: ['The minimal circle is Reed\'s orb and nothing else. During rest it sits inside the rest ring, during a run it is just the face.', 'This is where the icon and the island become the same object.'],
+      fx: 'none',
+      build: ['<code>minimal</code>: the same view as compactLeading at 25 to 29 pt.'],
+    },
+    {
+      t: 'Pause the run', u: 'You stop for water and pause in Reed, then leave again.',
+      async run(c) {
+        c.other(false); c.mini(null);
+        c.island('compact', model.runPaused());
+        await c.wait(700);
+        c.island('expanded', model.runPaused());
+        await c.wait(1500);
+      },
+      when: [['pause', 'Reed\'s face settles to <code>idle</code>. The clock stops and turns muted.']],
+      spec: ['Paused is a fixed number, not a timer. Rest paused works the same way: the ring and number turn <code>ink-muted</code> and hold.', 'Expanded: the detail says "Paused · 3.4 km". The session clock in the corner keeps running, since the session is still live.'],
+      fx: 'none',
+      build: ['A plain <code>Text</code> for the frozen time.'],
+    },
+    {
+      t: 'Finish the workout', u: 'You finish in Reed and lock the phone.',
+      async run(c) {
+        c.island('pill', null);
+        await c.wait(400);
+        c.scene('lock');
+        await c.wait(250);
+        c.lock(model.saved());
+        await c.wait(1600);
+      },
+      when: [['finish', 'The island clears at once. The lock screen keeps a last card.']],
+      spec: ['Reed with its halo, wearing the face the session earned: <code>happy</code>, or <code>proud</code> for a record, the same rule as the recap.', '"Workout saved", the session, and its total. Tap opens the recap.', 'The card goes away after 15 minutes.'],
+      fx: 'none. The finish sound already played in the app.',
+      build: ['<code>activity.end(content, dismissalPolicy: .after(now + 15 min))</code>.'],
+    },
+  ];
+
+  $('#steps').innerHTML = steps.map((s, i) => `<li><button data-i="${i}"><span class="n">${i + 1}</span><span class="t">${s.t}</span><span class="u">${s.u}</span></button></li>`).join('');
+  let current = 0;
+  async function go(i, animate = true) {
+    const my = ++token;
+    current = i;
+    document.querySelectorAll('.steps button').forEach((b, j) => { b.classList.toggle('on', j === i); b.classList.toggle('done', j < i); });
+    const s = steps[i];
+    $('#notes').innerHTML = `<h3>${i + 1}. ${s.t}</h3><p class="u">${s.u}</p>
+      <h4>What happens</h4><ul class="when">${s.when.map(([a, b]) => `<li><span>${a}</span> ${b}</li>`).join('')}</ul>
+      <h4>Spec</h4><ul>${s.spec.map(x => `<li>${x}</li>`).join('')}</ul>
+      <h4>Haptic and sound</h4><ul><li>${s.fx}</li></ul>
+      <h4>Build</h4><ul>${s.build.map(x => `<li>${x}</li>`).join('')}</ul>`;
+    $('#prev').disabled = i === 0; $('#next').disabled = i === steps.length - 1;
+    K = 0; phone.classList.add('instant'); phone.style.setProperty('--k', '0');
+    reset();
+    try {
+      for (let j = 0; j < i; j++) await steps[j].run(ctx);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (my !== token) return;
+      phone.classList.remove('instant'); phone.style.setProperty('--k', String(animate ? 1 : 0)); K = animate ? 1 : 0;
+      await steps[i].run(ctx);
+    } catch (e) { if (!(e instanceof Abort)) console.error(e); }
+  }
+  document.querySelectorAll('.steps button').forEach(b => b.onclick = () => go(+b.dataset.i));
+  $('#prev').onclick = () => current > 0 && go(current - 1);
+  $('#next').onclick = () => current < steps.length - 1 && go(current + 1);
+  $('#replay').onclick = () => go(current);
+  document.addEventListener('keydown', e => { if (e.key === 'ArrowRight') $('#next').click(); if (e.key === 'ArrowLeft') $('#prev').click(); });
+
+  // ---------------------------------------------------------------- reference sheet
+  const rows = [
+    ['Set next', 'You left with the capture card open.', model.set],
+    ['Resting', 'The rest ring drains around Reed.', model.rest],
+    ['Rest paused', 'Ring and number hold, muted.', model.restPaused],
+    ['Rest complete', 'Drawn by the activity itself once the deadline passes.', model.restOver],
+    ['Run', 'Live cardio. Counts up, no ring.', model.run],
+    ['Run paused', 'The time holds, muted.', model.runPaused],
+    ['Saved', 'After finish. Lock screen only.', model.saved],
+  ];
+  $('#ref').innerHTML = ['Compact', 'Minimal', 'Expanded', 'Lock screen'].map(h => `<div class="h">${h}</div>`).join('')
+    + rows.map(([name, why, f]) => {
+      const m = f();
+      if (m.phase === 'saved') {
+        return `<div class="lab"><b>${name}</b><span>${why}</span></div>
+          <div class="cell"><div class="none">The island clears when the session ends.</div></div><div class="cell"><div class="none">·</div></div><div class="cell"><div class="none">·</div></div>
+          <div class="cell wall-cell"><div class="lcard">${lockCard(m)}</div></div>`;
+      }
+      return `<div class="lab"><b>${name}</b><span>${why}</span></div>
+        <div class="cell" data-loop="90000"><div class="island-static cmp">${compact(m)}</div></div>
+        <div class="cell" data-loop="90000"><div class="mini-static">${minimal(m)}</div></div>
+        <div class="cell" data-loop="90000"><div class="island-static exp">${expanded(m)}</div></div>
+        <div class="cell wall-cell" data-loop="90000"><div class="lcard">${lockCard(m)}</div></div>`;
+    }).join('');
+
+  // ---------------------------------------------------------------- faces
+  const faces = [
+    ['ready', 'Determined', 'Set next, rest complete', 'The set is yours. Same face the dock wears before a set.'],
+    ['setComplete', 'Affirming', 'Resting', 'Rest follows a logged set, so Reed wears the face it makes when you log one. It is the app icon\'s smile with a lift, and it reads at 18 points.'],
+    ['focused', 'Focused', 'Run', 'Calm for a long run. Not straining for forty minutes.'],
+    ['idle', 'Neutral', 'Paused', 'Nothing happening, nothing to read into.'],
+    ['happy', 'Pleased', 'Saved', 'The app icon\'s face, at the end of a session.'],
+    ['proud', 'Proud', 'Saved, with a record', 'The recap\'s rule: a record is proud.'],
+  ];
+  const rejected = [
+    ['effort', 'Straining', 'Reads as distress on a lock screen for the length of a run.'],
+    ['recovery', 'Restoring', 'The breathing line was the first idea for rest. At island size it is a hairline in an empty orb, and Reed stops being recognisable.'],
+    ['speaking', 'Speaking', 'Chat faces (speaking, typing, thinking) belong to the conversation. The island is the session.'],
+  ];
+  const faceRow = n => `<div class="row"><div class="blk" style="width:37px;height:37px">${orb(n, 24)}</div><div class="blk" style="width:72px;height:72px;border-radius:24px">${orb(n, 56)}</div>${orb(n, 60, { halo: true })}</div>`;
+  $('#faces').innerHTML = faces.map(([n, label, where, why]) => `<div class="face-card">${faceRow(n)}<b>${label} <code>${n}</code></b><p><span style="color:var(--doc)">${where}.</span> ${why}</p></div>`).join('')
+    + rejected.map(([n, label, why]) => `<div class="face-card no">${faceRow(n)}<b>Not used: ${label} <code>${n}</code></b><p>${why}</p></div>`).join('');
+
+  const linked = Number((location.hash.match(/step=(\d+)/) || [])[1]);
+  go(linked >= 1 && linked <= steps.length ? linked - 1 : 0, false);
+  window.addEventListener('hashchange', () => { const n = Number((location.hash.match(/step=(\d+)/) || [])[1]); if (n >= 1 && n <= steps.length) go(n - 1); });
+  tick();
+})();
+</script>
+</body>
+</html>

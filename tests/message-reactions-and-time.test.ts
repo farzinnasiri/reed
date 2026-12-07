@@ -5,23 +5,12 @@ import {
   parseMessageReaction,
   reactionHistorySignal,
 } from '../domains/reed/reactions';
-import { parseReedChatResult } from '../convex/reedWidgets';
 import { stopwatchSeconds } from '../domains/workout/stopwatch';
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 
-test('structured reactions validate independently of a usable reply and appear as speaker signals', () => {
-  assert.equal(
-    parseReedChatResult('{"response":"Good work.","reaction":"💪"}', 'fallback')
-      .reaction,
-    '💪',
-  );
-  assert.deepEqual(
-    parseReedChatResult(
-      '{"response":"Good work.","reaction":{"emoji":"💪"}}',
-      'fallback',
-    ),
-    { response: 'Good work.' },
-  );
+test('reactions validate against the allowed set and appear as speaker signals', () => {
+  assert.equal(parseMessageReaction('💪'), '💪');
+  assert.equal(parseMessageReaction({ emoji: '💪' }), undefined);
   assert.equal(parseMessageReaction('🚀'), undefined);
   assert.equal(
     reactionHistorySignal({ role: 'assistant', reaction: '👎' }),

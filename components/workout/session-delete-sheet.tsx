@@ -1,6 +1,5 @@
-import { reedWorkoutReviewMetrics } from '@/design/system';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { ReedSheet } from '@/components/ui/reed-sheet';
@@ -41,32 +40,26 @@ export function SessionDeleteSheet({
   return (
     <ReedSheet
       open={open}
-      heightFraction={reedWorkoutReviewMetrics.actionsFraction}
       onDismiss={() => {
         onClose();
       }}
     >
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingVertical: theme.spacing.lg,
-          paddingHorizontal: theme.spacing.gutter,
-          gap: theme.spacing.lg,
-          flexGrow: 1,
-        }}
-      >
-        <ReedText variant="title">Delete this session?</ReedText>
-        <ReedText variant="bodyStrong">{session.presentation.title}</ReedText>
-        <ReedText tone="secondary">
-          {new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(
-            session.startedAt,
-          )}
-        </ReedText>
-        <ReedText tone="secondary" variant="caption">
+      {/* Sized to its content: a confirmation has nothing to fill half a screen with. */}
+      <View style={{ gap: theme.spacing.lg, paddingTop: theme.spacing.xs }}>
+        <View style={{ gap: theme.spacing.xs }}>
+          <ReedText variant="title">Delete this session?</ReedText>
+          <ReedText tone="secondary">
+            {session.presentation.title} ·{' '}
+            {new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(
+              session.startedAt,
+            )}
+          </ReedText>
+        </View>
+        <ReedText tone="muted" variant="caption">
           This removes the workout and its logged sets from your training
           history. Your conversation with Reed stays.
         </ReedText>
-        <View style={{ flex: 1 }} />
+        <View style={{ gap: theme.spacing.xs }}>
         <HapticPressable
           accessibilityRole="button"
           accessibilityLabel="Confirm delete session"
@@ -95,7 +88,8 @@ export function SessionDeleteSheet({
           disabled={operation.isWorking}
           onPress={() => setOpen(false)}
         />
-      </ScrollView>
+        </View>
+      </View>
     </ReedSheet>
   );
 }

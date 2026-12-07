@@ -3,14 +3,16 @@ import { weekStart } from './history-weeks';
 export type HistoryPeriod = 'week' | 'month' | 'all';
 
 /** Calendar bounds are inclusive at the start and exclusive at the next midnight. */
-export function historyPeriodRange(period: HistoryPeriod, now: number) {
+export function historyPeriodRange(period: HistoryPeriod, now: number, weekOffset = 0) {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const end = new Date(today);
   end.setDate(end.getDate() + 1);
   let since: number | undefined;
   if (period === 'week') {
-    since = weekStart(now);
+    const start = new Date(weekStart(now));
+    start.setDate(start.getDate() + Math.min(0, weekOffset) * 7);
+    since = start.getTime();
     end.setTime(since);
     end.setDate(end.getDate() + 7);
   } else if (period === 'month') {
@@ -33,4 +35,10 @@ export function historyPeriodRange(period: HistoryPeriod, now: number) {
         ? `All recorded dates · through ${date.format(last)}`
         : `${date.format(since)} – ${date.format(last)}`,
   };
+}
+
+/** Calendar day number, so selecting a week does not move when the profile timezone differs. */
+export function historyWeekStartDay(timestamp: number) {
+  const date = new Date(weekStart(timestamp));
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
 }

@@ -2,13 +2,12 @@ import { Pressable, View , AppState } from 'react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedText } from '@/components/ui/reed-text';
-import type { RecipeFieldDefinition } from '@/domains/workout/recipes';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { styles } from './workout-live-cardio-card.styles';
 import type { CaptureCard, LiveCardioCard, LiveCardioFinishSummary } from './workout-surface.types';
 import { formatClock } from './workout-surface.utils';
-import { getLiveCardioElapsedSeconds } from '@/domains/workout/liveCardio';
+import { formatLiveCardioMetric as formatTrackedMetric, getLiveCardioElapsedSeconds, roundLiveCardioMetric as roundMetric } from '@/domains/workout/liveCardio';
 import { useRunningTicker } from './use-running-ticker';
 
 type WorkoutLiveCardioCardProps = {
@@ -303,28 +302,6 @@ function LiveCardioElapsedTimer({
   );
 }
 
-function formatTrackedMetric(field: RecipeFieldDefinition, value: number) {
-  const rounded = roundMetric(value);
-
-  if (field.unit === 'km') {
-    return `${rounded.toFixed(2)} km`;
-  }
-
-  if (field.unit === 'kg') {
-    return `${rounded.toFixed(1)} kg`;
-  }
-
-  if (field.unit === 'floors') {
-    return `${Math.round(rounded)} floors`;
-  }
-
-  if (field.unit === 'km/h') {
-    return `${rounded.toFixed(1)} km/h`;
-  }
-
-  return `${Math.round(rounded)}s`;
-}
-
 function formatDelta(value: number) {
   if (Number.isInteger(value)) {
     return String(value);
@@ -336,9 +313,6 @@ function getPresetStep(step: number) {
   return step >= 1 ? step * 5 : roundMetric(step * 10);
 }
 
-function roundMetric(value: number) {
-  return Number.isInteger(value) ? value : Number(value.toFixed(2));
-}
 
 function getSummaryPrimary(summary: string) {
   const trimmed = summary.trim();

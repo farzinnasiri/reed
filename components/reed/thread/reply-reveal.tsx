@@ -6,10 +6,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { ReedText } from '@/components/ui/reed-text';
 import { reedMotion, reedSprings } from '@/design/motion';
 import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
 import { usePresenceActivity } from '../presence/use-presence-activity';
+import { ReplyMarkdown } from './reply-markdown';
 import type { ReedMessage } from '../reed.types';
 import { ReedWidgetView } from '../widgets/registry';
 
@@ -18,11 +18,7 @@ export function replyRevealDuration() {
 }
 
 export function ReplyText({ text }: { text: string }) {
-  return (
-    <ReedText tone="secondary" selectable variant="voice">
-      {text}
-    </ReedText>
-  );
+  return <ReplyMarkdown text={text} />;
 }
 
 export function WidgetEnter({

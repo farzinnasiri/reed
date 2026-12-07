@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedIconButton } from '@/components/ui/reed-icon-button';
@@ -9,6 +9,7 @@ import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
+import { SpeechFeedback } from '@/lib/speech/speech-feedback';
 import { useSpeechDraft } from '@/lib/speech/use-speech-draft';
 
 const MAX_SESSION_NOTES_LENGTH = 2000;
@@ -17,64 +18,49 @@ const FOCUS_DELAY_MS = 350;
 
 type SessionNotesSheetProps = {
   initialNotes: string;
+  sessionId: string;
   isOpen: boolean;
   isSaving?: boolean;
   onClose: () => void;
-  onSave: (notes: string) => Promise<void> | void;
+  onSave: (notes: string) => Promise<boolean> | boolean;
 };
 
-export function WorkoutSessionNotesSheet({ initialNotes, isOpen, isSaving = false, onClose, onSave }: SessionNotesSheetProps) {
+export function WorkoutSessionNotesSheet({ initialNotes, sessionId, isOpen, isSaving = false, onClose, onSave }: SessionNotesSheetProps) {
   useEffect(() => {
     if (isOpen) blurActiveElementOnWeb();
   }, [isOpen]);
 
   return (
-    <ReedSheet onDismiss={onClose} open={isOpen}>
-      <NotesBody initialNotes={initialNotes} isSaving={isSaving} onClose={onClose} onSave={onSave} />
+    <ReedSheet scrollable onDismiss={onClose} open={isOpen}>
+      <NotesBody key={sessionId} sessionId={sessionId} initialNotes={initialNotes} isSaving={isSaving} onClose={onClose} onSave={onSave} />
     </ReedSheet>
   );
 }
 
 // Mounted only while the sheet is open, so every opening starts from the saved notes.
-function NotesBody({ initialNotes, isSaving, onClose, onSave }: Omit<SessionNotesSheetProps, 'isOpen'> & { isSaving: boolean }) {
+function NotesBody({ initialNotes, sessionId, isSaving, onClose, onSave }: Omit<SessionNotesSheetProps, 'isOpen'> & { isSaving: boolean }) {
   const { theme } = useReedTheme();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const [draft, setDraft] = useState(initialNotes);
   const [limitMessage, setLimitMessage] = useState<string | null>(null);
-  const appendTranscribedNote = useCallback((transcript: string) => {
-    setDraft(currentDraft => {
-      const prefix = currentDraft.trim().length > 0 ? `${currentDraft.trimEnd()}\n` : '';
-      const room = MAX_SESSION_NOTES_LENGTH - prefix.length;
-      if (room <= 0) {
-        setLimitMessage('Limit reached.');
-        return currentDraft;
-      }
-
-      const nextText = transcript.slice(0, room);
-      setLimitMessage(nextText.length < transcript.length ? 'Transcript trimmed to the 2000 character limit.' : null);
-      return `${prefix}${nextText}`;
-    });
-  }, []);
-  const {
-    retry: retryVoice,
-    reset: resetVoice,
-    start: startVoice,
-    state: speechState,
-    stop: stopVoice,
-  } = useSpeechDraft('session_notes', appendTranscribedNote);
+  const receiveDraft = useCallback((text: string) => setDraft(text), []);
+  const voice = useSpeechDraft('session_notes', () => {}, {
+    destinationId: `session-notes:${sessionId}`, initialText: initialNotes,
+    maxLength: MAX_SESSION_NOTES_LENGTH, separator: '\n', onDraftChange: receiveDraft,
+  });
+  const { start: startVoice, state: speechState, stop: stopVoice } = voice;
 
   useEffect(() => {
-    void resetVoice();
     const timer = setTimeout(() => inputRef.current?.focus(), FOCUS_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [resetVoice]);
+  }, []);
 
   const trimmedInitial = initialNotes.trim();
   const trimmedDraft = draft.trim();
   const remaining = MAX_SESSION_NOTES_LENGTH - draft.length;
   const isAtLimit = remaining === 0;
   const isNearLimit = remaining <= 120;
-  const canSave = trimmedDraft !== trimmedInitial && !isSaving;
+  const canSave = trimmedDraft !== trimmedInitial && !isSaving && !speechState.blocked;
   const isListening = speechState.status === 'listening';
 
   const counterColor = useMemo(() => {
@@ -84,16 +70,16 @@ function NotesBody({ initialNotes, isSaving, onClose, onSave }: Omit<SessionNote
   }, [isAtLimit, isNearLimit, theme.colors.accentInk, theme.colors.dangerInk, theme.colors.inkMuted]);
 
   function handleChangeText(nextValue: string) {
-    setDraft(nextValue.slice(0, MAX_SESSION_NOTES_LENGTH));
+    const value = nextValue.slice(0, MAX_SESSION_NOTES_LENGTH);
+    setDraft(value);
+    voice.changeText(value);
     setLimitMessage(nextValue.length >= MAX_SESSION_NOTES_LENGTH ? 'Limit reached.' : null);
   }
 
   function handleVoicePress() {
-    if (speechState.status === 'failed') {
-      void retryVoice();
-    } else if (isListening) {
+    if (isListening) {
       void stopVoice();
-    } else if (speechState.status === 'idle') {
+    } else if (speechState.canStart) {
       setLimitMessage(null);
       void startVoice();
     }
@@ -104,27 +90,28 @@ function NotesBody({ initialNotes, isSaving, onClose, onSave }: Omit<SessionNote
       <View style={styles.header}>
         <ReedText style={styles.title} variant="title">Session notes</ReedText>
         <ReedIconButton
-          accessibilityLabel={speechState.status === 'failed' ? 'Retry note dictation' : isListening ? 'Stop note dictation' : 'Start note dictation'}
-          disabled={isAtLimit || speechState.status === 'transcribing'}
+          accessibilityLabel={isListening ? 'Stop note dictation' : 'Start note dictation'}
+          disabled={isSaving || (!isListening && !speechState.canStart)}
           onPress={handleVoicePress}
           variant="ghost"
         >
           <View style={styles.voiceButtonContent}>
             <Ionicons
-              color={String(speechState.status === 'failed' ? theme.colors.dangerInk : isListening ? theme.colors.accentInk : theme.colors.inkSecondary)}
-              name={speechState.status === 'failed' ? 'refresh' : isListening ? 'stop' : speechState.status === 'transcribing' ? 'hourglass-outline' : 'mic-outline'}
+              color={String(isListening ? theme.colors.accentInk : theme.colors.inkSecondary)}
+              name={isListening ? 'stop' : 'mic-outline'}
               size={22}
             />
             {isListening ? <VoiceButtonMeter level={speechState.voiceLevel} /> : null}
           </View>
         </ReedIconButton>
-        <ReedIconButton accessibilityLabel="Close session notes" onPress={onClose} variant="ghost">
+        <ReedIconButton accessibilityLabel="Close session notes" onPress={() => { void stopVoice().then(onClose); }} variant="ghost">
           <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
         </ReedIconButton>
       </View>
 
       <View style={[styles.inputShell, { backgroundColor: theme.colors.surfaceRaised }]}>
         <ReedSheetTextInput
+          editable={!isSaving && speechState.loaded}
           maxLength={MAX_SESSION_NOTES_LENGTH}
           multiline
           onChangeText={handleChangeText}
@@ -143,7 +130,8 @@ function NotesBody({ initialNotes, isSaving, onClose, onSave }: Omit<SessionNote
       {limitMessage ? <ReedText tone="muted" variant="caption">{limitMessage}</ReedText> : null}
       {speechState.error ? <ReedText accessibilityLiveRegion="polite" tone="danger" variant="caption">{speechState.error}</ReedText> : null}
 
-      <ReedButton disabled={!canSave} label={isSaving ? 'Saving…' : 'Save notes'} onPress={() => void onSave(trimmedDraft)} />
+      <SpeechFeedback state={speechState} retry={id => void voice.retry(id)} discard={id => void voice.discard(id)} retryStorage={() => void voice.retryStorage()} />
+      <ReedButton disabled={!canSave} label={isSaving ? 'Saving…' : 'Save notes'} onPress={() => { if (voice.canSend()) void Promise.resolve(onSave(trimmedDraft)).then(saved => { if (saved) return voice.reset(); }); }} />
     </View>
   );
 }

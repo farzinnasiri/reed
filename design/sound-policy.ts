@@ -3,7 +3,9 @@ export type SoundMoment = 'workoutStart' | 'workoutComplete' | 'restComplete' | 
 export const reedSounds = {
   intervalMs: 700,
   expiryMs: 1000,
-  volume: { workoutStart: 0.28, workoutComplete: 0.26, restComplete: 1, reply: 0.12, saved: 0.14, onboardingComplete: 0.24 },
+  // Google's Material sounds keep their own relative levels; these volumes place each moment
+  // (integrated loudness after volume): reply ≈ -42 LUFS, save ≈ -40, finish ≈ -32, start ≈ -34, rest ≈ -27.
+  volume: { workoutStart: 0.62, workoutComplete: 0.29, restComplete: 1, reply: 0.25, saved: 0.27, onboardingComplete: 0.25 },
 } as const;
 
 /** Only current outcomes can play. Muting, hiding or recording cancels pending audio too. */

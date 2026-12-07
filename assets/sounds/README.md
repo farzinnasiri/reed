@@ -1,32 +1,31 @@
 # Reed sounds
 
-Selected portable assets from [UI SFX 0.4.0](https://www.npmjs.com/package/uisfx), by Romain Simon / Yuki Capital. Audio is [CC0](https://github.com/romainsimon/uisfx/blob/main/LICENSE-AUDIO); the dedication is retained in `LICENSE-CC0.txt`. Reed does not install the web-only synthesis runtime or the full library.
+Google's Material Design product sounds: one family, designed together for product UI. They are © Google under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which needs attribution. The licence notice is `LICENSE-CC-BY-4.0.txt`, and the app credits Google under You → Preferences → Sound effects.
 
-| Reed file | Original file in UI SFX | Playback |
-|:--|:--|:--|
-| `reed_reply.mp3` | `sounds/zen/receive.mp3` | 0.12 gain, fresh visible reply only |
-| `saved.mp3` | `sounds/zen/success.mp3` | 0.14 gain, profile, goal, weight and quick-log saves |
-| `onboarding_complete.mp3` | `sounds/zen/complete.mp3` | 0.24 gain, persisted onboarding completion |
-| `workout_start.mp3` | `sounds/studio/start.mp3` | 0.28 gain, created session only |
-| `workout_complete.mp3` | `sounds/studio/complete.mp3` | 0.26 gain, saved workout with logged sets |
-| `rest_timer_complete.wav` | `sounds/studio/notification.mp3` | 0.35 baked gain, foreground and native notification |
+The originals come from the official [Material sound resources](https://m2.material.io/design/sound/sound-resources.html), mirrored in [nana-4/materia-sound-theme](https://github.com/nana-4/materia-sound-theme) at `10d30e9a01af4dec6a9cf94317c9536fec5a24f4`. `scripts/build-sounds.sh` rebuilds every file from that folder.
 
-Everyday MP3 files are unmodified. Workout start, finish and rest cues are lowered seven semitones with their high frequencies softened by a 1.6kHz low-pass filter. Tempo compensation keeps them brief. The rest file is converted to mono 44.1kHz PCM WAV so native notification playback uses the same quieter cue. Regenerate from the pinned package with:
+| Reed file | Material sound | Where | Length |
+|:--|:--|:--|:--|
+| `reed_reply.mp3` | `notification_ambient` | A fresh visible reply from Reed | 2.2s, faded |
+| `saved.mp3` | `state-change_confirm-up` | Profile, goal, weight and quick-log saves | 0.8s |
+| `workout_start.mp3` | `navigation_selection-complete-celebration` | A session starts | 1.2s |
+| `workout_complete.mp3` | `hero_simple-celebration-03` | A workout with logged sets is saved | 1.5s |
+| `onboarding_complete.mp3` | `hero_decorative-celebration-02` | Onboarding finishes | 2.4s |
+| `rest_complete.wav` | `alarm_gentle`, first phrase | Rest ends with Reed open | 2.9s |
+| `rest_alarm.wav` | `alarm_gentle`, first two phrases, +6 dB | Rest ends on a locked or backgrounded phone (notification) | 6.3s |
 
-```sh
-workout_filter='asetrate=44100*0.6674199271,aresample=44100,atempo=1.4983070769,lowpass=f=1600:p=2'
-ffmpeg -i sounds/studio/start.mp3 -af "$workout_filter" -c:a libmp3lame -b:a 64k workout_start.mp3
-ffmpeg -i sounds/studio/complete.mp3 -af "$workout_filter" -c:a libmp3lame -b:a 64k workout_complete.mp3
-ffmpeg -i sounds/studio/notification.mp3 -af "$workout_filter,volume=0.35" -ar 44100 -ac 1 -c:a pcm_s16le rest_timer_complete.wav
-```
+Material's own guidance picked the roles: ambient notification for low-priority news, confirm for a saved change, celebration for the moments that happen rarely, and the gentle alarm for a timer. Rest uses the same melody in both places. The app plays one phrase, and the locked phone plays two, so it carries across a gym without ringing for 20 seconds.
 
-The selected audio totals 65,313 bytes. Zen supplies warm, gentle everyday cues; the lowered Studio cues give workouts firmer attacks without the original high-pitched brightness, a looping soundtrack or per-set sound. This selection uses the upstream pack descriptions and the owner's listening feedback; device listening still decides the final feel.
+## Levels
+
+The files keep Material's relative levels. `design/sound-policy.ts` sets playback volume so each moment lands at a measured integrated loudness: reply about -42 LUFS, save -40, workout start -34, workout finish -32, onboarding -33, rest in the app -27. The notification file is baked at -21 LUFS with a -4.5 dBFS peak, because the system plays it at the ringer volume. Measure with `ffmpeg -i file -af ebur128 -f null -`.
+
+The previous set (UI SFX, CC0) was retired on 2026-11-07. Its workout cues had been pitched down seven semitones and low-passed at 1.6kHz, which left most of their energy around 400–570 Hz: a dull thud. Nothing here is pitch-shifted or filtered.
 
 ## Playback decisions
 
-- [Expo Audio](https://docs.expo.dev/versions/latest/sdk/audio/) already ships in Reed and handles native playback. Cues mix with music, respect silent mode, have one active voice and release their players when the root lifecycle ends. Recording suppresses both pending and active cues. Each outcome restores playback settings because Expo's audio mode is global and recording changes it.
-- Web uses the same bundled files through [Web Audio](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API), unlocked by a trusted pointer or keyboard interaction. Browser autoplay restrictions can keep a cue silent. There is no queued replay or notification fallback. PWA sound follows browser/device audio behavior; web cannot promise native silent-switch control or a reliable locked-screen rest alarm.
-- [UI SFX](https://github.com/romainsimon/uisfx) was selected for its portable files and CC0 audio. [Semantic Sounds](https://github.com/BirdTempo/semantic-sounds) is another TypeScript option, but its native rendering/file adapter adds work that these six bundled clips do not need. Web-only sound hooks would still need a native player.
-- Native custom notification files are embedded by the Expo notifications plugin. The replacement background rest sound and Android v4 channels need a rebuilt native binary. Foreground assets can be delivered with the JS bundle. Android channels are versioned because an existing channel's sound is controlled by the OS/user after creation.
+- [Expo Audio](https://docs.expo.dev/versions/latest/sdk/audio/) plays in-app cues. They mix with music, respect silent mode, have one active voice and release their players when the root lifecycle ends. Recording suppresses pending and active cues.
+- Web plays the same files through Web Audio after a trusted interaction unlocks it. Web cannot promise silent-switch control or a locked-screen rest alarm.
+- `rest_alarm.wav` is embedded by the Expo notifications plugin, so changing it needs a new native build. Android keeps the sound a channel had when it was created, so the rest channels are versioned (`rest-timer-alerts-v5`). On iOS the rest alert is Time Sensitive, so a Focus lets it through. The silent switch still applies.
 
-You → Preferences → Sound effects stores the choice on this device, independently of haptics and coach notifications. Off cancels active/pending foreground audio and reschedules a running rest notification onto a silent channel, keeping the visual alert and system vibration. There are preview buttons for the everyday and workout moods.
+You → Preferences → Sound effects stores the choice on this device, independently of haptics and coach notifications. Off cancels active and pending foreground audio and reschedules a running rest notification onto a silent channel, keeping the visual alert and system vibration. Hear Reed, Hear workout and Hear rest preview the three moods.

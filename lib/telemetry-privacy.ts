@@ -10,6 +10,7 @@ const OPERATIONAL_KEYS = new Set([
   'service.version',
   'service.build.number',
   'platform.name',
+  'speech.engine',
   'duration_ms',
   'error',
   'exception.slug',

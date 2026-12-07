@@ -1,5 +1,6 @@
 import { memo, useRef, useState } from 'react';
 import { View } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -7,7 +8,6 @@ import ReanimatedSwipeable, {
 import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
-import { getTapScaleStyle } from '@/design/motion';
 import { reedWorkoutReviewMetrics } from '@/design/system';
 import { SessionArtwork } from './session-artwork';
 import { formatCompactDuration } from './session-time-format';
@@ -25,6 +25,12 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
   const { theme } = useReedTheme();
   const swipe = useRef<SwipeableMethods>(null);
   const [swipeOpen, setSwipeOpen] = useState(false);
+  // On web the mouse-up that ends a drag is also a click. Ignore it, or it would close the row it just opened.
+  const dragging = useRef(false);
+  // Read at press-in: the swipeable closes an open row on tap before `onPress` runs.
+  const openAtPressIn = useRef(false);
+  const isOpen = useRef(false);
+  const settle = () => setTimeout(() => { dragging.current = false; }, 250);
   const { presentation } = session;
   const date = new Intl.DateTimeFormat('en', {
     weekday: 'short',
@@ -43,12 +49,17 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
   return (
     <ReanimatedSwipeable
       ref={swipe}
+      containerStyle={{ overflow: 'hidden', borderRadius: theme.radii.md }}
       overshootRight={false}
-      onSwipeableWillOpen={() => setSwipeOpen(true)}
-      onSwipeableWillClose={() => setSwipeOpen(false)}
+      onSwipeableOpenStartDrag={() => { dragging.current = true; }}
+      onSwipeableCloseStartDrag={() => { dragging.current = true; }}
+      onSwipeableWillOpen={() => { isOpen.current = true; setSwipeOpen(true); settle(); }}
+      onSwipeableWillClose={() => { isOpen.current = false; setSwipeOpen(false); settle(); }}
       rightThreshold={reedWorkoutReviewMetrics.swipeAction / 2}
-      renderRightActions={() => (
+      renderRightActions={(_progress, translation) => (
+        <DeleteReveal translation={translation}>
         <HapticPressable
+          systemSwitch={false}
           accessibilityRole="button"
           disabled={!swipeOpen}
           accessibilityElementsHidden={!swipeOpen}
@@ -72,6 +83,7 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
             Delete
           </ReedText>
         </HapticPressable>
+        </DeleteReveal>
       )}
     >
       <View
@@ -91,23 +103,26 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
           onAccessibilityAction={(event) => {
             if (event.nativeEvent.actionName === 'delete') actions();
           }}
-          onPress={() => onOpen(session.sessionId)}
-          style={({ pressed, hovered }) => [
-            {
-              flex: 1,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: theme.spacing.sm,
-              paddingVertical: theme.spacing.md,
-              paddingHorizontal: theme.spacing.xs,
-              borderRadius: theme.radii.md,
-              backgroundColor:
-                pressed || hovered
-                  ? theme.colors.surfaceRaised
-                  : theme.colors.canvas,
-            },
-            getTapScaleStyle(pressed),
-          ]}
+          onPressIn={() => { openAtPressIn.current = isOpen.current; }}
+          onPress={() => {
+            if (dragging.current) return;
+            if (openAtPressIn.current) swipe.current?.close();
+            else onOpen(session.sessionId);
+          }}
+          // No press scale: a press that turns into a swipe would shrink the row and show the
+          // Delete action around its edges. The row only tints, and not while Delete is out.
+          style={({ pressed, hovered }) => ({
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: theme.spacing.sm,
+            paddingVertical: theme.spacing.md,
+            paddingHorizontal: theme.spacing.xs,
+            backgroundColor:
+              !swipeOpen && (pressed || hovered)
+                ? theme.colors.surfaceRaised
+                : theme.colors.canvas,
+          })}
         >
           <SessionArtwork category={presentation.category} />
           <View style={{ flex: 1, gap: theme.spacing.xxs }}>
@@ -150,3 +165,8 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
     </ReanimatedSwipeable>
   );
 });
+
+function DeleteReveal({ translation, children }: { translation: SharedValue<number>; children: React.ReactNode }) {
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: Math.max(0, translation.value + reedWorkoutReviewMetrics.swipeAction) }] }));
+  return <Animated.View style={[{ width: reedWorkoutReviewMetrics.swipeAction, flexDirection: 'row' }, style]}>{children}</Animated.View>;
+}

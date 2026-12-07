@@ -77,7 +77,7 @@ export const styles = StyleSheet.create({
   composerCard: {
     borderRadius: 28,
     borderWidth: 1,
-    gap: 6,
+    gap: 0,
     overflow: 'hidden',
     paddingBottom: 7,
     paddingLeft: 6,
@@ -92,6 +92,7 @@ export const styles = StyleSheet.create({
   },
   composerInputFrame: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
     minHeight: 40,
   },
@@ -113,10 +114,9 @@ export const styles = StyleSheet.create({
   },
   composerInput: {
     alignSelf: 'stretch',
-    fontSize: 16,
+    width: '100%',
+    minWidth: 0,
     includeFontPadding: Platform.OS === 'android' ? false : undefined,
-    lineHeight: 22,
-    maxHeight: 96,
     minHeight: 22,
     // The card's outline is the focus indicator; the browser's own box would double it.
     // react-native's types only allow visible outline styles, so this web-only value is cast.
@@ -328,20 +328,5 @@ export const styles = StyleSheet.create({
     right: 4,
     top: 4,
     width: 24,
-  },
-  voiceButtonContent: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 5,
-  },
-  voiceButtonMeter: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 3,
-    height: 18,
-  },
-  voiceButtonMeterBar: {
-    borderRadius: reedRadii.pill,
-    width: 2,
   },
 });

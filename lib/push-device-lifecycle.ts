@@ -1,6 +1,6 @@
 /** Serializes device writes so an in-flight registration cannot undo logout. */
 export function createPushDeviceLifecycle<Status>(operations: {
-  register: () => Promise<Status>;
+  register: (requestPermission?: boolean) => Promise<Status>;
   disable: (reason: 'logout' | 'user_disabled') => Promise<void>;
 }) {
   let active = true;
@@ -22,7 +22,7 @@ export function createPushDeviceLifecycle<Status>(operations: {
     },
     enable() {
       enabled = true;
-      return this.register();
+      return enqueue(() => (active && enabled ? operations.register(true) : Promise.resolve(null)));
     },
     disable(reason: 'logout' | 'user_disabled') {
       enabled = false;

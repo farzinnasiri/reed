@@ -1,6 +1,6 @@
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import type { Ref } from 'react';
-import { Platform, TextInput, type TextInputProps } from 'react-native';
+import { Platform, TextInput, type TextInputProps, type TextInputInstance } from 'react-native';
 
 /**
  * A text input for use inside a `ReedSheet`. On a phone it is gorhom's input, which lets the sheet
@@ -8,7 +8,7 @@ import { Platform, TextInput, type TextInputProps } from 'react-native';
  * calls `TextInput.State.currentlyFocusedInput`, which react-native-web does not have), and the
  * browser already scrolls a focused field into view, so web gets the plain input.
  */
-export function ReedSheetTextInput({ ref, ...props }: TextInputProps & { ref?: Ref<TextInput> }) {
+export function ReedSheetTextInput({ ref, ...props }: TextInputProps & { ref?: Ref<TextInputInstance> }) {
   if (Platform.OS === 'web') return <TextInput ref={ref} {...props} />;
   return <BottomSheetTextInput {...props} ref={ref as never} />;
 }

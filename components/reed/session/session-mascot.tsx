@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Portal, PortalHost } from "@gorhom/portal";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StyleSheet, View, useWindowDimensions, type ViewInstance } from "react-native";
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -133,7 +133,7 @@ export function SessionMascotSlot({
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const owner = useId();
   const anchor = useCallback((next: MascotAnchor) => place(next, owner), [owner, place]);
-  const slot = useRef<View>(null);
+  const slot = useRef<ViewInstance>(null);
   useEffect(() => () => release(owner), [owner, release]);
   useEffect(() => {
     setOpen(open);

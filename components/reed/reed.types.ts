@@ -1,9 +1,10 @@
+import type { ReedUi } from '@/reed-engine/ui/types';
 import type { MessageReaction } from '@/domains/reed/reactions';
 import type { Doc } from '@/convex/_generated/dataModel';
 
 export type ComposerSource = 'quick-action' | 'typed' | 'voice';
 export type MessageStatus = 'failed' | 'pending' | 'sent';
-export type VoiceComposerStatus = 'failed' | 'idle' | 'listening' | 'ready' | 'transcribing';
+export type VoiceComposerStatus = import('@/lib/speech/use-speech-draft').SpeechDraftStatus | 'ready';
 
 export type ReedSurfaceProps = {
   displayName: string;
@@ -64,19 +65,24 @@ export type ReedMessage = {
   isAgentThinkingMessage?: boolean;
   // Reed wrote this without a prompt (after a session, or a check-in).
   isCoachNote?: boolean;
+  /** Handed to Reed from outside the chat (Settings), e.g. notes from another assistant. */
+  isShared?: boolean;
   relatedSession?: ReedRelatedSession | null;
   // Follow-up answers Reed offers for its question (at most three).
   replies?: string[];
   replyRecovery?: Doc<'reedMessages'>['replyRecovery'];
+  /** TEMP: alternative final replies, with one shared thinker/tool run. */
   role: 'assistant' | 'user';
   serverId?: string;
   source: ComposerSource;
   status: MessageStatus;
   text: string;
   widget?: ReedWidget;
+  // A small interface Reed composed for this message (choices, a slider, numbers).
+  ui?: ReedUi;
 };
 
-export type VoiceComposerState = {
+export type VoiceComposerState = Partial<import('@/lib/speech/use-speech-draft').SpeechDraftState> & {
   error?: string | null;
   status: VoiceComposerStatus;
   transcript: string;

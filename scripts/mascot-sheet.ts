@@ -2,9 +2,9 @@
  * Draws every mascot expression from the real engine onto one HTML contact sheet, so a face can be
  * judged (and tuned) without running the app.
  *
- *   npm run mascot:sheet                              # all expressions, settled after 3s
- *   npm run mascot:sheet -- --names wink,effort --at 100,3000   # chosen ones, at several moments
- *   npm run mascot:sheet -- --out ./sheet.html --size 220
+ *   pnpm run mascot:sheet                              # all expressions, settled after 3s
+ *   pnpm run mascot:sheet --names wink,effort --at 100,3000   # chosen ones, at several moments
+ *   pnpm run mascot:sheet --out ./sheet.html --size 220
  */
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

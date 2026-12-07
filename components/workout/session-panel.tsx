@@ -44,6 +44,7 @@ type SessionPanelProps = {
     onFinish: () => void;
     onOpenNotes: () => void;
     onEditDuration: () => void;
+    onEditDate: () => void;
     onRefreshInsights: () => unknown;
   };
 };
@@ -83,6 +84,10 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                 <Ionicons name="create-outline" size={14} color={String(theme.colors.accentInk)} />
               </HapticPressable>
               <ReedText variant="caption" tone="muted">· {sets} {sets === 1 ? "set" : "sets"}</ReedText>
+              <HapticPressable accessibilityRole="button" accessibilityLabel="Edit workout date and time" onPress={actions.onEditDate} disabled={session.isWorking} style={styles.duration}>
+                <Ionicons name="calendar-outline" size={16} color={String(theme.colors.accentInk)} />
+                <ReedText variant="caption" tone="accent">{new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(session.timing.recordedStartedAt ?? session.timing.startedAt)}</ReedText>
+              </HapticPressable>
             </View>
           </View>
           <ReedIconButton accessibilityLabel="Back to workout" onPress={close} variant="ghost">

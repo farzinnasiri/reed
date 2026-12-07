@@ -5,7 +5,6 @@ import { ReedIconButton } from "@/components/ui/reed-icon-button";
 import { ReedSheet } from "@/components/ui/reed-sheet";
 import { ReedText } from "@/components/ui/reed-text";
 import { useReedTheme } from "@/design/provider";
-import { reedWorkoutReviewMetrics } from "@/design/system";
 import type { EffortKind } from "@/domains/workout/effort";
 
 export function EffortHelp({ kind }: { kind: EffortKind }) {
@@ -28,9 +27,8 @@ export function EffortHelp({ kind }: { kind: EffortKind }) {
         open={open}
         onBack={() => setOpen(false)}
         onDismiss={() => setOpen(false)}
-        heightFraction={reedWorkoutReviewMetrics.actionsFraction}
       >
-        <View style={{ padding: theme.spacing.gutter, gap: theme.spacing.md }}>
+        <View style={{ paddingTop: theme.spacing.xs, gap: theme.spacing.md }}>
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <ReedText variant="headline" style={{ flex: 1 }}>
               Effort

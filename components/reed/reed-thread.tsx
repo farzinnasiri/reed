@@ -4,7 +4,7 @@ import { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SCREEN_CONTENT_HORIZONTAL_MARGIN, reedThreadMetrics } from '@/design/system';
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { FlatList, Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { FlatList, Image, Platform, Pressable, StyleSheet, View, type KeyDownEvent } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useReedReducedMotion as useReducedMotion } from '@/design/use-reed-reduced-motion';
 import { ReedText } from '@/components/ui/reed-text';
@@ -15,9 +15,14 @@ import { formatMessageDate, isSameMessageDay } from './reed.presenter';
 import { styles } from './reed.styles';
 import type { ReedMessage, ReedRelatedSession } from './reed.types';
 import { ReplyText, WidgetEnter } from './thread/reply-reveal';
+import { ReedGeneratedUiView } from './widgets/registry';
 import { usePresenceActivity } from './presence/use-presence-activity';
 
-export type ReedThreadScroll = Pick<FlatList<ReedMessage>, 'scrollToEnd' | 'scrollToOffset'>;
+// The narrow shape both FlatList and Gorhom's BottomSheetFlatList satisfy.
+export type ReedThreadScroll = {
+  scrollToEnd: (params?: { animated?: boolean }) => void;
+  scrollToOffset: (params: { offset: number; animated?: boolean }) => void;
+};
 type ReedThreadList = ReedThreadScroll & Partial<Pick<FlatList<ReedMessage>, 'getScrollableNode'>>;
 
 function ReedThreadComponent({ layout, history, interaction, messages, scrollRef }: {
@@ -163,8 +168,8 @@ function ReedThreadComponent({ layout, history, interaction, messages, scrollRef
       // RN Web does not emit native drag callbacks for wheel/keyboard scrolling.
       onWheel: interruptFollowing,
       onTouchMove: interruptFollowing,
-      onKeyDown: (event: { key: string }) => {
-        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) interruptFollowing();
+      onKeyDown: (event: KeyDownEvent) => {
+        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.nativeEvent.key)) interruptFollowing();
       },
     } : {})}>
       <List
@@ -185,7 +190,7 @@ function ReedThreadComponent({ layout, history, interaction, messages, scrollRef
         // VirtualizedList's scrollToEnd includes measured footer space, but not container
         // paddingBottom. The jump button must leave the complete last reply above the fade.
         ListFooterComponent={<View style={{ height: contentPaddingBottom }} />}
-        ListHeaderComponent={hasMoreMessages ? <View style={{ alignItems: 'center', padding: 12 }}><ReedText tone="muted" variant="caption">{isLoadingOlder ? 'Loading earlier messages' : 'Earlier messages'}</ReedText></View> : null}
+        ListHeaderComponent={hasMoreMessages ? <View style={{ alignItems: 'center', padding: 12 }}><ReedText tone="muted" variant="caption">{isLoadingOlder ? 'Loading earlier messages' : 'Earlier messages'}</ReedText></View> : undefined}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         maxToRenderPerBatch={8}
         // Initial positioning and size changes never count as scrolling into history. Otherwise
@@ -319,13 +324,24 @@ function UserMessage({ fresh, message, offline, onRetry }: { fresh: boolean; mes
         <Pressable accessibilityRole={message.status === 'failed' ? 'button' : undefined} accessibilityLabel={message.status === 'failed' ? 'Retry unsent message' : undefined} disabled={message.status !== 'failed'} onPress={() => {  onRetry(); }}>
           <View style={[styles.messageBubble, { backgroundColor: theme.colors.surfaceRaised, opacity: message.status === 'failed' ? 0.6 : 1 }]}>
             <MessageAttachments attachments={message.attachments} />
-            {message.text.trim().length > 0 ? <ReedText variant="body">{message.text}</ReedText> : null}
+            {message.isShared ? <SharedText text={message.text} /> : message.text.trim().length > 0 ? <ReedText variant="body">{message.text}</ReedText> : null}
           </View>
         </Pressable>
         {message.reaction ? <View style={{ alignSelf: 'flex-end', paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.xxs, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceRaised }}><ReedText accessibilityLabel={`Reed reacted ${message.reaction}`} variant="caption">{message.reaction}</ReedText></View> : null}
         {message.status === 'failed' ? <ReedText tone="muted" variant="caption">Not sent · <ReedText tone="accent" variant="caption">Retry</ReedText></ReedText> : message.status === 'pending' && offline ? <ReedText tone="muted" variant="caption">Waiting for connection</ReedText> : null}
       </View>
     </Animated.View>
+  );
+}
+
+/** Something long handed to Reed from Settings: shown folded, with a label, so it doesn't fill the chat. */
+function SharedText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Pressable accessibilityHint={open ? 'Folds the shared text' : 'Shows all of the shared text'} accessibilityRole="button" onPress={() => setOpen(value => !value)} style={{ gap: 4 }}>
+      <ReedText tone="muted" variant="caption">Shared with Reed{open ? '' : ' · tap to read'}</ReedText>
+      <ReedText numberOfLines={open ? undefined : 4} variant="body">{text}</ReedText>
+    </Pressable>
   );
 }
 
@@ -385,6 +401,8 @@ function AssistantMessage({
       {messageText.trim().length > 0 ? <ReplyText text={messageText} /> : null}
 
       {message.widget ? <WidgetEnter fresh={fresh} message={message} /> : null}
+
+      {message.ui ? <ReedGeneratedUiView ui={message.ui} /> : null}
 
       {message.relatedSession && message.widget?.kind !== 'session_summary' ? (
         <RelatedSessionRow onOpen={() => onOpenSession(message.relatedSession!.sessionId)} session={message.relatedSession} />

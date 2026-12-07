@@ -14,6 +14,8 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type ViewInstance,
+  type ScrollViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Portal, PortalHost } from '@gorhom/portal';
@@ -60,9 +62,9 @@ export function MessageActions({
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const active = usePresenceActivity();
-  const trigger = useRef<View>(null);
-  const picker = useRef<View>(null);
-  const scroll = useRef<ScrollView>(null);
+  const trigger = useRef<ViewInstance>(null);
+  const picker = useRef<ViewInstance>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const [currentReaction, setCurrentReaction] = useState(reaction);
   const [highlighted, setHighlighted] = useState<number | null>(null);

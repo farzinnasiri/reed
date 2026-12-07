@@ -1,3 +1,4 @@
+import { sanitizeReedUi } from '@/reed-engine/ui/types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useConvexConnectionState, useMutation, useQuery } from 'convex/react';
 import { conversationFailureFeedback, createConversationFeedback } from './reed-feedback';
@@ -18,7 +19,6 @@ function getRenderMessageId(message: ServerReedMessage, lastUserNonce: string | 
 }
 
 export function useReedConversation() {
-  const globalSettings = useQuery(api.aiSettings.get, {});
   const now = useFiveMinuteNow();
   const presence = useQuery(api.reed.getPresence, { now });
   const history = useReedHistory(presence);
@@ -64,16 +64,18 @@ export function useReedConversation() {
         id: renderId,
         isAgentThinkingMessage,
         isCoachNote: rawSource === 'background_coach',
+        isShared: rawSource === 'shared',
         relatedSession: message.relatedSession ?? null,
         replies: message.replies,
         replyRecovery: message.replyRecovery,
         role: message.role,
         reaction: message.reaction,
         serverId: message._id,
-        source: rawSource === 'system' || rawSource === 'background_coach' ? 'typed' : (rawSource as ComposerSource),
+        source: rawSource === 'system' || rawSource === 'background_coach' || rawSource === 'shared' ? 'typed' : (rawSource as ComposerSource),
         status: message.status,
         text: message.content || (message.status === 'pending' ? '' : message.error ?? ''),
         widget: message.widget,
+        ui: sanitizeReedUi(message.ui) ?? undefined,
       };
     });
   }, [effectiveFetchedMessages]);
@@ -178,7 +180,6 @@ export function useReedConversation() {
 
   return {
     ...history,
-    globalSettings,
     presence,
     messages,
     isOffline: !connection.isWebSocketConnected,

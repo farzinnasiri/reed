@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { BodyViewer } from '@/components/body-3d/body-viewer';
 import { BODY_REGIONS, regionByLabel, type BodyPick } from '@/components/body-3d/contract';
@@ -31,7 +31,7 @@ export function BodyMap({ availableHeight, onChange, pain, sex, shape }: {
   const [selected, setSelected] = useState<BodyPain | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const editing = selected !== null;
-  const areaScroll = useRef<ScrollView>(null);
+  const areaScroll = useRef<ScrollViewInstance>(null);
   const points = Object.values(pain).map(point => selected?.area === point.area ? selected : point);
   if (selected && !pain[selected.area]) points.push(selected);
   const lowerDesired = listOpen ? reedOnboardingMetrics.bodyPickerHeight : Math.min(points.length * reedOnboardingMetrics.hit, reedOnboardingMetrics.bodySelectedHeight);

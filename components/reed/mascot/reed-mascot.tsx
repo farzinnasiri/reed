@@ -93,6 +93,7 @@ function ReedMascotComponent({ expression: fixedExpression = 'idle', mascot, siz
     let next = initial.frame;
     const pace = Math.max(0.1, speed.get());
     runtime.modify(current => {
+      'worklet';
       current.speed = pace;
       setMascotExpression(current, name, now, reduced, transitionMs.get());
       next = computeMascotFrame(current, now, reduced, bodyTravel, gaze);

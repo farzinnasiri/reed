@@ -11,6 +11,7 @@ import { WorkoutSwipeCard } from './workout-swipe-card';
 import { useRestCountdown } from './use-rest-countdown';
 import { useState } from 'react';
 import { reedSessionMetrics } from '@/design/system';
+import { RestAlertOptIn } from './rest-alert-opt-in';
 
 type RestViewProps = {
   errorMessage: string | null;
@@ -147,6 +148,7 @@ export function WorkoutExerciseRestView({
           {errorMessage}
         </ReedText>
       ) : null}
+      <RestAlertOptIn />
     </WorkoutSwipeCard>
   );
 }

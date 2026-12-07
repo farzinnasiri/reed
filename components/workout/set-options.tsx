@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef } from "react";
-import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Platform, StyleSheet, View, useWindowDimensions, type ViewInstance, type KeyDownEvent } from "react-native";
 import { ReedText } from "@/components/ui/reed-text";
 import { HapticPressable } from "@/components/ui/haptic-pressable";
 import { Reveal } from "@/components/ui/reveal";
@@ -182,7 +182,7 @@ function AngleRail({
   compact: boolean;
 }) {
   const { theme } = useReedTheme();
-  const rail = useRef<View>(null);
+  const rail = useRef<ViewInstance>(null);
   const width = useRef(0);
   const current = useRef(value);
   useEffect(() => {
@@ -261,24 +261,21 @@ function AngleRail({
         {...(Platform.OS === "web"
           ? {
               tabIndex: disabled ? -1 : 0,
-              onKeyDown: (event: {
-                key: string;
-                preventDefault: () => void;
-              }) => {
+              onKeyDown: (event: KeyDownEvent) => {
                 if (
                   !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
-                    event.key,
+                    event.nativeEvent.key,
                   )
                 )
                   return;
                 event.preventDefault();
                 choose(
-                  event.key === "Home"
+                  event.nativeEvent.key === "Home"
                     ? 0
-                    : event.key === "End"
+                    : event.nativeEvent.key === "End"
                       ? angles.length - 1
                       : angles.findIndex((angle) => angle === value) +
-                        (event.key === "ArrowRight" ? 1 : -1),
+                        (event.nativeEvent.key === "ArrowRight" ? 1 : -1),
                 );
               },
             }

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { ReedText } from '@/components/ui/reed-text';
@@ -34,7 +34,7 @@ export function ComposerMenu({ anchor, attachmentsDisabled, onClose, onPickCamer
     setPreviousOpen(visible);
     if (visible) setMounted(true);
   }
-  const menuRef = useRef<View>(null);
+  const menuRef = useRef<ViewInstance>(null);
   useComposerFocusRetention(menuRef, mounted);
   const [height, setHeight] = useState(reedComposerMetrics.menuRowHeight * 4 + theme.spacing.md);
   const opacity = useSharedValue(0);
@@ -74,7 +74,17 @@ export function ComposerMenu({ anchor, attachmentsDisabled, onClose, onPickCamer
   if (!mounted || !anchor) return null;
   const left = Math.max(theme.spacing.chromeGutter, Math.min(anchor.x, width - reedComposerMetrics.menuWidth - theme.spacing.chromeGutter));
   const top = Math.max(theme.spacing.chromeGutter, anchor.y - height - theme.spacing.xs);
-  function choose(action: () => void) { pendingAction.current = action; onClose(); }
+  function choose(action: () => void) {
+    if (Platform.OS === 'web') {
+      // File/camera inputs must open during the tap. Waiting for the menu's
+      // exit animation loses user activation in mobile browsers.
+      onClose();
+      action();
+      return;
+    }
+    pendingAction.current = action;
+    onClose();
+  }
   return (
     <View ref={menuRef} accessibilityViewIsModal style={[StyleSheet.absoluteFill, { pointerEvents: visible ? 'auto' : 'none', zIndex: 60 }]}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.scrim }, scrimStyle]} />

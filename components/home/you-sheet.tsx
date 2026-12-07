@@ -34,13 +34,21 @@ import { ProfileFacts } from './profile-facts';
 import { ProfileDetails } from './profile/profile-details';
 import { ProfileEditor, profileEditorTitle } from './profile/profile-editor';
 import { ProfileRow } from './profile/profile-row';
+import { ReedMemory } from './profile/reed-memory';
+import { CoachingControls, type CoachingHighlight } from './profile/coaching-controls';
 import type { ProfileEditorId, ProfileSection } from './profile/profile-contract';
 
-type YouSheetProps = { onClose: () => void; visible: boolean };
-const titles: Record<ProfileSection, string> = { body: 'Body', practices: 'Practices & priorities', training: 'Coaching & week', preferences: 'Preferences', account: 'Account' };
+type YouSheetProps = {
+  onClose: () => void;
+  visible: boolean;
+  /** Open straight on a section (e.g. from Reed's suggestion card), with a setting highlighted. */
+  initialSection?: ProfileSection;
+  highlight?: CoachingHighlight;
+};
+const titles: Record<ProfileSection, string> = { body: 'Body', practices: 'Practices & priorities', training: 'Coaching & week', coaching: 'How Reed coaches you', memory: 'What Reed knows', preferences: 'Preferences', account: 'Account' };
 
 /** One sheet, with a compact menu, section views and focused answer editors. */
-export function YouSheet({ onClose, visible }: YouSheetProps) {
+export function YouSheet({ onClose, visible, initialSection, highlight }: YouSheetProps) {
   const { theme, accentChoice, automaticAccent, setAutomaticAccent } = useReedTheme();
   const hapticPreference = useHapticPreference();
   const soundPreference = useSoundPreference();
@@ -59,6 +67,9 @@ export function YouSheet({ onClose, visible }: YouSheetProps) {
   const updateField = useMutation(api.onboarding.updateField);
   const deleteViewerData = useMutation(api.profiles.deleteViewerData);
   const [section, setSection] = useState<ProfileSection | 'overview'>('overview');
+  const [previousRequest, setPreviousRequest] = useState<ProfileSection | undefined>(undefined);
+  if (visible && initialSection !== previousRequest) { setPreviousRequest(initialSection); if (initialSection) setSection(initialSection); }
+  if (!visible && previousRequest !== undefined) setPreviousRequest(undefined);
   const [practiceTab, setPracticeTab] = useState<'practices' | 'priorities'>('practices');
   const [editor, setEditor] = useState<{ id: ProfileEditorId; draft: Draft } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,10 +133,11 @@ export function YouSheet({ onClose, visible }: YouSheetProps) {
   }
   function handleNotificationToggle(enabled: boolean) {
     void runAction(async () => {
-      await updateNotifications({ enabled });
-      if (!enabled) { await pushDevice.disable('user_disabled'); return; }
+      if (!enabled) { await updateNotifications({ enabled }); await pushDevice.disable('user_disabled'); return; }
       const status = await pushDevice.enable();
+      if (status === 'permission_denied') return;
       if (status !== 'registered') throw new Error(notificationRegistrationMessage(status ?? 'failed'));
+      await updateNotifications({ enabled });
     });
   }
 
@@ -143,8 +155,14 @@ export function YouSheet({ onClose, visible }: YouSheetProps) {
     {data === undefined ? <View style={{ flexDirection: 'row', gap: theme.spacing.sm, paddingVertical: theme.spacing.lg }}><ActivityIndicator color={String(theme.colors.accent)} /><ReedText tone="secondary">Loading profile.</ReedText></View>
       : data?.trainingProfile.onboarding ? <ProfileFacts profileData={data} onOpen={open} /> : <ReedText tone="secondary">Your training profile is unavailable. Close this sheet and try again.</ReedText>}
     <View style={{ marginTop: theme.spacing.sm }}>
+      <ProfileRow title="How Reed coaches you" icon="megaphone-outline" detail="Push, language, depth, warmth, check-ins" onPress={() => open('coaching')} />
+      <ProfileRow title="What Reed knows" icon="bookmark-outline" detail="His picture of you, his notes, and what used to be true" onPress={() => open('memory')} />
       <ProfileRow title="Preferences" icon="options-outline" detail={`${reedAccentPalettes[accentChoice === 'automatic' ? automaticAccent : accentChoice].label} · Coach updates`} onPress={() => open('preferences')} />
       <ProfileRow title="Account" icon="person-outline" detail="Name, sign out and account controls" onPress={() => open('account')} />
+    </View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.xs, marginTop: theme.spacing.lg }}>
+      <ReedText variant="micro" tone="muted">Made by</ReedText>
+      <Image source={require('../../assets/brand/ooof-labs/ooof-labs-white-512.png')} accessibilityLabel="ooof labs" resizeMode="contain" style={{ width: 144, height: 144 * 173 / 573 }} />
     </View>
   </View>;
   const preferences = <View style={{ gap: theme.spacing.xl }}>
@@ -164,7 +182,10 @@ export function YouSheet({ onClose, visible }: YouSheetProps) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
         <ReedButton label="Hear Reed" variant="secondary" disabled={!soundPreference.ready || !soundPreference.enabled} onPress={() => previewSound('saved')} />
         <ReedButton label="Hear workout" variant="secondary" disabled={!soundPreference.ready || !soundPreference.enabled} onPress={() => previewSound('workoutComplete')} />
+        <ReedButton label="Hear rest" variant="secondary" disabled={!soundPreference.ready || !soundPreference.enabled} onPress={() => previewSound('restComplete')} />
       </View>
+      {/* Required by the sounds' CC BY 4.0 licence. See assets/sounds/README.md. */}
+      <ReedText tone="muted" variant="caption">Sounds by Google, from Material Design, CC BY 4.0.</ReedText>
     </View>
     <View style={{ gap: theme.spacing.sm }}>
       <ReedText variant="bodyStrong">Start countdown</ReedText>
@@ -206,7 +227,7 @@ export function YouSheet({ onClose, visible }: YouSheetProps) {
       </Animated.View>
       {editor ? <ProfileEditor key={editor.id} editor={editor.id} initialDraft={editor.draft} bodyHeight={bodyHeight} onSave={save} render={pane} />
         : pane(<>
-          {isOverview ? overview : section === 'preferences' ? preferences : section === 'account' ? account : data ? <ProfileDetails section={section as ProfileSection} data={data} onEdit={edit} onGoals={openGoals} practiceTab={practiceTab} onPracticeTab={setPracticeTab} /> : null}
+          {isOverview ? overview : section === 'coaching' ? <CoachingControls highlight={highlight} onWorking={setIsWorking} /> : section === 'memory' ? <ReedMemory onWorking={setIsWorking} /> : section === 'preferences' ? preferences : section === 'account' ? account : data ? <ProfileDetails section={section as ProfileSection} data={data} onEdit={edit} onGoals={openGoals} practiceTab={practiceTab} onPracticeTab={setPracticeTab} /> : null}
           {error ? <ReedText accessibilityLiveRegion="polite" tone="danger" style={{ marginTop: theme.spacing.md }}>{error}</ReedText> : null}
         </>)}
     </View>
@@ -230,7 +251,7 @@ function notificationStatusText(preferences: { enabled: boolean } | null | undef
   return 'Not set up on this phone.';
 }
 function notificationRegistrationMessage(status: string) {
-  if (status === 'permission_denied') return 'Notifications are blocked for Reed. Enable them in Android settings, then try again.';
+  if (status === 'permission_denied') return 'Coach updates are off on this phone. You can still read updates in Reed.';
   if (status === 'missing_project_id') return 'This build is missing its Expo project id.';
   if (status === 'unavailable_platform' || status === 'unavailable_web') return 'Push notifications are not available on this platform.';
   return 'Reed could not register this phone for push notifications.';

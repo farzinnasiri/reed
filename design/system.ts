@@ -21,11 +21,12 @@ export const reedMessageActionMetrics = { targetSize: 44, moreSize: 32, emojiSiz
 
 export const reedComposerMetrics = {
   control: 40,
-  inputFontSize: 16,
-  inputLineHeight: 22,
-  inputMaxLines: 5,
+  inputFontSize: 17,
+  inputLineHeight: 24,
+  inputExpandedMinLines: 1,
+  inputMaxLines: 8,
+  inputInset: 4,
   sessionRest: 56,
-  sessionFocused: 44,
   sessionLive: 112,
   radius: 28,
   multilineRadius: 24,
@@ -55,7 +56,7 @@ export const reedProfileMetrics = { maxWidth: 640, detailFraction: .88, avatar: 
 export const reedSessionMetrics = { panelPeekFraction: .56, panelPeekMin: 280, panelPeekBase: 180, panelGlanceBody: 190, panelFullBase: 400, panelExerciseRow: 64, panelSetRow: 44, dock: 88, exerciseDock: 128, compactExerciseDock: 96, compactHeight: 740, recap: 96, drawn: 96, hit: 44, sheetMascot: 56, sheetFraction: 0.88, handle: 24 } as const;
 
 export const reedWorkoutReviewMetrics = {
-  artwork: 64, swipeAction: 88, wheelRow: 44, wheelRows: 5, editorFraction: .78, actionsFraction: .5,
+  artwork: 64, swipeAction: 88, wheelRow: 44, wheelRows: 5,
 } as const;
 
 export const reedExerciseImageMetrics = {

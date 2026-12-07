@@ -3,7 +3,7 @@ import { HapticPressable } from '@/components/ui/haptic-pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type ViewStyle, type TextInputProps } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type ViewStyle, type TextInputProps, type ScrollViewInstance } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { ReedText } from '@/components/ui/reed-text';
 import * as haptics from '@/design/haptics';
@@ -361,7 +361,7 @@ type RulerProps = {
 export function Ruler({ caption, fallback, format, labelEvery, labelFormat, max, min, onChange, tickEvery, tickGap = 12, value }: RulerProps) {
   const { theme } = useReedTheme();
   const pickerFeedback = usePickerHaptics();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const [width, setWidth] = useState(0);
   const count = max - min + 1;
   const clampIndex = (index: number) => Math.max(0, Math.min(count - 1, index));

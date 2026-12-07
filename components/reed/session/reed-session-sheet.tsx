@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, TextInput, View } from "react-native";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, View, type TextInputInstance, type ViewInstance } from "react-native";
 import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +12,7 @@ import { useReedTheme } from "@/design/provider";
 import * as haptics from "@/design/haptics";
 import { reedMotion } from "@/design/motion";
 import type { ReedMessageContext } from "@/convex/reedSessionContext";
+import { useComposerLayout } from "../use-composer-layout";
 import { ReedComposer, type ComposerMenuAnchor } from "../reed-composer";
 import { ReedThread, type ReedThreadScroll } from "../reed-thread";
 import { PresenceRow } from "../presence-row";
@@ -111,10 +112,13 @@ function SessionConversation({
   const insets = useSafeAreaInsets();
   const conversation = useSharedReedConversation();
   const owner = useSharedComposerDraft();
-  const input = useRef<TextInput>(null),
-    root = useRef<View>(null),
+  const input = useRef<TextInputInstance>(null),
+    root = useRef<ViewInstance>(null),
     scroll = useRef<ReedThreadScroll>(null);
   const [focused, setFocused] = useState(false);
+  const [contentHeight, setContentHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [presenceHeight, setPresenceHeight] = useState(0);
   const draftLevel = getReedDraftLevel(owner.seed.text);
   const [reading, setReading] = useState(false);
   const [menu, setMenu] = useState<ComposerMenuAnchor | null>(null);
@@ -140,6 +144,7 @@ function SessionConversation({
   const attachments = owner.attachments;
   const voice = owner.voice;
   const voiceState = {
+    ...voice.state,
     error: voice.state.error,
     status: voice.state.status,
     transcript:
@@ -150,6 +155,7 @@ function SessionConversation({
           : "",
     voiceLevel: voice.state.voiceLevel,
   };
+  const composerLayout = useComposerLayout(focused, owner.seed.text, attachments.attachments.length, voiceState.capture);
   const messages = useMemo(
     () =>
       conversation.messages.filter(
@@ -203,6 +209,7 @@ function SessionConversation({
     presence.state === "speaking" ||
     reading;
   function send(text: string, source: "typed" | "voice" | "quick-action") {
+    if (!voice.canSend()) return false;
     const id = conversation.sendPrompt(
       text,
       source,
@@ -217,13 +224,18 @@ function SessionConversation({
     presence.receive();
     haptics.light();
     setSpentStarters(true);
+    voice.reset();
     owner.replace("", "typed");
     attachments.clearAttachments();
-    voice.reset();
     return true;
   }
+  const sendRef = useRef(send);
+  useLayoutEffect(() => {
+    sendRef.current = send;
+  });
   const widgetActions = useMemo(
     () => ({
+      sendReply: (text: string) => sendRef.current(text, "quick-action") !== false,
       openQuickLog: (preset: string | null) => setQuickLog({ preset }),
       openWorkout: close,
       openSession: (sessionId: string) => {
@@ -243,7 +255,8 @@ function SessionConversation({
   );
   return (
     <ReedWidgetActionsProvider value={widgetActions}>
-      <View ref={root} style={{ flex: 1 }}>
+      <View ref={root} onLayout={e => setContentHeight(e.nativeEvent.layout.height)} style={{ flex: 1 }}>
+        <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)}>
         <View
           style={{
             flexDirection: "row",
@@ -304,6 +317,7 @@ function SessionConversation({
             {context.whisper}
           </ReedText>
         ) : null}
+        </View>
         <ReedThread
           layout={{ sheet: true, bottom: theme.spacing.md, top: 0 }}
           history={{
@@ -331,6 +345,7 @@ function SessionConversation({
             paddingBottom: insets.bottom + theme.spacing.xs,
           }}
         >
+          <View onLayout={e => setPresenceHeight(e.nativeEvent.layout.height)}>
           <PresenceRow
             placement="sheet"
             suggestions={chips.map((chip) => ({ id: chip.label, ...chip }))}
@@ -344,7 +359,10 @@ function SessionConversation({
               scroll.current?.scrollToEnd({ animated: false });
             }}
           />
+          </View>
           <ReedComposer
+            layout={composerLayout}
+            maxCardHeight={contentHeight ? Math.max(0, contentHeight - headerHeight - presenceHeight - insets.bottom - theme.spacing.xs * 2 - 48) : undefined}
             inputRef={input}
             attachments={{
               items: attachments.attachments,
@@ -382,6 +400,10 @@ function SessionConversation({
               start: () => void voice.start(),
               stop: () => void voice.stop(),
               retry: () => void voice.retry(),
+              discard: id => void voice.discard(id),
+              retryClip: id => void voice.retry(id),
+              retryStorage: () => void voice.retryStorage(),
+              retryUnresolved: () => void voice.retryUnresolved(),
             }}
           />
         </View>

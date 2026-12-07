@@ -1,4 +1,5 @@
-import { WorkoutDurationEditor } from './workout-duration';
+import { endWorkoutActivity } from '@/lib/live-activity/sync';
+import { WorkoutTimingEditor, type TimingEdit } from './workout-duration';
 import { normalizeMetricValueForField } from '@/domains/workout/metric-formatting';
 import { clampSeconds, getRestSnapshot } from '@/domains/workout/rest';
 import { SessionDockMascot } from '@/components/reed/session/session-dock-mascot';
@@ -70,7 +71,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     at: number;
   } | null>(null);
   const beforeSwap = useRef<ReedSwapSnapshot | null>(null);
-  const [durationOpenedAt, setDurationOpenedAt] = useState<number | null>(null);
+  const [timingEdit, setTimingEdit] = useState<TimingEdit | null>(null);
   const panelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (panelTimer.current) clearTimeout(panelTimer.current); }, []);
   // Sheets open once the session panel has settled, so the two never fight over the stage.
@@ -83,7 +84,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     setConfirmedSwap(null);
   }, []);
   const insets = useSafeAreaInsets();
-  const { session, restPermissionDenied } = useWorkoutSessionRuntime();
+  const { session } = useWorkoutSessionRuntime();
   const whisper = useQuery(
     api.reed.getSessionWhisper,
     committedSet && session
@@ -221,9 +222,11 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       await updateSessionNotes({ notes, sessionId });
       haptics.saved();
       setIsSessionNotesOpen(false);
+      return true;
     } catch (error) {
       haptics.warning();
       setErrorMessage(getErrorMessage(error));
+      return false;
     } finally {
       setIsSavingSessionNotes(false);
     }
@@ -462,8 +465,15 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     }
 
     const sessionId = session.session.sessionId;
+    const loggedSets = session.timeline.reduce((total: number, row: { setCount: number }) => total + row.setCount, 0);
     await runMutation(async () => {
       if (durationSeconds !== undefined) await setSessionDuration({ sessionId, durationSeconds });
+      // Queued before the session disappears, so the Lock Screen keeps a "Workout saved" card instead
+      // of the activity just vanishing. An empty session is deleted, so it gets no card.
+      if (loggedSets > 0) {
+        const seconds = durationSeconds ?? (Date.now() - session.session.startedAt) / 1000;
+        void endWorkoutActivity({ minutes: Math.max(1, Math.round(seconds / 60)) });
+      }
       const result = await finishSession({});
       const totalSets =
         session?.timeline.reduce((total: number, row: { setCount: number }) => total + row.setCount, 0) ?? 0;
@@ -648,10 +658,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
         <TimelinePage
           activeRestCard={null}
           contentTopInset={contentTopInset}
-          errorMessage={
-            errorMessage ??
-            (restPermissionDenied ? 'Enable notifications to get rest alerts when the app is in the background.' : null)
-          }
+          errorMessage={errorMessage}
           exercises={null}
           isWorking={isTimelineMutationPending}
           timeline={[]}
@@ -706,17 +713,14 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     ? `${captureCard.exerciseName} · set ${captureCard.currentSetNumber}`
     : (restCard?.exerciseName ?? liveCardioCard?.exerciseName ?? null);
   const lastSetAt = latestSetTime(session.timeline);
-  const discardsOnFinish = session.timeline.length === 0 || (session.session.fromPlan && lastSetAt === null);
+  const discardsOnFinish = !liveCardioCard && (session.timeline.length === 0 || (session.session.fromPlan && lastSetAt === null));
 
   const renderWorkoutPage = (targetPage: WorkoutPage) =>
     targetPage === 'timeline' ? (
       <TimelinePage
         activeRestCard={restRuntime}
         contentTopInset={contentTopInset}
-        errorMessage={
-          errorMessage ??
-          (restPermissionDenied ? 'Enable notifications to get rest alerts when the app is in the background.' : null)
-        }
+        errorMessage={errorMessage}
         exercises={{
           onDeleteSet: handleDeleteSet,
           onOpenExercise: handleSelectExercise,
@@ -834,8 +838,9 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     overlays: (
       <>
         {addExerciseSheet}
-        <WorkoutDurationEditor openedAt={durationOpenedAt} onClose={() => setDurationOpenedAt(null)} timing={{ ...session.session }} />
+        <WorkoutTimingEditor editing={timingEdit} onClose={() => setTimingEdit(null)} timing={{ ...session.session }} />
         <FinishSessionSheet
+          sessionId={session.session.sessionId}
           discardsOnFinish={discardsOnFinish}
           exerciseCount={session.timeline.length}
           fromPlan={session.session.fromPlan}
@@ -848,6 +853,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           startedAt={session.session.startedAt}
         />
         <WorkoutSessionNotesSheet
+          sessionId={session.session.sessionId}
           initialNotes={session.session.userNotes ?? ''}
           isOpen={isSessionNotesOpen}
           isSaving={isSavingSessionNotes}
@@ -892,7 +898,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           actions={{
             onFinish: () => { controls.close(); afterPanel(() => setIsFinishOpen(true)); },
             onOpenNotes: () => { controls.close(); afterPanel(() => setIsSessionNotesOpen(true)); },
-            onEditDuration: () => { controls.close(); afterPanel(() => setDurationOpenedAt(Date.now())); },
+            onEditDuration: () => { controls.close(); afterPanel(() => setTimingEdit({ part: 'duration', openedAt: Date.now() })); },
+            onEditDate: () => { controls.close(); afterPanel(() => setTimingEdit({ part: 'date', openedAt: Date.now() })); },
             onRefreshInsights: refreshSessionInsights,
           }}
         />

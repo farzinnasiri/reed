@@ -1,4 +1,5 @@
 import { AppState, Platform } from 'react-native';
+import { appPermissionCoordinator } from './permission-runtime';
 
 export type ScheduledAlertPermissionStatus = 'granted' | 'permission_denied' | 'unavailable';
 export type ScheduledAlertStatus = 'scheduled' | 'expired' | ScheduledAlertPermissionStatus;
@@ -7,6 +8,8 @@ export type ScheduledAlertDefinition<Payload> = {
   androidChannelId: string;
   androidChannelName: string;
   foregroundManaged?: boolean;
+  /** iOS only. `timeSensitive` needs the matching entitlement in app.config.ts. */
+  iosInterruptionLevel?: 'active' | 'timeSensitive';
   sound: 'default' | string | null;
   vibrationPattern?: number[];
   buildContent: (payload: Payload) => {
@@ -20,7 +23,6 @@ type NotificationPermissionStatus = Awaited<ReturnType<NotificationModule['getPe
 
 let configuredNotificationHandler = false;
 let notificationsModulePromise: Promise<NotificationModule | null> | null = null;
-let appNotificationPermissionRequest: Promise<ScheduledAlertPermissionStatus> | null = null;
 const activeNotificationIdsByChannel = new Map<string, string>();
 
 function logScheduledAlert(message: string, details?: Record<string, unknown>) {
@@ -90,16 +92,40 @@ export async function ensureScheduledAlertPermissionsAsync<Payload>(
     });
   }
 
-  return requestNotificationPermissionsAsync(Notifications);
+  // Scheduling, restoration and lifecycle effects may check access, never ask.
+  return getAppNotificationPermissionStatusAsync();
 }
 
-export async function requestAppNotificationPermissionsAsync(): Promise<ScheduledAlertPermissionStatus> {
-  if (appNotificationPermissionRequest) {
-    return appNotificationPermissionRequest;
-  }
-
-  appNotificationPermissionRequest = requestAppNotificationPermissionsOnceAsync();
-  return appNotificationPermissionRequest;
+/** Explicit alerts opt-in only. Callers must not use this during registration or scheduling. */
+export async function requestAppNotificationPermissionsAsync(
+  context: 'coach_updates' | 'rest_timer' = 'coach_updates',
+): Promise<ScheduledAlertPermissionStatus> {
+  const Notifications = await getNotificationsModule();
+  if (!Notifications) return 'unavailable';
+  const granted = await appPermissionCoordinator.ensure('notifications', {
+    get: async () => {
+      const permission = await Notifications.getPermissionsAsync();
+      return { ...permission, granted: isNotificationPermissionGranted(permission) };
+    },
+    request: async () => {
+      // Android 13 needs a channel before requesting notification access.
+      // This generic channel is also used for remote coach updates.
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('reed-updates-v1', {
+          importance: Notifications.AndroidImportance.DEFAULT,
+          name: 'Reed updates',
+          sound: 'default',
+        });
+      }
+      const permission = await Notifications.requestPermissionsAsync({
+        ios: { allowAlert: true, allowBadge: false, allowSound: true },
+      });
+      return { ...permission, granted: isNotificationPermissionGranted(permission) };
+    },
+    explainRetry: Platform.OS === 'android',
+    context,
+  });
+  return granted ? 'granted' : 'permission_denied';
 }
 
 export async function scheduleBackgroundAlertAsync<Payload>({
@@ -130,6 +156,7 @@ export async function scheduleBackgroundAlertAsync<Payload>({
       body: content.body,
       sound: definition.sound ?? false,
       title: content.title,
+      interruptionLevel: definition.iosInterruptionLevel,
       data: { foregroundManaged: definition.foregroundManaged === true },
     },
     trigger: {
@@ -171,6 +198,7 @@ export async function showImmediateBackgroundAlertAsync<Payload>({
       body: content.body,
       sound: definition.sound ?? false,
       title: content.title,
+      interruptionLevel: definition.iosInterruptionLevel,
     },
     trigger: null,
   });
@@ -219,39 +247,14 @@ function isNotificationPermissionGranted(permission: NotificationPermissionStatu
   return permission.granted || (permission.ios?.status ?? 0) >= 2;
 }
 
-async function requestNotificationPermissionsAsync(
-  Notifications: NotificationModule,
-): Promise<ScheduledAlertPermissionStatus> {
-  const permission = await Notifications.getPermissionsAsync();
-  if (isNotificationPermissionGranted(permission)) {
-    return 'granted';
-  }
-
-  if (!permission.canAskAgain) {
-    return 'permission_denied';
-  }
-
-  const requested = await Notifications.requestPermissionsAsync({
-    ios: {
-      allowAlert: true,
-      allowBadge: false,
-      allowSound: true,
-    },
-  });
-
-  return isNotificationPermissionGranted(requested) ? 'granted' : 'permission_denied';
-}
-
-async function requestAppNotificationPermissionsOnceAsync(): Promise<ScheduledAlertPermissionStatus> {
+/** A fresh, non-prompting status check, including iOS provisional/ephemeral access. */
+export async function getAppNotificationPermissionStatusAsync(): Promise<ScheduledAlertPermissionStatus> {
   const Notifications = await getNotificationsModule();
   if (!Notifications) {
     return 'unavailable';
   }
 
-  const handlerReady = await configureNotificationHandlerOnce();
-  if (!handlerReady) {
-    return 'unavailable';
-  }
-
-  return requestNotificationPermissionsAsync(Notifications);
+  await configureNotificationHandlerOnce();
+  return isNotificationPermissionGranted(await Notifications.getPermissionsAsync())
+    ? 'granted' : 'permission_denied';
 }

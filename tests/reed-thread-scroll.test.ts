@@ -59,6 +59,7 @@ test('reply commits and layout scrolls follow without animation frames, while ge
     './message-actions': {},
     './reed.styles': { styles: {} },
     './thread/reply-reveal': {},
+    './widgets/registry': { ReedGeneratedUiView: () => null },
     './presence/use-presence-activity': { usePresenceActivity: () => true },
   });
   // Render the production scroll owner, replacing the native list and unrelated row UI only.
@@ -171,6 +172,7 @@ test('a phone can leave the bottom after scrolling back to the latest turn', asy
     './message-actions': {},
     './reed.styles': { styles: {} },
     './thread/reply-reveal': {},
+    './widgets/registry': { ReedGeneratedUiView: () => null },
     './presence/use-presence-activity': { usePresenceActivity: () => false },
   });
   const messages: ReedMessage[] = [

@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from '@/lib/analytics';
-import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { Dimensions, Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type ViewInstance } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, withDelay } from 'react-native-reanimated';
 import { useReedReducedMotion as useReducedMotion } from '@/design/use-reed-reduced-motion';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -26,6 +26,8 @@ import { ReedText } from '@/components/ui/reed-text';
 import { ComposerMenu } from './composer-menu';
 import { WorkoutMenu } from './workout-menu';
 import { ReedComposer, type ComposerMenuAnchor } from './reed-composer';
+import { composerKeyboardLift } from './composer-layout';
+import { useComposerLayout } from './use-composer-layout';
 import { ReedDock } from './reed-dock';
 import { ReedImageEditor } from './reed-image-editor';
 import { PresenceMascot } from './presence-mascot';
@@ -70,8 +72,11 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<ComposerMenuAnchor | null>(null);
   const [isYouOpen, setIsYouOpen] = useState(false);
+  const [youRequest, setYouRequest] = useState<{ section: 'coaching'; highlight: { setting: 'push' | 'language' | 'depth' | 'warmth' | 'checkIns'; value: string | number } } | null>(null);
   const [isWorkoutMenuOpen, setIsWorkoutMenuOpen] = useState(false);
   const windowSize = useWindowDimensions();
+  const stageRef = useRef<ViewInstance>(null);
+  const [stageOriginY, setStageOriginY] = useState(0);
   const [stageSize, setStageSize] = useState({ height: 0, width: 0 });
   const [isReadingHistory, setIsReadingHistory] = useState(false);
   const [heroSlot, setHeroSlot] = useState<{ centerY: number; size: number } | null>(null);
@@ -82,7 +87,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const todayScrollY = useSharedValue(0);
   const scrollRef = useRef<ReedThreadScroll | null>(null);
   const sharedDraft = useSharedComposerDraft();
-  const composerInputRef = useRef<TextInput>(null);
+  const composerInputRef = useRef<TextInputInstance>(null);
   const composerDraftSeed = sharedDraft.seed;
   const [composerDockHeight, setComposerDockHeight] = useState(0);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -124,11 +129,14 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   } = useSharedReedConversation();
   const { reset: resetVoice, retry: retryVoice, start: startVoice, state: speechState, stop: stopVoice } = sharedDraft.voice;
   const [previousVoiceError, setPreviousVoiceError] = useState(speechState.error);
+  // Failed clips and storage show as the composer's warm retry/discard marks; only a failed start needs words.
+  const visibleVoiceRecovery = Boolean(speechState.storageError) || speechState.jobs.some(job => job.status === 'failed' || job.status === 'overflow');
   if (previousVoiceError !== speechState.error) {
     setPreviousVoiceError(speechState.error);
-    if (speechState.error) setVoiceToastMessage(speechState.error);
+    if (speechState.error && !visibleVoiceRecovery) setVoiceToastMessage(speechState.error);
   }
   const voiceState = useMemo(() => ({
+    ...speechState,
     error: speechState.error,
     status: speechState.status,
     transcript: speechState.status === 'transcribing'
@@ -137,7 +145,12 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
         ? speechState.error ?? 'Could not transcribe audio.'
         : '',
     voiceLevel: speechState.voiceLevel,
-  }), [speechState.error, speechState.status, speechState.voiceLevel]);
+  }), [speechState]);
+
+  const composerLayout = useComposerLayout(isComposerFocused, composerDraftSeed.text, attachments.length, voiceState.capture);
+  const handleHeroLayout = useCallback((centerY: number, size: number) => {
+    setHeroSlot(current => current?.centerY === centerY && current.size === size ? current : { centerY, size });
+  }, []);
 
   const topChromeHeight = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
   const contentTopPadding = topChromeHeight + TOP_CHROME_FADE_HEIGHT;
@@ -171,13 +184,16 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     if (open) touchPresence();
     lookAt(open ? 'pulse' : 'center');
   }, [lookAt, touchPresence]);
+  const screenHeight = Dimensions.get('screen').height;
+  const stageBottom = stageOriginY + (stageSize.height || windowSize.height);
+  const settledKeyboardLift = Platform.OS === 'web' ? 0 : composerKeyboardLift(keyboardHeight, screenHeight, stageBottom, insets.bottom, Platform.OS === 'android' ? ANDROID_KEYBOARD_COMPOSER_CLEARANCE : 0);
   const todayKeyboardLift = Platform.OS === 'android' && keyboardHeight > 0
-    ? Math.max(0, keyboardHeight - insets.bottom) + ANDROID_KEYBOARD_COMPOSER_CLEARANCE
+    ? settledKeyboardLift
     : 0;
   const keyboardLift = useDerivedValue(() => {
     if (Platform.OS === 'web') return 0;
     const height = -keyboard.height.get();
-    return height > 0 ? Math.max(0, height - insets.bottom) + (Platform.OS === 'android' ? ANDROID_KEYBOARD_COMPOSER_CLEARANCE : 0) : 0;
+    return composerKeyboardLift(height, screenHeight, stageBottom, insets.bottom, Platform.OS === 'android' ? ANDROID_KEYBOARD_COMPOSER_CLEARANCE : 0);
   });
   const composerBottomPadding = insets.bottom + theme.spacing.xs;
   const dockClearance = composerDockHeight > 0
@@ -187,6 +203,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const presenceClearance = PRESENCE_ROW_HEIGHT + theme.spacing.md;
   useEffect(() => {
     const showSubscriptions = [
+      KeyboardEvents.addListener('keyboardWillShow', event => setKeyboardHeight(event.height)),
       KeyboardEvents.addListener('keyboardDidShow', event => {
         setKeyboardHeight(event.height);
       }),
@@ -194,6 +211,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     const hideSubscriptions = [
       KeyboardEvents.addListener('keyboardDidHide', () => {
         setKeyboardHeight(0);
+        setIsComposerFocused(false);
       }),
     ];
 
@@ -256,9 +274,9 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   }, [onYouOpened, openYou]);
 
   function clearComposerState() {
+    resetVoice();
     sharedDraft.replace('', 'typed');
     clearAttachments();
-    resetVoice();
   }
 
   function handleComposerDraftChange(text: string) {
@@ -271,6 +289,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   }
 
   function sendTyped(text: string) {
+    if (!sharedDraft.voice.canSend()) return false;
     if (sharedDraft.getSnapshot().source === 'voice') return sendVoiceDraft(text);
     const sentId = sendPrompt(text, 'typed', readyAttachmentIds);
     if (sentId) {
@@ -289,6 +308,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   }
 
   function sendVoiceDraft(text: string) {
+    if (!sharedDraft.voice.canSend()) return false;
     const sentId = sendPrompt(text, 'voice', readyAttachmentIds);
     if (sentId) {
       presence.receive();
@@ -317,6 +337,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
       clearComposerState();
       enterChat();
     }
+    return Boolean(sentId);
   }
 
   function openSession() {
@@ -341,8 +362,19 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     setQuickLogPresetKey(presetKey);
     setIsQuickLogOpen(true);
   }, []);
+  // Generated UI answers go through the same path as a tapped reply chip.
+  const sendSuggestionRef = useRef(sendSuggestion);
+  useLayoutEffect(() => {
+    sendSuggestionRef.current = sendSuggestion;
+  });
   const widgetActions = useMemo<ReedWidgetActions>(
-    () => ({ openQuickLog, openSession: openLinkedSession, openWorkout }),
+    () => ({
+      openQuickLog,
+      openSession: openLinkedSession,
+      openWorkout,
+      sendReply: text => sendSuggestionRef.current(text),
+      openCoaching: (setting, value) => { setYouRequest({ section: 'coaching', highlight: { setting: setting as 'push', value } }); setIsYouOpen(true); },
+    }),
     [openLinkedSession, openQuickLog, openWorkout],
   );
 
@@ -352,6 +384,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const todayStyle = useAnimatedStyle(() => ({ opacity: 1 - todayExit.get(), transform: [{ translateY: reduceMotion ? 0 : todayExit.get() * reedMotion.today.exitY }] }));
   function handleStageLayout(event: LayoutChangeEvent) {
     const { height, width } = event.nativeEvent.layout;
+    stageRef.current?.measureInWindow((_x, y) => setStageOriginY(y));
     setStageSize(current => (current.height === height && current.width === width ? current : { height, width }));
   }
 
@@ -377,7 +410,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   return (
     <ReedWidgetActionsProvider value={widgetActions}>
       <View style={styles.root} onTouchStart={presence.touch}>
-        <Animated.View onLayout={handleStageLayout} style={[styles.stage, stageStyle]}>
+        <Animated.View ref={stageRef} onLayout={handleStageLayout} style={[styles.stage, stageStyle]}>
           <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }]}>
             <ReedGlowField sleeping={presence.sleeping} semanticState={presence.state} scrollY={todayScrollY} state={presence.sharedState} wordAt={presence.wordAt} receivedAt={presence.receivedAt} width={stageWidth} height={stageHeight} heroY={isTodayMode ? heroAnchor?.cy ?? stageHeight * 0.35 : null} />
           </View>
@@ -399,7 +432,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
           {isTodayMode || isTodayMounted ? (
             <Animated.View style={[StyleSheet.absoluteFill, styles.todayLayer, todayStyle, { pointerEvents: isTodayMode ? 'auto' : 'none' }]}>
               <TodayView
-                layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight + theme.spacing.xs, scrollY: todayScrollY, onHeroLayout: (centerY, size) => setHeroSlot(current => (current?.centerY === centerY && current.size === size ? current : { centerY, size })) }}
+                layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight + theme.spacing.xs, scrollY: todayScrollY, onHeroLayout: handleHeroLayout }}
                 disabled={Boolean(pendingRunId)}
                 displayName={displayName}
                 note={todayNote}
@@ -407,16 +440,18 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
                 onAsk={sendSuggestion}
                 quickActions={quickActions ?? []}
                 history={{ available: threadMessages.length > 0, open: () => { presence.touch(); enterChat(); } }}
+                onReadNote={() => { presence.touch(); enterChat(); }}
                 activity={{ activeSession: activeWorkout !== null, hasTrainingHistory: threadMessages.some(message => !!message.relatedSession), timeZone: conversationPresence?.timeZone }}
               />
             </Animated.View>
           ) : null}
 
-          {!isTodayMode && mode ? <Animated.View style={[threadStyle, { position: 'absolute', top: topChromeHeight, left: theme.spacing.gutter, zIndex: 2 }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to Today" onPress={() => {  presence.touch(); enterToday(); }} style={({ pressed }) => [{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xxs }, getTapScaleStyle(pressed)]}>
+          {!isTodayMode && mode ? <Animated.View style={[threadStyle, { position: 'absolute', top: topChromeHeight, left: columnLeft + theme.spacing.gutter, zIndex: 2 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to Today" onPress={() => {  presence.touch(); enterToday(); }} style={({ pressed }) => [{ minHeight: 44, paddingHorizontal: theme.spacing.sm, borderRadius: theme.radii.pill, backgroundColor: theme.colors.canvas, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xxs }, getTapScaleStyle(pressed)]}>
               <Ionicons name="chevron-back" size={16} color={String(theme.colors.inkSecondary)} /><ReedText variant="caption" tone="secondary">Today</ReedText>
             </Pressable>
           </Animated.View> : null}
+
 
           <Animated.View style={[styles.threadBottomFade, threadStyle, presenceRowStyle]}>
             <LinearGradient
@@ -442,11 +477,15 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
 
           {mode ? (
             <PresenceMascot
+              keyboardOpen={keyboardHeight > 0}
+              editing={isComposerFocused || composerLayout.mode === 'recording'}
+              headerBottom={topChromeHeight}
               corner={cornerAnchor}
               state={presence.state}
               onTalk={() => { presence.touch(); composerInputRef.current?.focus(); }}
               hero={heroAnchor}
               keyboardLift={keyboardLift}
+              keyboardProgress={keyboard.progress}
               mascot={presence.mascot}
               placement={isTodayMode ? 'hero' : 'corner'}
               scrollY={todayScrollY}
@@ -457,7 +496,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             keyboardLift={keyboardLift}
             bottomPadding={composerBottomPadding}
             hasOpenSession={activeWorkout !== null}
-            focused={isComposerFocused}
+            mode={composerLayout.mode}
             onHeightChange={nextHeight => {
               if (nextHeight > 0 && nextHeight !== composerDockHeight) {
                 setComposerDockHeight(nextHeight);
@@ -470,12 +509,17 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             }}
           >
             <ReedComposer
+              layout={composerLayout}
+              maxCardHeight={Math.max(0, stageHeight - settledKeyboardLift - composerBottomPadding - 6 - topChromeHeight - 24)}
               attachments={{ items: attachments, preparing: isPreparingAttachments, error: lastAttachmentError, remove: removeAttachment }}
               draft={{ seed: composerDraftSeed, change: handleComposerDraftChange, send: sendTyped }}
               inputRef={composerInputRef}
               interaction={{ focused: isComposerFocused, menuOpen: isMenuOpen, focus: handleComposerFocusChange, openMenu }}
               waiting={Boolean(pendingRunId)}
-              voice={{ state: voiceState, retry: () => void retryVoice(), start: () => void startVoice(), stop: () => void stopVoice() }}
+              voice={{ state: voiceState, retry: () => void retryVoice(),
+                discard: id => void sharedDraft.voice.discard(id),
+                retryClip: id => void sharedDraft.voice.retry(id),
+                retryStorage: () => void sharedDraft.voice.retryStorage(), retryUnresolved: () => void sharedDraft.voice.retryUnresolved(), start: () => void startVoice(), stop: () => void stopVoice() }}
             />
           </ReedDock>
         </Animated.View>
@@ -516,7 +560,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
           visible={isWorkoutMenuOpen}
         />
         <QuickLogSheet onClose={() => setIsQuickLogOpen(false)} presetKey={quickLogPresetKey} visible={isQuickLogOpen} />
-        <YouSheet onClose={() => setIsYouOpen(false)} visible={isYouOpen} />
+        <YouSheet onClose={() => { setIsYouOpen(false); setYouRequest(null); }} visible={isYouOpen} initialSection={youRequest?.section} highlight={youRequest?.highlight ?? null} />
       </View>
     </ReedWidgetActionsProvider>
   );

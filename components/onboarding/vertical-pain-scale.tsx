@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type KeyDownEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -68,9 +68,9 @@ export function VerticalPainScale({ area, value, height, onPreview, onChange }: 
         accessibilityValue={{ min: 0, max: 4, now: value ?? undefined, text: value === null ? 'Choose severity' : PAIN_LABELS[value] }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={event => choose((value ?? 0) + (event.nativeEvent.actionName === 'increment' ? 1 : -1))}
-        {...(Platform.OS === 'web' ? { tabIndex: 0, 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': 4, 'aria-valuenow': value ?? undefined, 'aria-valuetext': value === null ? 'Choose severity' : PAIN_LABELS[value], onKeyDown: (event: { key: string; preventDefault: () => void }) => {
-          if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault(); choose(event.key === 'Home' ? 0 : event.key === 'End' ? 4 : (value ?? 0) + (event.key === 'ArrowUp' ? 1 : -1));
+        {...(Platform.OS === 'web' ? { tabIndex: 0, 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': 4, 'aria-valuenow': value ?? undefined, 'aria-valuetext': value === null ? 'Choose severity' : PAIN_LABELS[value], onKeyDown: (event: KeyDownEvent) => {
+          if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.nativeEvent.key)) return;
+          event.preventDefault(); choose(event.nativeEvent.key === 'Home' ? 0 : event.nativeEvent.key === 'End' ? 4 : (value ?? 0) + (event.nativeEvent.key === 'ArrowUp' ? 1 : -1));
         } } : {})}
         style={{ height, width: metrics.severityWidth }}>
         <View style={[styles.track, { top: metrics.severityInset, bottom: metrics.severityInset, backgroundColor: theme.colors.lineStrong, pointerEvents: 'none' }]} />

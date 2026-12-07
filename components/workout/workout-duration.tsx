@@ -1,6 +1,6 @@
 import * as haptics from '@/design/haptics';
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -12,6 +12,7 @@ import { ReedSheet } from '@/components/ui/reed-sheet';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { DurationWheel } from './duration-wheel';
+import { SessionDatePicker } from './session-date-picker';
 import { reedWorkoutReviewMetrics } from '@/design/system';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
@@ -23,77 +24,193 @@ import { useCompactElapsedLabel } from './use-compact-elapsed-label';
 export type WorkoutTiming = {
   sessionId: Id<'liveSessions'>;
   startedAt: number;
+  recordedStartedAt?: number;
   endedAt?: number;
   manualDurationSeconds?: number;
 };
-export function WorkoutDuration({
+export type TimingPart = 'date' | 'duration';
+export type TimingEdit = { part: TimingPart; openedAt: number };
+
+/** Date and duration are separate facts with separate edits: when you trained, and for how long. */
+export function WorkoutTimingRows({
   timing,
   fallback,
-  variant = 'bodyStrong',
-  onEdit,
 }: {
-  timing?: WorkoutTiming;
+  timing: WorkoutTiming;
   fallback: string;
-  variant?: 'bodyStrong' | 'stat';
-  onEdit?: () => void;
 }) {
-  const { theme } = useReedTheme();
-  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  const [editing, setEditing] = useState<TimingEdit | null>(null);
   const live = useCompactElapsedLabel(
-    timing &&
-      timing.endedAt === undefined &&
-      timing.manualDurationSeconds === undefined
+    timing.endedAt === undefined && timing.manualDurationSeconds === undefined
       ? timing.startedAt
       : undefined,
   );
-  const label =
-    timing?.manualDurationSeconds !== undefined
+  const duration =
+    timing.manualDurationSeconds !== undefined
       ? formatCompactDuration(timing.manualDurationSeconds)
-      : timing?.endedAt !== undefined
+      : timing.endedAt !== undefined
         ? formatCompactDuration(sessionDurationSeconds(timing, timing.endedAt))
         : (live ?? fallback);
+  const start = timing.recordedStartedAt ?? timing.startedAt;
+  return (
+    <View>
+      <TimingRow
+        label="Date"
+        value={formatStart(start)}
+        accessibilityLabel={`Edit workout date and start time, ${formatStart(start)}`}
+        onPress={() => setEditing({ part: 'date', openedAt: Date.now() })}
+      />
+      <TimingRow
+        label={timing.manualDurationSeconds !== undefined ? 'Duration · adjusted' : 'Duration'}
+        value={duration}
+        accessibilityLabel={`Edit workout duration, ${duration}`}
+        onPress={() => setEditing({ part: 'duration', openedAt: Date.now() })}
+      />
+      <WorkoutTimingEditor timing={timing} editing={editing} onClose={() => setEditing(null)} />
+    </View>
+  );
+}
+
+function TimingRow({
+  label,
+  value,
+  accessibilityLabel,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  const { theme } = useReedTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        {
+          minHeight: 56,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.spacing.md,
+          paddingVertical: theme.spacing.xs,
+        },
+        getTapScaleStyle(pressed),
+      ]}
+    >
+      <ReedText tone="secondary" variant="caption" style={{ width: 96 }}>
+        {label}
+      </ReedText>
+      <ReedText variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
+        {value}
+      </ReedText>
+      <ReedText tone="accent" variant="caption">
+        Edit
+      </ReedText>
+    </Pressable>
+  );
+}
+
+function formatStart(timestamp: number) {
+  return new Intl.DateTimeFormat('en', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(timestamp);
+}
+
+/** One sheet per part, so each opens at the size its own content needs. */
+export function WorkoutTimingEditor({
+  timing,
+  editing,
+  onClose,
+}: {
+  timing: WorkoutTiming;
+  editing: TimingEdit | null;
+  onClose: () => void;
+}) {
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Edit workout duration, ${label}`}
-        disabled={!timing}
-        onPress={onEdit ?? (() => setOpenedAt(Date.now()))}
-        style={({ pressed }) => [
-          {
-            minHeight: 52,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: theme.spacing.md,
-          },
-          getTapScaleStyle(pressed),
-        ]}
-      >
-        <View style={{ flex: 1, gap: theme.spacing.xxs }}>
-          <ReedText tone="secondary" variant="caption">
-            Duration
-            {timing?.manualDurationSeconds !== undefined ? ' · adjusted' : ''}
-          </ReedText>
-          <ReedText variant={variant}>{label}</ReedText>
-        </View>
-        {timing ? (
-          <ReedText tone="accent" variant="bodyStrong">
-            Edit
-          </ReedText>
-        ) : null}
-      </Pressable>
-      {timing && !onEdit ? (
-        <WorkoutDurationEditor
-          timing={timing}
-          openedAt={openedAt}
-          onClose={() => setOpenedAt(null)}
-        />
-      ) : null}
+      <WorkoutDateEditor
+        timing={timing}
+        openedAt={editing?.part === 'date' ? editing.openedAt : null}
+        onClose={onClose}
+      />
+      <WorkoutDurationEditor
+        timing={timing}
+        openedAt={editing?.part === 'duration' ? editing.openedAt : null}
+        onClose={onClose}
+      />
     </>
   );
 }
 
-export function WorkoutDurationEditor({
+function WorkoutDateEditor({
+  timing,
+  openedAt,
+  onClose,
+}: {
+  timing: WorkoutTiming;
+  openedAt: number | null;
+  onClose: () => void;
+}) {
+  const { theme } = useReedTheme();
+  const save = useMutation(api.liveSessions.setSessionTiming);
+  const operation = useUserOperation(
+    'workout.date',
+    'Could not save the workout date. Try again.',
+  );
+  const [startedAt, setStartedAt] = useState(timing.recordedStartedAt ?? timing.startedAt);
+  const [previousOpening, setPreviousOpening] = useState<number | null>(null);
+  if (openedAt !== previousOpening) {
+    setPreviousOpening(openedAt);
+    if (openedAt !== null) {
+      setStartedAt(timing.recordedStartedAt ?? timing.startedAt);
+      operation.clearError();
+    }
+  }
+  const inFuture = startedAt > (openedAt ?? 0);
+  async function commit() {
+    const result = await operation.run(() =>
+      save({ sessionId: timing.sessionId, startedAt }),
+    );
+    if (result.status === 'success') {
+      haptics.saved();
+      onClose();
+    } else if (result.status === 'error') haptics.warning();
+  }
+  return (
+    <ReedSheet open={openedAt !== null} onDismiss={onClose} scrollable>
+      <View style={{ gap: theme.spacing.lg, paddingTop: theme.spacing.xs }}>
+        <View style={{ gap: theme.spacing.xxs }}>
+          <ReedText variant="title">Date and time</ReedText>
+          <ReedText tone="secondary" variant="caption">
+            When this workout started. Sets keep their place in it.
+          </ReedText>
+        </View>
+        <SessionDatePicker value={startedAt} maximum={openedAt ?? timing.startedAt} onChange={setStartedAt} />
+        {inFuture ? <ReedText tone="danger" variant="caption">Choose a date and time in the past.</ReedText> : null}
+        {operation.errorMessage ? (
+          <ReedText tone="danger" variant="caption">{operation.errorMessage}</ReedText>
+        ) : null}
+        <View style={{ gap: theme.spacing.xs }}>
+          <ReedButton
+            hapticTap
+            label={operation.isWorking ? 'Saving…' : 'Save date'}
+            disabled={inFuture || operation.isWorking}
+            onPress={() => void commit()}
+          />
+          <ReedButton label="Cancel" variant="quiet" disabled={operation.isWorking} onPress={onClose} />
+        </View>
+      </View>
+    </ReedSheet>
+  );
+}
+
+function WorkoutDurationEditor({
   timing,
   openedAt,
   onClose,
@@ -154,20 +271,8 @@ export function WorkoutDurationEditor({
     } else if (result.status === 'error') haptics.warning();
   }
   return (
-    <ReedSheet
-      open={openedAt !== null}
-      onDismiss={onClose}
-      heightFraction={reedWorkoutReviewMetrics.editorFraction}
-    >
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingVertical: theme.spacing.lg,
-          paddingHorizontal: theme.spacing.gutter,
-          gap: theme.spacing.lg,
-        }}
-        keyboardShouldPersistTaps="handled"
-      >
+    <ReedSheet open={openedAt !== null} onDismiss={onClose}>
+      <View style={{ paddingTop: theme.spacing.xs, gap: theme.spacing.lg }}>
         <View
           style={{
             flexDirection: 'row',
@@ -271,7 +376,7 @@ export function WorkoutDurationEditor({
         />
         <ReedButton
           hapticTap
-          label="Save duration"
+          label={operation.isWorking ? 'Saving…' : 'Save duration'}
           disabled={!valid || operation.isWorking}
           onPress={() => void commit(duration)}
         />
@@ -290,7 +395,7 @@ export function WorkoutDurationEditor({
         {operation.errorMessage ? (
           <ReedText tone="danger">{operation.errorMessage}</ReedText>
         ) : null}
-      </ScrollView>
+      </View>
     </ReedSheet>
   );
 }

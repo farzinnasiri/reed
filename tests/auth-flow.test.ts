@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { SignInFutureResource } from '@clerk/shared/types';
+import type { SignInFutureResource, SignUpFutureResource } from '../components/home/auth-flow';
 import { finishEmailSignIn, sendRecoveryCode } from '../components/home/auth-flow';
 
 function resource(status: SignInFutureResource['status'], calls: string[]) {
@@ -93,5 +93,5 @@ function socialFixture(calls: string[]) {
     isTransferable: false,
     create: async ({ transfer }: { transfer: boolean }) => { assert.equal(transfer, true); calls.push('transfer'); status = 'complete'; return { error: null }; },
     finalize: async () => { calls.push('finalize-up'); return { error: null }; },
-  } as unknown as import('@clerk/shared/types').SignUpFutureResource };
+  } as unknown as SignUpFutureResource };
 }

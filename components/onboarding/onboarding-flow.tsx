@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -127,7 +127,7 @@ function OnboardingContent({ flow, onComplete, onSignIn, welcomeOnly, replayIntr
   const [columnWidth, setColumnWidth] = useState(COLUMN_MAX_WIDTH);
   const [reaction, setReaction] = useState<Reaction | null>(null);
   const reactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const contentScroll = useRef<ScrollView>(null);
+  const contentScroll = useRef<ScrollViewInstance>(null);
   const revealAnswer = useCallback(() => contentScroll.current?.scrollToEnd({ animated: !reduced }), [reduced]);
   const beforeNext = useRef<(() => void) | null>(null);
 

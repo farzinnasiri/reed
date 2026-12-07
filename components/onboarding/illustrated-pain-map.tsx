@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii, reedOnboardingMetrics } from '@/design/system';
 import type { BodyPain } from './draft';
@@ -26,7 +26,7 @@ export function NeutralBodyFigure({ height, view, pain, selected, onPick }: {
   onPick: (pick: Pick<BodyPain, 'area' | 'view' | 'x' | 'y'>) => void;
 }) {
   const { theme } = useReedTheme();
-  const figureRef = useRef<View>(null);
+  const figureRef = useRef<ViewInstance>(null);
   const colors = [theme.colors.inkMuted, theme.colors.successInk, theme.colors.dataWarm, theme.colors.bodyPainStrong, theme.colors.bodyPainHigh];
   const scale = height / ATLAS.frameHeight;
   const width = ATLAS.frameWidth * scale;

@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 import type { Id } from '@/convex/_generated/dataModel';
@@ -16,6 +16,7 @@ import type { ReedMessage, ReedQuickAction } from '../reed.types';
 import { ReedWidgetView } from '../widgets/registry';
 import { styles as columnStyles } from '../reed.styles';
 import { splitCoachNote } from './today-content';
+import { MarkdownText, previewBlocks } from '../markdown-text';
 import { daypartTitle, type GreetingContext } from './greeting';
 import { useGreeting } from './use-greeting';
 import { TodayCardView } from './today-cards';
@@ -42,6 +43,8 @@ type TodayViewProps = {
   onAsk: (prompt: string) => void;
   quickActions: ReedQuickAction[];
   history: { available: boolean; open: () => void };
+  /** Opens the chat, where a long coach note can be read in full. */
+  onReadNote?: () => void;
   activity: { activeSession: boolean; hasTrainingHistory: boolean; timeZone?: string };
   /** Called once with the face the greeting calls for, so Reed can wear it. Keep it stable. */
   onGreetingFace?: (expression: MascotExpression) => void;
@@ -62,6 +65,7 @@ export function TodayView({
   history,
   activity,
   onGreetingFace,
+  onReadNote,
 }: TodayViewProps) {
   const { bottomInset, onHeroLayout, scrollY, topInset } = layout;
   const { theme } = useReedTheme();
@@ -80,7 +84,15 @@ export function TodayView({
   const onScroll = useAnimatedScrollHandler(event => {
     scrollY.value = event.contentOffset.y;
   });
-  const slotRef = useRef<View>(null);
+  const [heroLayout, setHeroLayout] = useState({ stack: 0, area: 0, content: 0, slot: 0, size: 0 });
+  const placeHeroPart = useCallback((part: 'stack' | 'area' | 'content' | 'slot', y: number, size?: number) => {
+    setHeroLayout(current => current[part] === y && (size === undefined || size === current.size)
+      ? current : { ...current, [part]: y, ...(size === undefined ? {} : { size }) });
+  }, []);
+  useLayoutEffect(() => {
+    if (heroLayout.size <= 0) return;
+    onHeroLayout(heroLayout.stack + heroLayout.area + heroLayout.content + heroLayout.slot + heroLayout.size / 2, heroLayout.size);
+  }, [heroLayout, onHeroLayout]);
 
   const { cards, dismiss } = useTodayCards();
   // A coach note brings its own widget (or its session); older notes only link the session.
@@ -116,13 +128,8 @@ export function TodayView({
     }
     return greeting ? { body: greeting.subheader, title: greeting.emoji ? `${greeting.header} ${greeting.emoji}` : greeting.header } : null;
   }, [greeting, hour, name, note]);
-  // Measured, not read from `onLayout`: on web `onLayout` fires for size changes only, and the slot
-  // moves whenever the content around it (the session card) changes size.
-  const measureHero = useCallback(() => {
-    slotRef.current?.measureInWindow((_x, y, _width, height) => {
-      if (height > 0) onHeroLayout(y + scrollY.get() + height / 2, height);
-    });
-  }, [onHeroLayout, scrollY]);
+  // Sum authored layout offsets in the scroll content. Window measurements sample the animated
+  // presentation position during keyboard collapse and feed that movement back into the mascot.
   const suggestions = useMemo(() => selectHomeSuggestions({ hour, weekday: clock.weekday, activeSession: activity.activeSession, trainedToday: pulse?.week.days[(clock.weekday + 6) % 7] === 'done', activeDays: pulse?.week.count ?? 0, targetDays: pulse?.week.target ?? null, hasTrainingHistory: activity.hasTrainingHistory || (pulse?.week.count ?? 0) > 0, hasGoal: !!pulse?.nearestGoal }, seed), [activity.activeSession, activity.hasTrainingHistory, clock.weekday, hour, pulse, seed]);
   const contextual = suggestions.map(item => ({ ...item, prompt: quickActions.find(action => action.id === item.id)?.prompt ?? item.prompt }));
   // A coach note's actual answers stay first; contextual starters fill remaining places.
@@ -138,13 +145,11 @@ export function TodayView({
         { paddingBottom: bottomInset, paddingHorizontal: theme.spacing.gutter, paddingTop: topInset },
       ]}
       keyboardShouldPersistTaps="handled"
-      onContentSizeChange={measureHero}
-      onLayout={measureHero}
       onScroll={onScroll}
       scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
     >
-      <View onLayout={measureHero} style={styles.stack}>
+      <View onLayout={e => placeHeroPart('stack', e.nativeEvent.layout.y)} style={styles.stack}>
         {history.available ? (
           <Pressable
             accessibilityRole="button"
@@ -156,23 +161,19 @@ export function TodayView({
             <ReedText variant="caption" tone="secondary">History</ReedText>
           </Pressable>
         ) : null}
-        <Animated.View onLayout={measureHero} style={[styles.heroArea, { paddingVertical: theme.spacing.xl }]}>
-          <View style={styles.heroContent}>
+        <Animated.View onLayout={e => placeHeroPart('area', e.nativeEvent.layout.y)} style={[styles.heroArea, { paddingVertical: theme.spacing.xl }]}>
+          <View onLayout={e => placeHeroPart('content', e.nativeEvent.layout.y)} style={styles.heroContent}>
             <View
               collapsable={false}
-              onLayout={measureHero}
-              ref={slotRef}
+              onLayout={e => placeHeroPart('slot', e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
               style={{ alignSelf: 'center', height: heroSize, width: heroSize }}
             />
 
-            {content ? <HeroText body={content.body} title={content.title} /> : null}
+            {content ? <HeroText body={content.body} title={content.title} markdown={Boolean(note)} onReadMore={onReadNote} /> : null}
           </View>
         </Animated.View>
 
-        <Animated.View
-          onLayout={measureHero}
-          style={styles.actions}
-        >
+        <Animated.View style={styles.actions}>
           {noteWidget ? (
             <WidgetSlot>
               <ReedWidgetView related={note?.relatedSession ?? null} widget={noteWidget} disclosure={disclosure('note')} />
@@ -204,16 +205,27 @@ export function TodayView({
 
 // The title and body rise in when they first appear: on mount for a coach note, a moment later for
 // the greeting, which waits for what was said recently and for the week.
-function HeroText({ body, title }: { body: string | null; title: string }) {
+// Home has room for a few lines; a longer note shows its start and links to the chat.
+const NOTE_PREVIEW_CHARACTERS = 260;
+
+function HeroText({ body, title, markdown, onReadMore }: { body: string | null; title: string; markdown: boolean; onReadMore?: () => void }) {
   const { theme } = useReedTheme();
   const titleEntry = useEntryAnimation({ delay: reedMotion.today.titleDelayMs, translateY: 8, spring: 'smooth' });
   const bodyEntry = useEntryAnimation({ delay: reedMotion.today.bodyDelayMs, translateY: 8, spring: 'smooth' });
+  const preview = body && markdown ? previewBlocks(body, NOTE_PREVIEW_CHARACTERS) : null;
   return (
     <>
       <Animated.View style={[{ gap: theme.spacing.xs }, titleEntry]}>
-        {title ? <ReedText style={styles.centered} variant="display">{title}</ReedText> : null}
+        {title ? <ReedText style={styles.centered} variant="display">{title.replace(/\*\*/g, '')}</ReedText> : null}
       </Animated.View>
-      {body ? <Animated.View style={bodyEntry}><ReedText style={[styles.centered, styles.body]} tone="secondary" variant="voice">{body}</ReedText></Animated.View> : null}
+      {body ? <Animated.View style={[bodyEntry, styles.body, { gap: theme.spacing.sm }]}>
+        {preview ? <MarkdownText align="center" blocks={preview.blocks} /> : <ReedText style={styles.centered} tone="secondary" variant="voice">{body}</ReedText>}
+        {preview?.cut && onReadMore ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Read the rest in the chat" hitSlop={8} onPress={onReadMore} style={({ pressed }) => [styles.readMore, getTapScaleStyle(pressed)]}>
+            <ReedText tone="accent" variant="bodyStrong">Read the rest</ReedText>
+          </Pressable>
+        ) : null}
+      </Animated.View> : null}
     </>
   );
 }
@@ -233,6 +245,11 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: 10,
+  },
+  readMore: {
+    alignSelf: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
   },
   centered: {
     textAlign: 'center',

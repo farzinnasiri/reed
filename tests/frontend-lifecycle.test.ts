@@ -80,6 +80,7 @@ test('muting a running rest timer replaces its notification without changing the
   const onPermissionDenied = () => {};
   const { useRestBackgroundAlerts } = platformModule<typeof import('../components/workout/use-rest-background-alerts')>(
     'components/workout/use-rest-background-alerts.ts', {
+      'react-native': { Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
       '@/design/sound-feedback': { useSoundPreference: () => ({ ready: true, enabled: soundEnabled }) },
       '@/lib/rest-alert-definition': { restCompleteAlert: { sound: 'rest.wav' }, silentRestCompleteAlert: { sound: null } },
       '@/lib/rest-timer-alerts': { ensureRestTimerAlertPermissionsAsync: async () => 'granted' },
@@ -110,60 +111,40 @@ test('muting a running rest timer replaces its notification without changing the
   assert.deepEqual(cleared, ['1', '2']);
 });
 
-test('speech reset rejects late transcripts; repeated stop transcribes once', async () => {
+test('speech discard rejects late transcripts; repeated stop transcribes once', async () => {
   const result = deferred<{ text: string }>();
   const texts: string[] = [];
   let transcriptions = 0;
   const recordingStates: boolean[] = [];
-  const recorder = { stop: async () => {} };
+  const recorder = { id: 'synthetic-recorder', getStatus: () => ({ isRecording: true }) };
   const getToken = async () => 'test-token';
   const { useSpeechDraft } = platformModule<typeof import('../lib/speech/use-speech-draft')>(
-    'lib/speech/use-speech-draft.ts',
-    {
-      '@clerk/expo': { useAuth: () => ({ getToken }) },
+    'lib/speech/use-speech-draft.ts', {
+      '@clerk/expo': { useAuth: () => ({ getToken, userId: 'synthetic-account', isSignedIn: true }) },
+      'react-native': { Platform: { OS: 'web' }, AccessibilityInfo: { announceForAccessibility() {} }, AppState: { addEventListener: () => ({ remove() {} }) } },
       '@/design/sounds': { soundPolicy: { setRecording: (_owner: symbol, value: boolean) => recordingStates.push(value) } },
-      'expo-audio': {
-        RecordingPresets: { HIGH_QUALITY: {} },
-        useAudioRecorder: () => recorder,
-        useAudioRecorderState: () => ({}),
-      },
+      'expo-audio': { RecordingPresets: { HIGH_QUALITY: {} }, useAudioRecorder: () => recorder, useAudioRecorderState: () => ({}) },
+      './journal-storage': { createSpeechJournalStorage: () => ({ load: async () => null, save: async () => {}, retain: async (_id: string, audio: unknown) => audio, remove: async () => {} }) },
       './audio-recording': {
-        startLocalSpeechRecording: async () => 1,
+        startLocalSpeechRecording: async () => ({ id: 'capture', recorderId: recorder.id, startedAt: Date.now(), preparedUri: null }),
         stopLocalSpeechRecording: async () => ({ uri: 'test', durationMs: 1000, mimeType: 'audio/mp4' }),
-        clearLocalSpeechRecording: async () => {},
       },
-      './transcription-api': {
-        transcribeLocalSpeechRecording: () => {
-          transcriptions++;
-          return result.promise;
-        },
-      },
+      './transcription-api': { transcribeLocalSpeechRecording: () => { transcriptions++; return result.promise; } },
     },
   );
   let voice!: ReturnType<typeof useSpeechDraft>;
   const onText = (text: string) => texts.push(text);
-  function Voice() {
-    voice = useSpeechDraft('chat', onText);
-    return null;
-  }
+  function Voice() { voice = useSpeechDraft('chat', onText); return null; }
   const root = createRoot(document.getElementById('root')!);
   await act(async () => root.render(createElement(Voice)));
-  await act(async () => {
-    await Promise.all([voice.start(), voice.start()]);
-  });
-  let stopping!: Promise<void>;
-  await act(async () => {
-    stopping = voice.stop();
-    void voice.stop();
-  });
+  await act(async () => { await Promise.all([voice.start(), voice.start()]); });
+  await act(async () => { await Promise.all([voice.stop(), voice.stop()]); });
   assert.equal(transcriptions, 1);
   assert.deepEqual(recordingStates, [true, false]);
-  await act(async () => voice.reset());
+  assert.equal(await voice.reset(), false);
+  await act(async () => voice.discard(voice.state.jobs[0].id));
   assert.equal(voice.state.status, 'idle');
-  await act(async () => {
-    result.resolve({ text: 'Obsolete draft' });
-    await stopping;
-  });
+  await act(async () => { result.resolve({ text: 'Obsolete draft' }); });
   assert.deepEqual(texts, []);
   assert.equal(voice.state.status, 'idle');
   await act(async () => root.unmount());
@@ -197,12 +178,14 @@ test('production composer provider isolates meter updates from text subscribers'
   const { ReedComposerDraftProvider, useSharedComposerDraft, useComposerVoiceLevel } = platformModule<
     typeof import('../components/reed/reed-composer-context')
   >('components/reed/reed-composer-context.tsx', {
+    '@clerk/expo': { useAuth: () => ({ userId: 'synthetic-account' }) },
     './use-reed-attachments': { useReedAttachments: () => attachments },
     '@/lib/speech/use-speech-draft': {
       useSpeechDraft: () => {
         const [level, setLevel] = React.useState(0);
         changeLevel = setLevel;
         return {
+          changeText: command,
           reset: command,
           retry: command,
           start: command,

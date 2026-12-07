@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -9,22 +10,26 @@ import {
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
-import { usePulse } from '@/components/home/pulse/use-pulse';
+import type { PulseData } from '@/components/home/pulse/use-pulse';
 import type { MascotController } from '@/components/reed/mascot';
 import { SessionDockMascot } from '@/components/reed/session/session-dock-mascot';
 import { LiveDot } from '@/components/ui/live-dot';
 import { ReedText } from '@/components/ui/reed-text';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
-import { getTapScaleStyle } from '@/design/motion';
+import { getTapScaleStyle, reedSprings } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { reedSessionMetrics, reedWorkoutReviewMetrics } from '@/design/system';
 import { suggestSessionDuration } from '@/domains/workout/session-duration';
 import { useUserOperation } from '@/lib/use-user-operation';
 import { groupByWeek } from './history-weeks';
-import { historyPeriodRange, type HistoryPeriod } from './history-period';
+import { historyPeriodRange, historyWeekStartDay, type HistoryPeriod } from './history-period';
 import { DockFrame } from './session-dock';
 import { DOCK_HEIGHT } from './session-dock.styles';
 import { SessionRecap } from './session-recap';
@@ -81,13 +86,21 @@ export function WorkoutHistoryScreen({
   const [entryType, setEntryType] = useState<'all' | 'workouts' | 'quick'>(
     'all',
   );
+  const [weekOffset, setWeekOffset] = useState(0);
+  const clockNow = useFiveMinuteNow();
   const [period, setPeriod] = useState<HistoryPeriod>('week');
   const [actionSession, setActionSession] = useState<EndedSummary | null>(null);
   const { session } = useWorkoutSessionRuntime();
-  const pulse = usePulse();
-  const range = useMemo(() => historyPeriodRange(period, now), [period, now]);
-  const history = useWorkoutHistory(selectedEndedSessionId, range);
+  const range = useMemo(() => historyPeriodRange(period, now, weekOffset), [period, now, weekOffset]);
+  const selectedWeek = useMemo(() => historyPeriodRange('week', now, weekOffset), [now, weekOffset]);
+  const trainingWeek = useQuery(api.home.getTrainingWeek, { weekStartDay: historyWeekStartDay(selectedWeek.since ?? now), now: clockNow });
   const list = useRef<FlatList<HistoryItem>>(null);
+  const moveWeek = useCallback((direction: number) => {
+    setWeekOffset(offset => Math.min(0, offset + direction));
+    setPeriod('week');
+  }, []);
+  useEffect(() => { list.current?.scrollToOffset({ offset: 0, animated: false }); }, [weekOffset]);
+  const history = useWorkoutHistory(selectedEndedSessionId, range);
   const {
     sessions,
     hasMore,
@@ -218,6 +231,7 @@ export function WorkoutHistoryScreen({
   };
   const changePeriod = (value: HistoryPeriod) => {
     setPeriod(value);
+    if (value === 'week') setWeekOffset(0);
     resetScroll();
   };
   const openDelete = useCallback(
@@ -256,10 +270,11 @@ export function WorkoutHistoryScreen({
     sessionId: Id<'liveSessions'>,
     value: string,
   ) {
-    await notes.run(async () => {
+    const result = await notes.run(async () => {
       await updateNotes({ sessionId, notes: value });
       setIsSessionNotesOpen(false);
     });
+    return result.status === 'success';
   }
 
   if (selectedEndedSessionId) {
@@ -329,7 +344,6 @@ export function WorkoutHistoryScreen({
               lastSetAt,
               suggestedSeconds,
               timeline: ended.timeline,
-              timeRange: formatTimeRange(ended.startedAt, endedAt),
               timing: {
                 sessionId: selectedEndedSessionId,
                 startedAt: ended.startedAt,
@@ -345,9 +359,6 @@ export function WorkoutHistoryScreen({
                   : null,
               loading: endedSessionInsights === undefined,
             }}
-            mascot={
-              <SessionDockMascot hidden={false} mascot={mascot} size={96} />
-            }
             mascotController={mascot}
             celebrate={justFinishedId === selectedEndedSessionId}
             actions={{
@@ -366,6 +377,7 @@ export function WorkoutHistoryScreen({
         ),
       overlays: ended ? (
         <WorkoutSessionNotesSheet
+          sessionId={selectedEndedSessionId}
           initialNotes={ended.userNotes ?? ''}
           isOpen={isSessionNotesOpen}
           isSaving={notes.isWorking}
@@ -405,59 +417,36 @@ export function WorkoutHistoryScreen({
         }}
         onEndReachedThreshold={0.7}
         ListHeaderComponent={
-          <View style={{ gap: theme.spacing.md }}>
-            {pulse ? <TrainingWeek week={pulse.week} /> : null}
-            <HistoryFilter
-              value={entryType}
-              onChange={changeType}
-              filled
-              options={[
-                {
-                  value: 'all',
-                  label: 'All',
-                  accessibilityLabel: 'Show all training',
-                },
-                {
-                  value: 'workouts',
-                  label: 'Workouts',
-                  accessibilityLabel: 'Show workouts',
-                },
-                {
-                  value: 'quick',
-                  label: 'Quick logs',
-                  accessibilityLabel: 'Show quick logs',
-                },
-              ]}
+          <View style={{ gap: theme.spacing.lg, paddingBottom: theme.spacing.xs }}>
+            <WeekCard
+              week={trainingWeek}
+              offset={weekOffset}
+              since={selectedWeek.since ?? now}
+              onMove={moveWeek}
             />
-            <View style={{ gap: theme.spacing.xxs }}>
+            <View style={{ gap: theme.spacing.sm }}>
               <HistoryFilter
+                value={entryType}
+                onChange={changeType}
+                options={[
+                  { value: 'all', label: 'All', accessibilityLabel: 'Show all training' },
+                  { value: 'workouts', label: 'Workouts', accessibilityLabel: 'Show workouts' },
+                  { value: 'quick', label: 'Quick logs', accessibilityLabel: 'Show quick logs' },
+                ]}
+              />
+              <PeriodFilter
                 value={period}
                 onChange={changePeriod}
                 options={[
                   {
                     value: 'week',
-                    label: 'This week',
-                    accessibilityLabel: 'Filter history: This week',
+                    label: weekOffset === 0 ? 'This week' : 'Selected week',
+                    accessibilityLabel: `Filter history: ${weekOffset === 0 ? 'This week' : 'Selected week'}`,
                   },
-                  {
-                    value: 'month',
-                    label: '30 days',
-                    accessibilityLabel: 'Filter history: Last 30 days',
-                  },
-                  {
-                    value: 'all',
-                    label: 'Any time',
-                    accessibilityLabel: 'Filter history: Any time',
-                  },
+                  { value: 'month', label: '30 days', accessibilityLabel: `Filter history: Last 30 days, ${historyPeriodRange('month', now).label}` },
+                  { value: 'all', label: 'Any time', accessibilityLabel: 'Filter history: Any time' },
                 ]}
               />
-              <ReedText
-                tone="muted"
-                variant="micro"
-                style={{ textAlign: 'center' }}
-              >
-                {range.label}
-              </ReedText>
             </View>
           </View>
         }
@@ -474,7 +463,9 @@ export function WorkoutHistoryScreen({
               <ReedText tone="muted" variant="caption">
                 {entryType === 'all' && period === 'all'
                   ? 'Your workouts and quick logs will appear here.'
-                  : 'No training matches these filters.'}
+                  : entryType === 'all' && period === 'week'
+                    ? `Nothing logged ${weekOffset === 0 ? 'this week yet' : 'that week'}.`
+                    : 'No training matches these filters.'}
               </ReedText>
             ) : null}
           </View>
@@ -592,128 +583,277 @@ type HistoryItem =
   | (HistoryEntry & { key: string })
   | { kind: 'heading'; key: string; label: string; summary: string };
 
-/** Selection changes synchronously; it does not wait for an animated indicator. */
+type FilterOption<T extends string> = { value: T; label: string; accessibilityLabel: string };
+
+/**
+ * Entry type, as one segmented track. Selection changes synchronously; it does not wait for an
+ * animated indicator.
+ */
 function HistoryFilter<T extends string>({
   value,
   onChange,
   options,
-  filled = false,
 }: {
   value: T;
   onChange: (value: T) => void;
-  filled?: boolean;
-  options: { value: T; label: string; accessibilityLabel: string }[];
-}) {
-  const { theme } = useReedTheme();
-  return (
-    <View style={{ flexDirection: 'row', gap: theme.spacing.xxs }}>
-      {options.map((option) => (
-        <HapticPressable
-          key={option.value}
-          accessibilityRole="button"
-          accessibilityLabel={option.accessibilityLabel}
-          accessibilityState={{ selected: option.value === value }}
-          feedback={option.value !== value}
-          onPress={() => {
-            if (option.value !== value) onChange(option.value);
-          }}
-          style={({ pressed }) => [
-            {
-              flex: 1,
-              minHeight: 44,
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderRadius: theme.radii.pill,
-              backgroundColor:
-                filled && option.value === value
-                  ? theme.colors.surfaceRaised
-                  : theme.colors.canvas,
-            },
-            getTapScaleStyle(pressed),
-          ]}
-        >
-          <ReedText
-            variant={filled ? 'bodyStrong' : 'caption'}
-            tone={
-              option.value === value ? (filled ? 'default' : 'accent') : 'muted'
-            }
-          >
-            {option.label}
-          </ReedText>
-        </HapticPressable>
-      ))}
-    </View>
-  );
-}
-
-function TrainingWeek({
-  week,
-}: {
-  week: NonNullable<ReturnType<typeof usePulse>>['week'];
+  options: FilterOption<T>[];
 }) {
   const { theme } = useReedTheme();
   return (
     <View
-      style={{ gap: theme.spacing.sm }}
-      accessibilityLabel={`${week.count}${week.target !== null ? ` of ${week.target}` : ''} training days this week`}
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: 'row',
+        padding: theme.spacing.xxs,
+        borderRadius: theme.radii.pill,
+        backgroundColor: theme.colors.surface,
+      }}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-        }}
-      >
-        <ReedText variant="caption" tone="secondary">
-          Training days this week
-        </ReedText>
-        <ReedText variant="bodyStrong">
-          {week.count}
-          <ReedText tone="muted" variant="caption">
-            {week.target !== null ? ` / ${week.target}` : ''}
-          </ReedText>
-        </ReedText>
-      </View>
-      <View style={{ flexDirection: 'row' }}>
-        {week.days.map((day, index) => (
-          <View
-            key={index}
-            style={{ flex: 1, alignItems: 'center', gap: theme.spacing.xxs }}
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <HapticPressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityLabel={option.accessibilityLabel}
+            accessibilityState={{ selected }}
+            feedback={!selected}
+            onPress={() => {
+              if (!selected) onChange(option.value);
+            }}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              justifyContent: 'center',
+              alignItems: 'center',
+              borderRadius: theme.radii.pill,
+              backgroundColor: selected ? theme.colors.surfaceHigh : 'transparent',
+            }}
           >
-            <View
-              style={{
-                width: theme.spacing.lg,
-                height: theme.spacing.lg,
-                borderRadius: theme.radii.pill,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor:
-                  day === 'done'
-                    ? theme.colors.accent
-                    : theme.colors.surfaceRaised,
-                borderWidth: day === 'today' ? 1 : 0,
-                borderColor: theme.colors.accent,
-              }}
-            >
-              {day === 'done' ? (
-                <Ionicons
-                  name="checkmark"
-                  size={14}
-                  color={String(theme.colors.accentText)}
-                />
-              ) : null}
-            </View>
             <ReedText
-              variant="micro"
-              tone={day === 'today' ? 'accent' : 'muted'}
+              variant="caption"
+              tone={selected ? 'default' : 'muted'}
+              style={selected ? { fontWeight: '600' } : undefined}
             >
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index]}
+              {option.label}
             </ReedText>
-          </View>
-        ))}
-      </View>
+          </HapticPressable>
+        );
+      })}
     </View>
   );
+}
+
+/** Time range, quieter than the entry type: left-aligned text choices under it. */
+function PeriodFilter<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: FilterOption<T>[];
+}) {
+  const { theme } = useReedTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: theme.spacing.xxs }}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <HapticPressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityLabel={option.accessibilityLabel}
+            accessibilityState={{ selected }}
+            feedback={!selected}
+            onPress={() => {
+              if (!selected) onChange(option.value);
+            }}
+            style={{
+              minHeight: 36,
+              justifyContent: 'center',
+              paddingHorizontal: theme.spacing.sm,
+              borderRadius: theme.radii.pill,
+              backgroundColor: selected ? theme.colors.accentSoft : 'transparent',
+            }}
+          >
+            <ReedText variant="caption" tone={selected ? 'accent' : 'muted'}>
+              {option.label}
+            </ReedText>
+          </HapticPressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const WEEK_SWIPE_COMMIT = 56;
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * The selected week's training days. Swipe right for the previous week, left for the next; the
+ * card follows the finger, resists where there is no next week, and settles back.
+ */
+function WeekCard({
+  week,
+  offset,
+  since,
+  onMove,
+}: {
+  week: PulseData['week'] | undefined;
+  offset: number;
+  since: number;
+  onMove: (direction: number) => void;
+}) {
+  const { theme } = useReedTheme();
+  const drag = useSharedValue(0);
+  const canGoNext = offset < 0;
+  const swipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-16, 16])
+        .failOffsetY([-12, 12])
+        .onUpdate((event) => {
+          const blocked = event.translationX < 0 && !canGoNext;
+          drag.set(event.translationX * (blocked ? 0.15 : 0.5));
+        })
+        .onEnd((event) => {
+          const direction = event.translationX > 0 ? -1 : 1;
+          if (Math.abs(event.translationX) > WEEK_SWIPE_COMMIT && (direction < 0 || canGoNext)) {
+            scheduleOnRN(onMove, direction);
+          }
+          drag.set(withSpring(0, reedSprings.snappy));
+        }),
+    [canGoNext, drag, onMove],
+  );
+  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateX: drag.get() }] }));
+  const title = offset === 0 ? 'This week' : offset === -1 ? 'Last week' : formatWeekRange(since);
+  const count = week
+    ? week.target !== null
+      ? `${week.count} of ${week.target} days`
+      : `${week.count} ${week.count === 1 ? 'day' : 'days'}`
+    : null;
+  const subtitle = [offset > -2 ? formatWeekRange(since) : null, count].filter(Boolean).join(' · ');
+  return (
+    <GestureDetector gesture={swipe}>
+      <View
+        collapsable={false}
+        accessibilityHint="Swipe right for the previous week, left for the next."
+        style={{
+          backgroundColor: theme.colors.surface,
+          borderRadius: theme.radii.card,
+          paddingHorizontal: theme.spacing.gutter,
+          paddingTop: theme.spacing.sm,
+          paddingBottom: theme.spacing.gutter,
+          gap: theme.spacing.md,
+          overflow: 'hidden',
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <ReedText variant="bodyStrong">{title}</ReedText>
+            <ReedText variant="caption" tone="muted">
+              {subtitle}
+            </ReedText>
+          </View>
+          <WeekArrow direction={-1} onMove={onMove} />
+          <WeekArrow direction={1} disabled={!canGoNext} onMove={onMove} />
+        </View>
+        <Animated.View
+          style={[{ flexDirection: 'row', minHeight: 52 }, dragStyle]}
+          accessibilityLabel={week ? `${count} trained ${offset === 0 ? 'this week' : 'in the selected week'}` : 'Loading training days'}
+        >
+          {week ? (
+            week.days.map((day, index) => (
+              // Days still ahead are dimmed, so an empty past day reads as skipped, not as not-yet.
+              <View key={index} style={{ flex: 1, alignItems: 'center', gap: theme.spacing.xs, opacity: isFutureDay(since, index) ? 0.35 : 1 }}>
+                <View
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: theme.radii.pill,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: day === 'done' ? theme.colors.accent : theme.colors.surfaceHigh,
+                    borderWidth: day === 'today' ? 1.5 : 0,
+                    borderColor: theme.colors.accent,
+                  }}
+                >
+                  {day === 'done' ? (
+                    <Ionicons name="checkmark" size={15} color={String(theme.colors.accentText)} />
+                  ) : null}
+                </View>
+                <ReedText variant="micro" tone={day === 'today' ? 'accent' : 'muted'}>
+                  {WEEKDAYS[index]}
+                </ReedText>
+              </View>
+            ))
+          ) : (
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+              <ActivityIndicator color={String(theme.colors.accent)} />
+            </View>
+          )}
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+function WeekArrow({
+  direction,
+  disabled = false,
+  onMove,
+}: {
+  direction: -1 | 1;
+  disabled?: boolean;
+  onMove: (direction: number) => void;
+}) {
+  const { theme } = useReedTheme();
+  return (
+    <HapticPressable
+      accessibilityRole="button"
+      accessibilityLabel={direction < 0 ? 'Previous week' : 'Next week'}
+      disabled={disabled}
+      onPress={() => onMove(direction)}
+      style={({ pressed }) => [
+        {
+          width: 40,
+          height: 40,
+          borderRadius: theme.radii.pill,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: theme.colors.surfaceRaised,
+          opacity: disabled ? 0.35 : 1,
+        },
+        getTapScaleStyle(pressed, disabled),
+      ]}
+    >
+      <Ionicons
+        name={direction < 0 ? 'chevron-back' : 'chevron-forward'}
+        size={18}
+        color={String(theme.colors.ink)}
+      />
+    </HapticPressable>
+  );
+}
+
+function isFutureDay(weekStart: number, index: number) {
+  const day = new Date(weekStart);
+  day.setDate(day.getDate() + index);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return day.getTime() > today.getTime();
+}
+
+/** "Nov 2 – 8", or "Oct 26 – Nov 1" across a month. */
+function formatWeekRange(since: number) {
+  const last = new Date(since);
+  last.setDate(last.getDate() + 6);
+  const start = new Date(since);
+  const month = new Intl.DateTimeFormat('en', { month: 'short' });
+  return start.getMonth() === last.getMonth()
+    ? `${month.format(start)} ${start.getDate()} – ${last.getDate()}`
+    : `${month.format(start)} ${start.getDate()} – ${month.format(last)} ${last.getDate()}`;
 }
 
 function QuickLogHistoryRow({
@@ -857,14 +997,6 @@ function formatLongDate(timestamp: number) {
     month: 'short',
     weekday: 'long',
   }).format(new Date(timestamp));
-}
-
-function formatTimeRange(startedAt: number, endedAt: number) {
-  const time = new Intl.DateTimeFormat('en', {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-  return `${time.format(new Date(startedAt))} – ${time.format(new Date(endedAt))}`;
 }
 
 function hashString(value: string) {

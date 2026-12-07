@@ -1,7 +1,7 @@
 import { usePickerHaptics } from '@/design/haptic-feedback';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
@@ -13,7 +13,7 @@ const PAGE_IMAGE_HEIGHT = 292;
 export function ShapeCarousel({ onChange, sex, value }: { onChange: (shape: BodyShape) => void; sex: Sex | null; value: BodyShape | null }) {
   const { theme } = useReedTheme();
   const pickerFeedback = usePickerHaptics();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const [width, setWidth] = useState(0);
   const startIndex = Math.max(0, BODY_SHAPES.findIndex(shape => shape.value === (value ?? 'average_lean')));
   const [active, setActive] = useState(startIndex);

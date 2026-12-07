@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, ScrollView, View } from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Id } from '@/convex/_generated/dataModel';
 import { formatExerciseSetupLabel } from '@/domains/workout/modifier-formatting';
@@ -22,6 +22,7 @@ import { formatClock } from './workout-surface.utils';
 import { useRestCountdown } from './use-rest-countdown';
 import { ExerciseImage } from './exercise-image';
 import { DOCK_HEIGHT } from './session-dock.styles';
+import { RestAlertOptIn } from './rest-alert-opt-in';
 
 type ExerciseCommands = {
   onDeleteSet: (setLogId: Id<'activityLogs'>) => void;
@@ -70,7 +71,7 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
   const [highlightedSetIds, setHighlightedSetIds] = useState<Record<string, boolean>>({});
   const [insertedExerciseIds, setInsertedExerciseIds] = useState<Record<string, boolean>>({});
   const [pendingOrder, setPendingOrder] = useState<string | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const followLatest = useRef(true);
   useEffect(() => {
     const timeout = setTimeout(() => { followLatest.current = false; }, 1200);
@@ -534,6 +535,7 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
         )}
       </ScrollView>
 
+      {activeRestCard ? <RestAlertOptIn /> : null}
       {errorMessage ? (
         <ReedText style={styles.inlineError} tone="danger">
           {errorMessage}

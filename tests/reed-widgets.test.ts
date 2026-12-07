@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { cleanReply } from '../reed-engine/agents/voice';
 import test from 'node:test';
 import {
-  parseReedChatResult, sanitizeReedPresentation, sanitizeReedReplies, sanitizeReedWidget,
+  sanitizeReedPresentation, sanitizeReedReplies, sanitizeReedWidget,
 } from '../convex/reedWidgets';
 
 const facts = {
@@ -56,25 +57,34 @@ test('useful reply chips can follow statements and never change reply text', () 
   });
 });
 
-test('model envelope preserves the same response with optional presentation', () => {
+test('presentation from the engine keeps a valid widget and replies', () => {
   const response = 'Your session is ready.\nWould you like recovery next?';
-  const parsed = parseReedChatResult(JSON.stringify({ response, widget: { kind: 'session_summary', sessionId: 'session' }, replies: ['Yes', 'No'] }), 'fallback');
-  assert.equal(parsed.response, response);
-  assert.deepEqual(sanitizeReedPresentation(parsed, facts, parsed.response), {
+  assert.deepEqual(sanitizeReedPresentation({ widget: { kind: 'session_summary', sessionId: 'session' }, replies: ['Yes', 'No'] }, facts, response), {
     widget: { kind: 'session_summary', sessionId: 'session' }, replies: ['Yes', 'No'],
   });
-  assert.deepEqual(parseReedChatResult('{"response":"Old message"}', 'fallback'), { response: 'Old message' });
-  assert.deepEqual(parseReedChatResult('```json\n{"response":"Fenced reply"}\n```', 'fallback'), { response: 'Fenced reply' });
-  assert.deepEqual(parseReedChatResult('Plain text reply', 'fallback'), { response: 'Plain text reply' });
 });
 
-test('malformed model metadata recovers existing text and drops all optional output', () => {
-  assert.deepEqual(parseReedChatResult('{"response":"Still a useful reply", "widget":BROKEN}', 'fallback'), { response: 'Still a useful reply' });
-  assert.deepEqual(parseReedChatResult('{"response":"He said \\"yes\\".\\nReady?", "replies":[', 'fallback'), { response: 'He said "yes".\nReady?' });
-  for (const text of ['', '{"response":42,"widget":{"kind":"weigh_in"}}', '{"widget":BROKEN}', '[]', '{"response":" "}']) {
-    assert.deepEqual(parseReedChatResult(text, 'fallback'), { response: 'fallback' });
-  }
-  const parsed = parseReedChatResult('{"response":"A useful reply?","widget":{"kind":"unsupported"},"replies":"invalid"}', 'fallback');
-  assert.equal(parsed.response, 'A useful reply?');
-  assert.deepEqual(sanitizeReedPresentation(parsed, facts, parsed.response), {});
+test('voice output is cleaned of wrappers and legacy envelopes', () => {
+  assert.equal(cleanReply('```\nFenced reply\n```'), 'Fenced reply');
+  assert.equal(cleanReply('Reed: Plain reply'), 'Plain reply');
+  assert.equal(cleanReply('{"response":"Old envelope"}'), 'Old envelope');
+  assert.equal(cleanReply('Plain text reply'), 'Plain text reply');
+});
+
+test('unsupported widgets and malformed replies are dropped', () => {
+  assert.deepEqual(sanitizeReedPresentation({ widget: { kind: 'unsupported' }, replies: 'invalid' }, facts, 'A useful reply?'), {});
+});
+
+
+test('Reed markdown: paragraphs, lists, headings and inline styles, and a preview that knows it was cut', async () => {
+  const { parseMarkdown, previewBlocks, markdownToPlain } = await import('../components/reed/markdown');
+  const blocks = parseMarkdown('## The week\nYou trained **three** times, *mostly* evenings.\n\n- Monday: legs\n- Tuesday: pull\n\n1. Rest\n2. Swim easy');
+  assert.deepEqual(blocks.map(block => block.kind), ['heading', 'paragraph', 'list', 'list']);
+  assert.deepEqual(blocks[1].kind === 'paragraph' && blocks[1].inline, [{ text: 'You trained ' }, { text: 'three', bold: true }, { text: ' times, ' }, { text: 'mostly', italic: true }, { text: ' evenings.' }]);
+  assert.equal(blocks[3].kind === 'list' && blocks[3].ordered, true);
+  assert.equal(markdownToPlain('**Bold** and snake_case_name'), 'Bold and snake_case_name');
+  const preview = previewBlocks('First paragraph is short.\n\nSecond paragraph is much longer than the budget allows here.', 30);
+  assert.equal(preview.blocks.length, 1);
+  assert.equal(preview.cut, true);
+  assert.equal(previewBlocks('Short.', 30).cut, false);
 });

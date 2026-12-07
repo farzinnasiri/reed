@@ -9,10 +9,10 @@ import { ClerkProvider, useAuth } from '@clerk/expo';
 import { tokenCache } from '@clerk/expo/token-cache';
 import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useConvexAuth, useQuery } from 'convex/react';
-import { ConvexProviderWithClerk } from 'convex/react-clerk';
+import { ConvexProviderWithAuth, useConvexAuth, useQuery } from 'convex/react';
+import { useClerkAuthForConvex } from '@/lib/convex-clerk-auth';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -41,7 +41,7 @@ import { reedRadii } from '@/design/system';
 import { appEnv } from '@/lib/env';
 import { convex, missingPublicEnv } from '@/lib/convex';
 import { api } from '@/convex/_generated/api';
-import { requestAppCapabilityPermissionsAsync } from '@/lib/app-permissions';
+import { AppPermissionProvider } from '@/components/ui/app-permission-provider';
 import { PushDeviceProvider } from '@/lib/push-device-provider';
 
 export {
@@ -104,7 +104,7 @@ export default function RootLayout() {
                   })}
                   fallback={RootErrorFallback}
                 >
-                  <RootApp />
+                  <AppPermissionProvider><RootApp /></AppPermissionProvider>
                 </PostHogErrorBoundary>
               </PostHogProvider>
             </KeyboardProvider>
@@ -118,11 +118,7 @@ export default function RootLayout() {
 function RootErrorFallback() {
   return (
     <>
-      <StatusBar
-        backgroundColor="transparent"
-        barStyle="light-content"
-        translucent
-      />
+      <StatusBar barStyle="light-content" />
       <ScreenBackdrop>
         <SafeAreaView style={styles.safeArea}>
           <View style={styles.screen}>
@@ -155,11 +151,7 @@ function RootApp() {
   if (hasBootBlockingConfigError) {
     return (
       <>
-        <StatusBar
-          backgroundColor="transparent"
-          barStyle="light-content"
-          translucent
-        />
+        <StatusBar barStyle="light-content" />
         <ScreenBackdrop>
           <SafeAreaView style={styles.safeArea}>
             <View style={styles.screen}>
@@ -204,9 +196,9 @@ function RootApp() {
 
   return (
     <ClerkProvider publishableKey={appEnv.clerkPublishableKey} tokenCache={tokenCache}>
-      <ConvexProviderWithClerk client={convexClient} useAuth={useAuth}>
+      <ConvexProviderWithAuth client={convexClient} useAuth={useClerkAuthForConvex}>
         <RootNavigator />
-      </ConvexProviderWithClerk>
+      </ConvexProviderWithAuth>
     </ClerkProvider>
   );
 }
@@ -216,9 +208,18 @@ function RootNavigator() {
   const { isLoaded: isClerkLoaded, isSignedIn } = useAuth();
   const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
   const session = isSignedIn && isAuthenticated;
-  const viewer = useQuery(api.profiles.viewer, session ? {} : 'skip');
-  const isAppReady = Boolean(session && onboardingComplete(viewer));
-  const isRoutingPending = !isClerkLoaded || isConvexAuthLoading || Boolean(session && viewer === undefined);
+  const liveViewer = useQuery(api.profiles.viewer, session ? {} : 'skip');
+  // Convex re-authenticates on every token refresh and keeps retrying while offline; meanwhile it
+  // reports loading/unauthenticated. Treating that as signed out swapped the navigator for the
+  // splash and flipped the (app) guard, which redirected to `/` and back in a loop. A user Clerk
+  // still calls signed in keeps their last known profile, and the app, until Clerk says otherwise.
+  const [knownViewer, setKnownViewer] = useState(liveViewer);
+  if (liveViewer && liveViewer !== knownViewer) setKnownViewer(liveViewer);
+  if (isClerkLoaded && !isSignedIn && knownViewer) setKnownViewer(undefined);
+  const holding = Boolean(isSignedIn && knownViewer && !session);
+  const viewer = liveViewer ?? (holding ? knownViewer : undefined);
+  const isAppReady = Boolean((session || holding) && onboardingComplete(viewer));
+  const isRoutingPending = !isClerkLoaded || (isConvexAuthLoading && !holding) || Boolean(session && viewer === undefined);
   const hasMarkedAuthReady = useRef(false);
   const hasMarkedViewerReady = useRef(false);
 
@@ -255,22 +256,10 @@ function RootNavigator() {
     }
   }, [viewer]);
 
-  useEffect(() => {
-    if (!isAppReady) {
-      return;
-    }
-
-    void requestAppCapabilityPermissionsAsync();
-  }, [isAppReady]);
-
   if (isRoutingPending) {
     return (
       <>
-        <StatusBar
-          backgroundColor="transparent"
-          barStyle="light-content"
-          translucent
-        />
+        <StatusBar barStyle="light-content" />
         <BootSplash />
       </>
     );
@@ -278,11 +267,7 @@ function RootNavigator() {
 
   return (
     <>
-      <StatusBar
-        backgroundColor="transparent"
-        barStyle="light-content"
-        translucent
-      />
+      <StatusBar barStyle="light-content" />
       <PushDeviceProvider profileId={isAppReady && viewer ? viewer._id : null}>
       <Stack
         screenOptions={{

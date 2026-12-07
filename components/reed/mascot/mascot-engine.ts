@@ -348,6 +348,9 @@ type BlinkPose = { scaleX: number; scaleY: number; y: number };
 
 export type MascotRuntime = {
   blinkStartedAt: number;
+  /** Accumulated phase: changing period/tempo must never reinterpret the wall clock. */
+  breathPhase: number;
+  breathUpdatedAt: number;
   current: NumericPose;
   lastActionPose: ActionPose;
   lastBlinkPose: BlinkPose;
@@ -453,6 +456,8 @@ export function createMascotRuntime(name: MascotExpression, now: number): Mascot
   'worklet';
   const runtime: MascotRuntime = {
     blinkStartedAt: -Infinity,
+    breathPhase: (now / 1000 * (Math.PI * 2 / expressions[name].breathPeriod)) % (Math.PI * 2),
+    breathUpdatedAt: now,
     current: snapshot(expressions[name]),
     lastActionPose: { angle: 0, scaleX: 1, scaleY: 1, y: 0 },
     lastBlinkPose: { scaleX: 1, scaleY: 1, y: 0 },
@@ -712,7 +717,17 @@ export function computeMascotFrame(runtime: MascotRuntime, time: number, reduceM
 
   const blinkProgress = clamp((time - runtime.blinkStartedAt) * runtime.speed / (target.blinkDuration * 1000), 0, 1);
   const blink = !isTransitioning && runtime.blinkStartedAt > 0 && blinkProgress < 1 ? Math.sin(blinkProgress * Math.PI) : 0;
-  const breath = reduceMotion ? 0 : Math.sin((time / 1000) * runtime.speed * (Math.PI * 2 / current.breathPeriod)) * current.breathAmplitude;
+  // Integrate elapsed time into a persistent phase. Multiplying epoch time by a period that is
+  // morphing between expressions made the phase sweep through many cycles in a single frame.
+  // A Metro Fast Refresh can retain a runtime created before these phase fields existed.
+  runtime.breathPhase ??= (time / 1000 * (Math.PI * 2 / current.breathPeriod)) % (Math.PI * 2);
+  runtime.breathUpdatedAt ??= time;
+  const breathElapsed = Math.max(0, time - runtime.breathUpdatedAt) / 1000;
+  if (!reduceMotion) {
+    runtime.breathPhase = (runtime.breathPhase + breathElapsed * runtime.speed * (Math.PI * 2 / current.breathPeriod)) % (Math.PI * 2);
+  }
+  runtime.breathUpdatedAt = Math.max(runtime.breathUpdatedAt, time);
+  const breath = reduceMotion ? 0 : Math.sin(runtime.breathPhase) * current.breathAmplitude;
 
   const rawStateElapsed = (time - runtime.stateStartedAt) / 1000;
   const stateElapsed = Math.max(0, rawStateElapsed) * runtime.speed;

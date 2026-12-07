@@ -2,6 +2,7 @@ import { useCallback, createContext, useContext, useState, type ReactNode } from
 import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { api } from '@/convex/_generated/api';
+import { useWorkoutLiveActivity } from '@/lib/live-activity/use-workout-live-activity';
 import { WorkoutRestEffects } from './workout-rest-effects';
 
 type Session = FunctionReturnType<typeof api.liveSessions.getCurrent> | undefined;
@@ -12,9 +13,11 @@ export function WorkoutSessionRuntimeProvider({ children }: { children: ReactNod
   const session = useQuery(api.liveSessions.getCurrent, {});
   const [restPermissionDenied, setRestPermissionDenied] = useState(false);
   const onPermissionDenied = useCallback(() => setRestPermissionDenied(true), []);
+  const onPermissionGranted = useCallback(() => setRestPermissionDenied(false), []);
+  useWorkoutLiveActivity(session);
   return (
     <Context.Provider value={{ session, restPermissionDenied }}>
-      <WorkoutRestEffects restCard={session?.restRuntime ?? null} onPermissionDenied={onPermissionDenied} />
+      <WorkoutRestEffects restCard={session?.restRuntime ?? null} onPermissionDenied={onPermissionDenied} onPermissionGranted={onPermissionGranted} />
       {children}
     </Context.Provider>
   );

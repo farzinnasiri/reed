@@ -1,6 +1,6 @@
 import { usePickerHaptics } from '@/design/haptic-feedback';
 import { useEffect, useRef } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type ViewInstance, type KeyDownEvent } from 'react-native';
 import { ReedText } from '@/components/ui/reed-text';
 import * as haptics from '@/design/haptics';
 import { useReedTheme } from '@/design/provider';
@@ -13,7 +13,7 @@ export function DiscreteScale({ label, stops, value, onChange, numberOffset = 1,
   const { theme } = useReedTheme();
   const pickerFeedback = usePickerHaptics();
   const width = useRef(0);
-  const rail = useRef<View>(null);
+  const rail = useRef<ViewInstance>(null);
   const last = useRef(value);
   useEffect(() => { last.current = value; }, [value]);
   const choose = (next: number, continuous = false) => {
@@ -47,10 +47,10 @@ export function DiscreteScale({ label, stops, value, onChange, numberOffset = 1,
         onResponderTerminate={pickerFeedback.cancel}
         onResponderMove={event => drag(event.nativeEvent.pageX)}
         style={styles.railTouch}
-        {...(Platform.OS === 'web' ? { 'aria-valuemin': 0, 'aria-valuemax': stops.length - 1, 'aria-valuenow': value ?? undefined, 'aria-valuetext': value === null ? 'Not answered' : stops[value].label, tabIndex: 0, onKeyDown: (event: { key: string; preventDefault: () => void }) => {
-          if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        {...(Platform.OS === 'web' ? { 'aria-valuemin': 0, 'aria-valuemax': stops.length - 1, 'aria-valuenow': value ?? undefined, 'aria-valuetext': value === null ? 'Not answered' : stops[value].label, tabIndex: 0, onKeyDown: (event: KeyDownEvent) => {
+          if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.nativeEvent.key)) return;
           event.preventDefault();
-          choose(event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1 : (value ?? 0) + (['ArrowRight', 'ArrowUp'].includes(event.key) ? 1 : -1));
+          choose(event.nativeEvent.key === 'Home' ? 0 : event.nativeEvent.key === 'End' ? stops.length - 1 : (value ?? 0) + (['ArrowRight', 'ArrowUp'].includes(event.nativeEvent.key) ? 1 : -1));
         } } : {})}
       >
         <View pointerEvents="none" style={[styles.track, { backgroundColor: theme.colors.lineStrong }]} />

@@ -16,7 +16,7 @@ if (missing.length) throw new Error(`Missing web build variables: ${missing.join
 if (process.env.REED_APP_VARIANT === 'production' && !process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY.startsWith('pk_live_')) {
   throw new Error('Production web deployments require the production Clerk instance.');
 }
-const result = spawnSync('npx', ['expo', 'export', '--platform', 'web'], {
+const result = spawnSync("pnpm", ["exec", "expo", 'export', '--platform', 'web'], {
   stdio: 'inherit',
   env: { ...process.env, EXPO_NO_DOTENV: '1' },
 });

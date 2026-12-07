@@ -6,7 +6,7 @@ import {
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useReedReducedMotion as useReducedMotion } from '@/design/use-reed-reduced-motion';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -67,7 +67,6 @@ const SHEET_REDUCED_MOTION = {
 export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollable = false, conversation = false, heightFraction, onBack, onSnapIndexChange, position, snapIndex }: ReedSheetProps) {
   const { theme } = useReedTheme();
   const insets = useSafeAreaInsets();
-  const { height: viewportHeight } = useWindowDimensions();
   const fractions = heightFraction === undefined
     ? conversation ? [reedSessionMetrics.sheetFraction] : undefined
     : typeof heightFraction === 'number' ? [heightFraction] : [...heightFraction];
@@ -247,9 +246,18 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
     >
       {scrollable ? (
         <BottomSheetScrollView contentContainerStyle={contentStyle}>{children}</BottomSheetScrollView>
+      ) : fixedFraction !== undefined ? (
+        // Not BottomSheetView: it is absolutely positioned with no bottom edge, so `flex: 1` never
+        // bounds it on a phone and a footer under a long list ends up below the screen. In the flow,
+        // `flex: 1` fills the content area gorhom sizes for us, which already excludes the keyboard.
+        <View style={styles.fixedContent}>{children}</View>
       ) : (
-        <BottomSheetView style={fixedFraction !== undefined ? { flex: 1, ...(Platform.OS === 'web' ? { height: (viewportHeight - insets.top) * fixedFraction - reedSessionMetrics.handle } : {}) } : contentStyle}>{children}</BottomSheetView>
+        <BottomSheetView style={contentStyle}>{children}</BottomSheetView>
       )}
     </BottomSheetModal>
   );
 }
+
+const styles = StyleSheet.create({
+  fixedContent: { flex: 1, minHeight: 0 },
+});

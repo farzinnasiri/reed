@@ -1,5 +1,6 @@
 import { onboardingAnswers } from './helpers/onboarding-fixture';
 import { completeAssistantMessage } from '../convex/reed';
+import { checkPlan, checkWorkoutSwap } from '../convex/reedEngineWrites';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Doc, Id } from '../convex/_generated/dataModel';
@@ -142,6 +143,18 @@ test('active session conflict returns Continue current session without changing 
     { state: 'continue_current', sessionId: 'current' },
   );
   assert.equal(f.writes.length, 0);
+});
+test('starting a plan whose session already ended does not open another one', async () => {
+  const f = planningFixture();
+  const args = { plannedSessionId: 'plan' as Id<'plannedSessions'>, expectedRevision: 1 };
+  const started = await handler(startPlannedSession)(f.ctx, args);
+  f.tables.liveSessions[0].status = 'ended';
+  await assert.rejects(() => handler(startPlannedSession)(f.ctx, args), /already done/);
+  assert.equal(f.tables.liveSessions.length, 1);
+  assert.equal(f.tables.plannedSessions[0].status, 'completed');
+  assert.equal(f.tables.plannedSessions[0].liveSessionId, started.sessionId);
+  await assert.rejects(() => handler(startPlannedSession)(f.ctx, args), /already done/);
+  assert.equal(f.tables.liveSessions.length, 1);
 });
 test('finishing an untouched planned session deletes the live session and returns the plan to ready', async () => {
   const f = planningFixture();
@@ -391,7 +404,7 @@ test('accepting an actual planning offer is allowed; unrelated yes and unsolicit
   );
 });
 
-test('invalid model operations complete with honest text only and no plan/action/session writes', async () => {
+test('invalid proposals from the engine are refused with a reason and write nothing', async () => {
   for (const operation of ['plan', 'sessionAction'] as const) {
     const f = planningFixture();
     f.tables.reedThreads = [{ _id: 'thread', profileId: 'profile' }];
@@ -416,17 +429,14 @@ test('invalid model operations complete with honest text only and no plan/action
         status: 'pending',
       },
     ];
-    const result = await handler(completeAssistantMessage)(f.ctx, {
-      threadId: 'thread' as Id<'reedThreads'>,
+    const check = operation === 'plan' ? checkPlan : checkWorkoutSwap;
+    const result: { ok: boolean } = await handler(check)(f.ctx, {
+      profileId: 'profile' as Id<'profiles'>,
       assistantMessageId: 'assistant' as Id<'reedMessages'>,
       userMessageId: 'user' as Id<'reedMessages'>,
-      content: 'Saved!',
-      completedAt: 3,
-      reentryState: 'hot',
-      [operation]: { invalid: 'model output' },
-    });
-    assert.equal(result.widgetKind, null);
-    assert.match(String(f.tables.reedMessages[1].content), /could not save/);
+      ...(operation === 'plan' ? { plan: { invalid: 'model output' } } : { swap: { invalid: 'model output' } }),
+    } as never);
+    assert.equal(result.ok, false);
     assert.equal(f.tables.reedMessages[1].widget, undefined);
     assert.equal(f.tables.plannedSessions.length, 1);
     assert.equal(f.tables.reedSessionActions?.length ?? 0, 0);
@@ -451,7 +461,7 @@ test('a later unavailable exercise prevents all writes in a mixed plan start', a
   assert.equal(f.tables.liveSessionExercises?.length ?? 0, 0);
 });
 
-test('a missing revision operation cannot claim that the plan was updated', async () => {
+test('a plan that no longer validates when the reply is saved is not saved, and the reply says so', async () => {
   const f = planningFixture();
   f.tables.reedThreads = [{ _id: 'thread', profileId: 'profile' }];
   f.tables.reedMessages = [
@@ -481,10 +491,13 @@ test('a missing revision operation cannot claim that the plan was updated', asyn
     userMessageId: 'user' as Id<'reedMessages'>,
     content: 'Revised. One set each now.',
     completedAt: 3,
-    reentryState: 'hot',
+    attempt: 1,
+    effects: { notes: [], retire: [], jobs: [], plan: { plannedSessionId: 'plan', expectedRevision: 99, title: 'Shorter', exercises: [] } },
   });
-  assert.equal(result.planDecision, 'missing_operation_text_only');
-  assert.match(String(f.tables.reedMessages[1].content), /could not save/);
+  assert.equal(result.status, 'completed');
+  assert.match(String(result.proposalError), /valid/);
+  assert.match(String(f.tables.reedMessages[1].content), /didn't save/);
+  assert.equal(f.tables.reedMessages[1].widget, undefined);
   assert.equal(f.tables.plannedSessions[0].revision, 1);
 });
 

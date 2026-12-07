@@ -4,6 +4,8 @@ const responseSchema = z.object({
   code: z.string().optional(),
   error: z.string().optional(),
   text: z.string().optional(),
+  rawText: z.string().optional(),
+  formatting: z.enum(['not_requested', 'complete', 'fallback']).optional(),
 });
 
 export function parseTranscriptionResponse(value: unknown) {
