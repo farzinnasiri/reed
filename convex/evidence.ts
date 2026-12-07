@@ -105,6 +105,21 @@ export const listRecent = query({
   },
 });
 
+const MAX_BY_IDS = 10;
+
+/** Live read for an `activity_evidence` card in chat, scoped to the viewer. */
+export const getByIds = query({
+  args: { evidenceIds: v.array(v.id('evidence')) },
+  handler: async (ctx, args) => {
+    const profile = await requireViewerProfile(ctx);
+    const unique = [...new Set(args.evidenceIds)].slice(0, MAX_BY_IDS);
+    const rows = await Promise.all(unique.map(id => ctx.db.get(id)));
+    return rows
+      .filter((row): row is Doc<'evidence'> => row !== null && row.profileId === profile._id)
+      .map(showEvidence);
+  },
+});
+
 export const updateEvidence = mutation({
   args: {
     evidenceId: v.id('evidence'),

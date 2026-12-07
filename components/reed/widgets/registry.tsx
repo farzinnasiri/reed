@@ -14,6 +14,7 @@ import { QuickLogCard } from './quick-log-card';
 import { SessionChangeCard } from './session-change-card';
 import { SessionSummaryCard } from './session-summary-card';
 import { WeighInCard } from './weigh-in-card';
+import { ActivityEvidenceCard } from './activity-evidence-card';
 import { GeneratedUi } from './generated-ui';
 import type { ReedUi } from '@/reed-engine/ui/types';
 import { ExpandableWidget, type WidgetDisclosure } from './expandable-widget';
@@ -64,6 +65,8 @@ export function ReedWidgetView({ related = null, widget, disclosure }: { related
       return wrap(<SessionChangeCard actionId={widget.actionId} onApplied={actions.onSessionChangeApplied} />, 'Workout change', 'swap-horizontal-outline');
     case 'coaching':
       return <CoachingSuggestionCard onOpen={actions.openCoaching} setting={widget.setting} value={widget.value} why={widget.why} />;
+    case 'activity_evidence':
+      return <ActivityEvidenceCard evidenceIds={widget.evidenceIds} />;
     default:
       return null;
   }

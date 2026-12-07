@@ -1,8 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
+import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import { appViewRoutes } from '@/components/home/app-routes';
 import { ReedText } from '@/components/ui/reed-text';
 import { useEntryAnimation } from '@/design/use-entry-animation';
 import { reedHomeMascotMetrics, reedHomeUtilityMetrics } from '@/design/system';
@@ -70,6 +74,8 @@ export function TodayView({
   const { bottomInset, onHeroLayout, scrollY, topInset } = layout;
   const { theme } = useReedTheme();
   const now = useFiveMinuteNow();
+  const mapSummary = useQuery(api.journeys.getMap, { now });
+  const openMapProposals = mapSummary?.openProposals ?? 0;
   const [seed] = useState(() => Math.floor(Math.random() * 4294967296));
   const [expandedWidget, setExpandedWidget] = useState<string | null>(null);
   const viewport = useWindowDimensions();
@@ -150,17 +156,29 @@ export function TodayView({
       showsVerticalScrollIndicator={false}
     >
       <View onLayout={e => placeHeroPart('stack', e.nativeEvent.layout.y)} style={styles.stack}>
-        {history.available ? (
+        <View style={[styles.utilityRow, { gap: theme.spacing.sm }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Chat history"
-            onPress={() => {  history.open(); }}
+            accessibilityLabel={openMapProposals > 0 ? `Map, ${openMapProposals} focus shift to review` : 'Map'}
+            onPress={() => router.push(appViewRoutes.map)}
             style={({ pressed }) => [styles.history, { gap: theme.spacing.xxs, paddingHorizontal: theme.spacing.xs }, getTapScaleStyle(pressed)]}
           >
-            <Ionicons name="time-outline" size={reedHomeUtilityMetrics.icon} color={String(theme.colors.inkSecondary)} />
-            <ReedText variant="caption" tone="secondary">History</ReedText>
+            <Ionicons name="compass-outline" size={reedHomeUtilityMetrics.icon} color={String(theme.colors.inkSecondary)} />
+            <ReedText variant="caption" tone="secondary">Map</ReedText>
+            {openMapProposals > 0 ? <View style={[styles.proposalDot, { backgroundColor: theme.colors.accent }]} /> : null}
           </Pressable>
-        ) : null}
+          {history.available ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Chat history"
+              onPress={() => { history.open(); }}
+              style={({ pressed }) => [styles.history, { gap: theme.spacing.xxs, paddingHorizontal: theme.spacing.xs }, getTapScaleStyle(pressed)]}
+            >
+              <Ionicons name="time-outline" size={reedHomeUtilityMetrics.icon} color={String(theme.colors.inkSecondary)} />
+              <ReedText variant="caption" tone="secondary">History</ReedText>
+            </Pressable>
+          ) : null}
+        </View>
         <Animated.View onLayout={e => placeHeroPart('area', e.nativeEvent.layout.y)} style={[styles.heroArea, { paddingVertical: theme.spacing.xl }]}>
           <View onLayout={e => placeHeroPart('content', e.nativeEvent.layout.y)} style={styles.heroContent}>
             <View
@@ -237,8 +255,17 @@ function WidgetSlot({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  history: {
+  utilityRow: {
+    alignItems: 'center',
     alignSelf: 'flex-end',
+    flexDirection: 'row',
+  },
+  proposalDot: {
+    borderRadius: 3,
+    height: 6,
+    width: 6,
+  },
+  history: {
     alignItems: 'center',
     flexDirection: 'row',
     minHeight: reedHomeUtilityMetrics.target,

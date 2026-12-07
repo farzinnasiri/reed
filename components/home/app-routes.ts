@@ -8,6 +8,7 @@ export const appModeRoutes = {
 // Focused views pushed over the tabs. They hide the dock and return with Back.
 export const appViewRoutes = {
   goals: '/(app)/goals',
+  map: '/(app)/map',
 } as const;
 
 // Progress is no longer a page: it is the expanded Pulse, which home opens when it gets this param.
