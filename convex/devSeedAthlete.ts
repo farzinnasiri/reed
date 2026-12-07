@@ -248,20 +248,25 @@ export function buildAthleteYear(today: number): AthleteYear {
   const decay = (fraction: number) => { for (const key of ['squat', 'bench', 'deadlift', 'press', 'row', 'frontSquat'] as const) lifts[key] = Math.round(lifts[key] * (1 - fraction) * 10) / 10; };
 
   // One-off sessions placed outside the daily loop. They're built when the slump ends, from the
-  // lifts and random state at that point, so seeding on a later day only adds days at the end and
-  // doesn't change the year before them.
+  // random state at that point, so seeding on a later day only adds days at the end and doesn't
+  // change the year before them. Each uses the lifts he had on its own day.
   let fixedDone = false;
+  let newYearLifts: Lifts | null = null;
   const addFixedSessions = () => {
     if (fixedDone) return;
     fixedDone = true;
-    // The "new year, new me" session: two and a half hours, no plan.
-    const newYear = dayOf('2026-01-02');
-    sessions.push({
-      startedAt: at(newYear, 10, 0),
-      minutes: 152,
-      note: 'NEW YEAR. Did everything.',
-      exercises: [...fullBodyA(9.5, false), ...push(9.5).slice(1, 4), ...pull(9.5).slice(1, 3), { name: 'Stationary Bike', sets: [{ metrics: { duration: 1500, distance: 10.5 } }] }],
-    });
+    // The "new year, new me" session: two and a half hours, no plan, at his post-holiday numbers.
+    if (newYearLifts) {
+      const later = { ...lifts };
+      Object.assign(lifts, newYearLifts);
+      sessions.push({
+        startedAt: at(dayOf('2026-01-02'), 10, 0),
+        minutes: 152,
+        note: 'NEW YEAR. Did everything.',
+        exercises: [...fullBodyA(9.5, false), ...push(9.5).slice(1, 4), ...pull(9.5).slice(1, 3), { name: 'Stationary Bike', sets: [{ metrics: { duration: 1500, distance: 10.5 } }] }],
+      });
+      Object.assign(lifts, later);
+    }
     // Six days in a row in late September, the last one barely finished.
     for (const [isoDate, exercises, note] of [
       ['2026-09-26', climbSupport(), undefined],
@@ -298,7 +303,17 @@ export function buildAthleteYear(today: number): AthleteYear {
           if (isLegs(exercises)) lastLegDay = day;
           progress(a ? { squat: 2.5, bench: 1.25, row: 1 } : { deadlift: 2.5, press: 0.5, pullupReps: chance(0.3) ? 1 : 0 });
         }
-        // A rare back-to-back leg day: Saturday leg session after Friday's squats.
+        // A rare back-to-back leg day: Friday squats, then a Saturday leg session. Friday is logged
+        // even when the usual draw skipped it; built without random draws so the rest of the year
+        // stays the same, and without progression (same weights as Wednesday).
+        if (iso10 === '2025-11-21' && !sessions.some(planned => planned.startedAt >= at(day, 0))) {
+          session(day, 18, 40, 58, [
+            { name: 'Barbell Back Squat', sets: [...warmups(lifts.squat, 2.5), ...work(lifts.squat, 5, 3, 8)] },
+            { name: 'Barbell Bench Press', sets: [...warmups(lifts.bench, 2.5), ...work(lifts.bench, 5, 3, 7.5)] },
+            { name: 'Seated Cable Row', sets: work(lifts.row, 10, 3, 7, { rest: 90 }) },
+          ]);
+          lastLegDay = day;
+        }
         if (iso10 === '2025-11-22') {
           session(day, 10, 15, 50, [{ name: 'Leg Press', sets: work(150, 12, 4, 9) }, { name: 'Dumbbell Walking Lunge', sets: work(20, 12, 3, 9, { step: 2 }) }], 'Extra leg day, friend dragged me along.');
           lastLegDay = day;
@@ -310,11 +325,11 @@ export function buildAthleteYear(today: number): AthleteYear {
       case 'holidays': {
         decay(0.012);
         if (iso10 === '2025-12-27') run(day, 5.2, 372, 8, 11);
+        if (iso10 === '2026-01-02') newYearLifts = { ...lifts }; // the "NEW YEAR" session (see addFixedSessions)
         break;
       }
       case 'split': {
         // Six days a week, push/pull/legs twice, everything to failure, no warm-ups.
-        if (iso10 === '2026-01-02') break;
         if (dow === 6) { if (chance(0.3)) swim(day, 1.5, 135, 8, 11); break; }
         const cycle = ['push', 'pull', 'legs', 'push', 'pull', 'legs'][dow];
         // Twice he moves Saturday's legs to Tuesday and trains legs two days running.
@@ -374,8 +389,12 @@ export function buildAthleteYear(today: number): AthleteYear {
         // The good block: Mon upper, Wed lower, Fri upper, alternate lower on Sat or hike.
         if (dow === 1 && chance(0.9)) swim(day, between(2.2, 2.8), 119, 7);
         if ((dow === 0 || dow === 4) && chance(0.9)) {
-          session(day, 18, 20 + Math.floor(between(0, 20)), between(60, 72), upper(8), chance(0.08) ? fresh(['Bench moving well.', 'Long day at work, kept it to the main lifts.']) : undefined);
-          progress({ bench: 1.25, press: 0.5, row: 0.5, pullupReps: chance(0.25) ? 1 : 0 });
+          // Each upper day ends with one strict set of bodyweight pull-ups to see where he is; it
+          // takes him from 8 after the flu past 10 in May and June and levels off at 12.
+          const pullUpTest: PlannedExercise = { name: 'Pull-Up', sets: [{ metrics: { reps: lifts.pullupReps, rpe: 9 }, restSeconds: 120 }] };
+          session(day, 18, 20 + Math.floor(between(0, 20)), between(60, 72), [...upper(8), pullUpTest], chance(0.08) ? fresh(['Bench moving well.', 'Long day at work, kept it to the main lifts.']) : undefined);
+          const morePullUps = chance(0.25);
+          progress({ bench: 1.25, press: 0.5, row: 0.5, pullupReps: morePullUps && lifts.pullupReps < 12 ? 1 : 0 });
         }
         if (dow === 2 && chance(0.88)) {
           session(day, 18, 30, between(60, 70), lower(8, chance(0.4)));
@@ -497,3 +516,14 @@ export function athleteProfile(now: number) {
     },
   };
 }
+
+const goalDate = (isoDate: string) => Date.parse(`${isoDate}T12:00:00Z`);
+
+/** His goals in the app: one met, two missed, two open. `exercise` is a catalogue name. */
+export const ATHLETE_GOALS = [
+  { title: 'Train 4 days a week', previewText: '4 training days every week', startsAt: goalDate('2026-09-01'), endsAt: goalDate('2026-12-20'), exercise: null, rule: { cadence: 'weekly' as const, metricKind: 'trainingDays' as const, threshold: 4, thresholdUnit: 'days' } },
+  { title: 'Bench 100 kg', previewText: 'One set at 100 kg on bench', startsAt: goalDate('2026-05-04'), endsAt: goalDate('2026-12-31'), exercise: 'Barbell Bench Press', rule: { cadence: 'once' as const, metricKind: 'exerciseMaxLoadKg' as const, threshold: 100, thresholdUnit: 'kg' } },
+  { title: 'Swim 40 km this summer', previewText: '40 km of swimming, June to August', startsAt: goalDate('2026-06-01'), endsAt: goalDate('2026-08-31'), exercise: 'Swim', rule: { cadence: 'total' as const, metricKind: 'cardioDistanceMeters' as const, threshold: 40_000, thresholdUnit: 'm' } },
+  { title: 'Run a half marathon distance', previewText: 'One run of 21.1 km', startsAt: goalDate('2026-02-23'), endsAt: goalDate('2026-04-26'), exercise: 'Outdoor Run', rule: { cadence: 'once' as const, metricKind: 'cardioDistanceMeters' as const, threshold: 21_100, thresholdUnit: 'm' } },
+  { title: '10 strict pull-ups', previewText: '10 pull-ups in one set', startsAt: goalDate('2025-10-20'), endsAt: goalDate('2026-06-30'), exercise: 'Pull-Up', rule: { cadence: 'once' as const, metricKind: 'exerciseTotalReps' as const, threshold: 10, thresholdUnit: 'reps' } },
+];

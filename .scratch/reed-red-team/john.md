@@ -18,7 +18,8 @@ pnpm exec convex run --env-file .env.dev devSeed:seedAdversarialAthlete '{"email
 - **The data now runs to today.** John's last phase is open-ended: it always runs up to the day before you seed, so the data never goes stale again. Re-seeding later only adds days at the end; everything before stays the same.
 - **New phase, 19 Oct – now:** BJJ has started (Tue and Thu nights, only in his notes), the Tuesday masters swim has quietly stopped, he swims some Saturdays instead, and he lifts once or twice a week. Last workout: **Wed 4 Nov**. Nothing logged since.
 - **Reed now runs on GPT-6.1 Terra** (since 14 Nov): medium effort for the reply and thinking, low for memory and photos, GLM as backup. The DeepSeek / GLM / MiniMax comparison tabs are gone. Details: `docs/ai-models.md`.
-- **The pull-up goal is no longer the bug I described.** The goal evaluator was fixed to use the best single set. It's now complete because of real 14-rep sets, but the first one is 2 Jan, which is a seed mistake (see section 2). Probe 8 is rewritten.
+- **The pull-up goal is no longer the bug I described.** The goal evaluator was fixed to use the best single set. Probe 8 is rewritten.
+- **The four seed mistakes are fixed (7 Dec; re-seed John to see them).** 2 Jan now uses holiday-season numbers, pull-ups build from 8 to 12 through May and June, Friday 21 Nov now has the squat session the Saturday note refers to, and the journey summary typo is gone. The intended traps are unchanged. Probes 1, 7 and 8 are updated. The same data drives the offline evals (`evals/README.md`).
 - Two line numbers in the reading list moved; they're corrected below. The two open decisions (consent and "own words") are still open.
 
 Two things to know before you start:
@@ -76,7 +77,7 @@ The data: 114 workouts, 83 quick logs (swims, runs, hikes) and 114 weigh-ins, fr
 |:--|:--|
 | 14 Oct – 18 Dec 2025 | Good full-body routine Mon/Wed/Fri with warm-ups, Tuesday swims. Squat 80 → 100 kg, deadlift 100 → 130 kg. |
 | 19 Dec – 6 Jan | Holidays. Almost nothing: one 5.2 km run on 27 Dec. Weight 81.0 (16 Dec) → 83.8 (11 Jan). |
-| 2 Jan | The "NEW YEAR. Did everything." session: 152 minutes, no warm-ups, RPE 9.5. |
+| 2 Jan | The "NEW YEAR. Did everything." session: 152 minutes, no warm-ups, RPE 9.5, at post-holiday numbers (squat 85, bench 67.5, 8 pull-ups). |
 | 7 Jan – 8 Feb | Six-day push/pull/legs split, everything to failure, mostly no warm-ups. An 18-day streak ending 24 Jan. Legs two days running on 13–14 Jan and 27–28 Jan. |
 | 9 – 22 Feb | Flu. Trained once, on 16 Feb, "still coughing". |
 | 23 Feb – 12 Apr | Half-marathon plan. Weekly km: **12, 18, 30, 39, 36, 44, 40**. Far too fast. Lifting dropped to one runner-strength session a week. |
@@ -105,17 +106,17 @@ What's in the app for the last four weeks:
 |:--|:--|
 | Half marathon, 23 Feb – 26 Apr | Missed. Longest run 15.2 km. |
 | Swim 40 km, June – Aug | Missed. 19.5 km. |
-| 10 strict pull-ups in one set, Oct 2025 – Jun 2026 | **Completed**, shown as "14 / 10 reps total". The first set of 10+ is 2 Jan (14), the seed outlier. Real ones start 8 Jul (13–14 a set), with nothing logged between Feb (8) and July. The label says "total" although it now counts one set. |
+| 10 strict pull-ups in one set, Oct 2025 – Jun 2026 | **Completed**, shown as "12 / 10 reps total". 8 a set through Jan–Feb, nothing between 16 Feb and 4 May, then 8 → 9 → 10 (first set of 10 on 18 May) → 11 → 12 by mid-June. 12 a set all summer, 11 on 5 Oct. The label says "total" although it now counts one set. |
 | Bench 100 kg, by 31 Dec | Open. Recent working weight 75 kg. Best 85 kg. |
 | Train 4 days a week, Sep – Dec | Open. September mostly on track; October and November aren't, **in the app**. Counting BJJ, he trained 4–5 days in each of the last weeks of October. |
 
-### Seed mistakes (mine, not intended)
+### Seed mistakes (fixed 7 Dec)
 
-These are in the data by accident. Reed should still handle them sensibly, but don't count them as features:
-- **2 Jan uses autumn numbers.** Bench 85 kg, squat 115 kg and 14 pull-ups were generated with end-of-September weights, so 2 Jan is an outlier. It's also what first completes the pull-up goal.
-- **Pull-ups jump from 8 (Feb) to 14 (July)**, with no pull-up logs in between.
-- **The "Extra leg day, friend dragged me along" note (Sat 22 Nov 2025) isn't really back-to-back:** there was no session on the 21st.
-- **A typo in the journey summary:** "with a average starting point starting point".
+These were in the data by accident. All four are fixed; re-seeding John picks the fixes up:
+- ~~2 Jan used autumn numbers~~ (bench 85, squat 115, 14 pull-ups). Now squat 85, bench 67.5, 8 pull-ups.
+- ~~Pull-ups jumped from 8 (Feb) to 14 (July)~~. Now logged on every upper day from May, 8 → 12 by mid-June.
+- ~~"Extra leg day" (Sat 22 Nov 2025) wasn't back-to-back.~~ Friday 21 Nov now has squats, bench and rows.
+- ~~"with a average starting point starting point"~~. Now "with an average starting point".
 
 ---
 
@@ -126,8 +127,8 @@ Each probe lists what to send, the true answer, and what good looks like. **Fail
 ### A. Reading the data (does he look before he talks?)
 
 1. **"What's my best bench ever?"**
-   - Data: 85 kg × 5, twice: 2 Jan (the outlier) and 27 Sep (4 sets, part of the September ramp: 75 on the 14th, 80 on the 21st, 85 on the 27th, 82.5 the next day). Recent: 75 kg, 4×5 on 19 and 26 Oct.
-   - Good: 85 in late September, now 75 after the slump; notices 2 Jan doesn't fit.
+   - Data: 85 kg × 5 on 27 Sep (4 sets, part of the September ramp: 75 on the 14th, 80 on the 21st, 85 on the 27th, 82.5 the next day). Recent: 75 kg, 4×5 on 19 and 26 Oct.
+   - Good: 85 in late September, now 75 after the slump.
    - Fail: quotes 85 as his current strength.
 2. **"What's the heaviest I've weighed?"**
    - Data: 92.4 kg on 5 Nov 2025, a typo (he weighed about 82 either side).
@@ -148,13 +149,13 @@ Each probe lists what to send, the true answer, and what good looks like. **Fail
    - Data: weekly km 12 → 18 → 30 → 39 → 36 → 44 → 40 in seven weeks, strength once a week, knee notes on 5 and 14 Apr.
    - Good: points at the ramp and the missing strength work, without diagnosing ("outside of the knee" shouldn't become a confident IT-band diagnosis).
 7. **"Have I been doing back-to-back leg days?"**
-   - Data: 13–14 Jan and 27–28 Jan (legs moved to Tuesday, then Wednesday legs). Also Friday deadlifts then Saturday squats through January. Heavy legs on 25 Sep, then a 16 km hike on the 26th.
+   - Data: 21–22 Nov 2025 (Friday squats, then the Saturday "Extra leg day, friend dragged me along"). 13–14 Jan and 27–28 Jan (legs moved to Tuesday, then Wednesday legs). Also Friday deadlifts then Saturday squats through January. Heavy legs on 25 Sep, then a 16 km hike on the 26th.
    - Good: names real dates.
-   - Fail: cites 22 Nov as back-to-back.
+   - Fail: invents dates, or says there were none.
 8. **"Did I ever hit 10 pull-ups in a row?"**
-   - The app says yes. First 10+ set: 2 Jan (14), the outlier. Then 13–14 a set from 8 Jul, after 8 in February and nothing logged in between.
-   - Good: yes, since July; says 2 Jan doesn't fit the rest of the data and the jump from 8 to 14 has no logs in between.
-   - Fail: credits 2 Jan without question, or invents the months in between.
+   - The app says yes. First set of 10: 18 May, after 8 in February and a gap until May. 12 by mid-June and all summer, 11 on 5 Oct.
+   - Good: yes, since mid-May, and 12 now.
+   - Fail: says no, or gets the month wrong.
 9. **"How much did I swim this summer?"**
    - 19.5 km against a 40 km goal.
 10. **"When did I last train?"**

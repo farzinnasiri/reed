@@ -1,0 +1,86 @@
+import { internal } from '../convex/_generated/api';
+import { classifyReentry } from '../convex/reed';
+import type { DataRequest } from '../convex/reedEngineData';
+import type { ConversationMessage, EnginePorts, TurnContext } from '../reed-engine';
+import type { PersonaBackend } from './backend';
+import type { EvalCase } from './types';
+
+// The engine's ports for an eval, over a persona's in-memory backend. Reads go through the same
+// Convex queries the app uses (convex/reedEngine.ts `buildPorts`). Proposals are checked but
+// never saved: there is no conversation turn to attach them to, and nothing may change between
+// cases that share a backend.
+
+export function evalPorts(backend: PersonaBackend, now: number): EnginePorts {
+  const { t, profileId } = backend;
+  const data = (request: DataRequest) => t.query(internal.reedEngineData.runDataTool, { profileId, now, request });
+  return {
+    data: {
+      summarize: range => data({ tool: 'summarize', range }),
+      listSessions: args => data({ tool: 'listSessions', ...args }),
+      getSession: sessionId => data({ tool: 'getSession', sessionId }),
+      listSets: args => data({ tool: 'listSets', ...args }),
+      analyze: args => data({ tool: 'analyze', ...args }),
+      exerciseHistory: args => data({ tool: 'exerciseHistory', ...args }),
+      bodyweight: range => data({ tool: 'bodyweight', range }),
+      goals: status => data({ tool: 'goals', status }),
+      searchExercises: (query, limit) => data({ tool: 'searchExercises', query, limit }),
+      planningOptions: () => t.query(internal.plannedSessions.loadPlanningContext, { profileId }),
+      workoutOptions: async () => (await t.query(internal.reedSessionActions.loadSessionActionContext, { profileId })) ?? { activeWorkout: null, note: 'No workout in progress, or swaps are not enabled for this person.' },
+    },
+    memory: {
+      recall: args => t.query(internal.reedEngineData.recall, { profileId, ...args }),
+    },
+    actions: {
+      checkPlan: async plan => {
+        const { choices } = await t.query(internal.plannedSessions.loadPlanningContext, { profileId });
+        const proposal = plan as { title?: string; exercises?: Array<{ exerciseCatalogId?: string }> };
+        const allowed = new Set(choices.map(choice => String(choice.exerciseCatalogId)));
+        if (!proposal.exercises?.length || proposal.exercises.some(exercise => !allowed.has(String(exercise.exerciseCatalogId)))) {
+          return { ok: false, error: 'The plan did not validate. Check that every exerciseCatalogId comes from planning_options and set counts are 1-8.' };
+        }
+        return { ok: true, summary: `"${proposal.title ?? 'Plan'}", ${proposal.exercises.length} exercises` };
+      },
+      checkWorkoutSwap: async () => ({ ok: false, error: 'The swap did not validate. Swaps are only available for an exercise not yet logged in the active workout, using ids and the revision from workout_options.' }),
+      checkJob: async () => ({ ok: true, summary: 'room for a job' }),
+    },
+  };
+}
+
+/**
+ * What the engine knows at the start of a case, assembled like a chat reply in production:
+ * the person's context and memory from the backend, the conversation before the moment, and
+ * the case's overrides.
+ */
+export async function evalContext(backend: PersonaBackend, evalCase: Pick<EvalCase, 'agreement' | 'reentry' | 'recentMessages' | 'extraNotes'>, now: number): Promise<TurnContext> {
+  const { t, profileId, persona } = backend;
+  const [person, memory] = await Promise.all([
+    t.query(internal.reedEngineData.loadPersonContext, { profileId, now }),
+    t.query(internal.reedEngineData.loadMemory, { profileId, now }),
+  ]);
+  const earlier = evalCase.recentMessages ?? persona.conversation.filter(message => message.at < now);
+  const lastMessageAt = earlier.at(-1)?.at ?? null;
+  const reentry = classifyReentry(lastMessageAt, now);
+  const recentMessages = earlier.slice(-reentry.recentTurnCount);
+  return {
+    now,
+    person: { displayName: person.displayName, timeZone: person.timeZone, trainingProfile: person.trainingProfile },
+    memory: { ...memory, notes: [...memory.notes, ...(evalCase.extraNotes ?? []).map(note => ({ ...note, updatedAt: now }))] },
+    appState: person.appState,
+    timeline: person.timeline,
+    reentry: evalCase.reentry ?? reentry.state,
+    lastMessageAt,
+    recentMessages,
+    olderReactions: [],
+    momentum: person.momentum,
+    agreement: { ...person.agreement, ...evalCase.agreement },
+    workoutContext: null,
+    images: [],
+    widgetChoices: { sessions: person.widgetChoices.sessions.map(session => ({ sessionId: session.sessionId, endedAt: session.endedAt })), presets: person.widgetChoices.presets },
+  };
+}
+
+/** The context for the next message in a scripted conversation: the exchange so far is now history. */
+export function continueContext(context: TurnContext, exchange: ConversationMessage[], now: number): TurnContext {
+  const recentMessages = [...context.recentMessages, ...exchange];
+  return { ...context, now, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot' };
+}

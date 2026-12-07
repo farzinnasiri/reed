@@ -405,7 +405,8 @@ function formatBodyPhrase(profile: JourneySnapshotInput['profileContext']) {
 
   const coreText = core.length > 0 ? core.join(' and ') : 'body size not fully captured';
   const subject = profile.identity.displayName ?? 'They';
-  const bodyType = body.bodyType ? `, with a ${body.bodyType} starting point` : '';
+  // The label already ends in "starting point" (see formatBodyType).
+  const bodyType = body.bodyType ? `, with ${/^[aeiou]/i.test(body.bodyType) ? 'an' : 'a'} ${body.bodyType}` : '';
   const extraMetrics = composition.filter(item => item !== body.bodyType);
   const extra = extraMetrics.length > 0 ? ` Additional body markers: ${formatList(extraMetrics)}.` : '';
   return `${subject} is ${coreText}${bodyType}.${extra}`;
@@ -532,7 +533,7 @@ function formatBodyType(value: string) {
     athletic_muscular: 'athletic muscular starting point',
     average: 'average starting point',
     average_lean: 'average lean starting point',
-    high_fat: 'higher body fat',
+    high_fat: 'higher-body-fat starting point',
     larger_high_fat: 'larger higher-body-fat starting point',
     lean: 'lean starting point',
     muscular_solid: 'muscular solid starting point',

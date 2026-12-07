@@ -1,0 +1,72 @@
+diff --git a/dist/index.js b/dist/index.js
+index a47e615f487430160d2539b7d5605e913ccefc9e..d524d2074d21a0ddee5a1b0417f9478c251b22e1 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -459,11 +459,16 @@ class DatabaseFake {
+             }
+             case "Search": {
+                 const [tableName] = source.indexName.split(".");
++                // Patched: Convex returns search matches by relevance (BM25), not insertion order.
++                const matches = [];
++                const all = [];
+                 this._iterateDocs(tableName, (doc) => {
++                    all.push(doc);
+                     if (source.filters.every((filter) => evaluateSearchFilter(doc, filter))) {
+-                        results.push(doc);
++                        matches.push(doc);
+                     }
+                 });
++                results.push(...rankSearchMatches(matches, all, source.filters.find((filter) => filter.type === "Search")));
+                 fieldPathsToSortBy = [];
+                 order = "asc";
+                 break;
+@@ -722,17 +727,41 @@ function evaluateSearchFilter(document, filter) {
+         case "Eq":
+             return compareValues(result, evaluateQueryValue(filter.value)) === 0;
+         case "Search": {
+-            const queryTerms = filter.value
+-                .toLowerCase()
+-                .split(/\s+/)
+-                .filter((term) => term.length > 0);
+-            const documentWords = result
+-                .split(/\s+/)
+-                .map((word) => word.toLowerCase());
+-            return queryTerms.some((queryTerm) => documentWords.some((word) => word.startsWith(queryTerm)));
++            // Patched: tokenized as Convex does (see rankSearchMatches); any term may match.
++            const queryTerms = searchTokens(filter.value);
++            const documentWords = searchTokens(result);
++            return queryTerms.some((queryTerm, index) => documentWords.some((word) => (index === queryTerms.length - 1 ? word.startsWith(queryTerm) : word === queryTerm)));
+         }
+     }
+ }
++function searchTokens(text) {
++    return String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
++}
++// Patched: orders search matches by BM25 over the searched field, as Convex ranks them: words split
++// on anything but letters and digits, every query term matched exactly except the last, which is a prefix.
++function rankSearchMatches(matches, all, filter) {
++    if (!filter || matches.length < 2) return matches;
++    const tokens = searchTokens;
++    const terms = [...new Set(tokens(filter.value))];
++    const last = terms.length - 1;
++    const hits = (list, term, index) => list.filter((word) => (index === last ? word.startsWith(term) : word === term)).length;
++    const allWords = all.map((doc) => tokens(evaluateFieldPath(filter.fieldPath, doc)));
++    const averageLength = allWords.reduce((total, list) => total + list.length, 0) / Math.max(1, allWords.length) || 1;
++    const idf = terms.map((term, index) => {
++        const containing = allWords.filter((list) => hits(list, term, index) > 0).length;
++        return Math.log(1 + (all.length - containing + 0.5) / (containing + 0.5));
++    });
++    const score = (doc) => {
++        const list = tokens(evaluateFieldPath(filter.fieldPath, doc));
++        return terms.reduce((total, term, index) => {
++            const frequency = hits(list, term, index);
++            return total + (idf[index] * frequency * 2.2) / (frequency + 1.2 * (0.25 + (0.75 * list.length) / averageLength));
++        }, 0);
++    };
++    return matches.map((doc, index) => ({ doc, index, score: score(doc) }))
++        .sort((a, b) => b.score - a.score || a.index - b.index)
++        .map(({ doc }) => doc);
++}
+ function cosineSimilarity(vecA, vecB) {
+     let dotProduct = 0.0;
+     let normA = 0.0;

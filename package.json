@@ -36,6 +36,8 @@
     "icons": "tsx scripts/render-app-icons.ts",
     "web:preview": "pnpm run web:build && node scripts/prepare-web-preview.mjs && vercel deploy --prebuilt",
     "engine:assets": "node scripts/build-reed-engine-assets.mjs",
+    "evals": "tsx evals/run.ts",
+    "evals:diff": "tsx evals/diff.ts",
     "evals:pull": "tsx scripts/pull-eval-flags.ts"
   },
   "dependencies": {

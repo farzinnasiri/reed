@@ -1,0 +1,132 @@
+import { readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { convexTest } from 'convex-test';
+import { internal } from '../convex/_generated/api';
+import type { Id } from '../convex/_generated/dataModel';
+import schema from '../convex/schema';
+import { evaluateActiveTargetsForProfile } from '../convex/trainingTargets';
+import { emptyTargetProgress } from '../domains/goals/target-evaluation';
+import { ONBOARDING_SCHEMA_VERSION } from '../domains/profile/onboarding';
+import catalog from '../exports/exercise_catalog_live_raw.json';
+import type { PersonaSnapshot } from './types';
+
+// A persona's world as it stood at one moment, in an in-memory Convex backend (convex-test).
+// The engine's ports then run the production queries against it (convex/reedEngineData.ts and
+// friends), so tool output, analyses, goal progress and the journey summary are exactly what
+// the app would produce for the same data. Nothing here talks to a deployment.
+//
+// Known differences from a deployment: full-text search is an approximation of Convex's BM25
+// ranking (patches/convex-test@0.0.60.patch; plain convex-test returns matches unranked), and
+// the exercise catalogue is the snapshot in exports/exercise_catalog_live_raw.json.
+
+type Backend = ReturnType<typeof convexTest>;
+export type PersonaBackend = { persona: PersonaSnapshot; now: number; t: Backend; profileId: Id<'profiles'> };
+
+const CONVEX_DIR = join(__dirname, '../convex');
+
+function convexModules() {
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? walk(path) : [path];
+  });
+  const modules: Record<string, () => Promise<unknown>> = {};
+  for (const file of walk(CONVEX_DIR)) {
+    if (!/\.(ts|js)$/.test(file) || /\.(test|d)\.ts$/.test(file)) continue;
+    modules[`./${relative(CONVEX_DIR, file).split('\\').join('/')}`] = () => import(file);
+  }
+  return modules;
+}
+
+const CATALOG = [...(catalog as Array<Record<string, unknown> & { _creationTime: number }>)].sort((a, b) => a._creationTime - b._creationTime);
+
+/**
+ * Some backend code reads the clock itself (the journey summary, document creation times). It
+ * runs with the clock set to the persona's moment, so a snapshot doesn't change with the date
+ * the eval runs on. Only while loading: cases run after every backend is built.
+ */
+async function withClock<T>(at: number, run: () => Promise<T>): Promise<T> {
+  const realNow = Date.now;
+  Date.now = () => at;
+  try {
+    return await run();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+const localIso = (at: number, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+
+async function build(persona: PersonaSnapshot, now: number): Promise<PersonaBackend> {
+  const t = convexTest(schema, convexModules() as never);
+  const before = <T extends { at: number }>(rows: T[]) => rows.filter(row => row.at < now);
+  const today = localIso(now, persona.timeZone);
+
+  const profileId = await withClock(persona.createdAt, () => t.run(async ctx => {
+    for (const { _id: _ignoredId, _creationTime: _ignoredTime, ...row } of CATALOG) await ctx.db.insert('exerciseCatalog', row as never);
+    const id = await ctx.db.insert('profiles', {
+      authUserId: `eval|${persona.key}`,
+      email: `${persona.key}@eval.invalid`,
+      displayName: persona.displayName,
+      timeZone: persona.timeZone,
+      onboardingCompletedAt: persona.createdAt,
+      onboardingVersion: ONBOARDING_SCHEMA_VERSION,
+      updatedAt: persona.createdAt,
+    });
+    await ctx.db.insert('trainingProfiles', { onboarding: persona.onboarding, profileId: id, profilingConsent: true, source: 'manual', updatedAt: persona.createdAt, version: 1 });
+    return id;
+  }));
+
+  await withClock(now, async () => {
+    // The seed's own writers, so sets carry the same derived fields the dev seed gives them.
+    const previous = process.env.REED_DEV_SEED;
+    process.env.REED_DEV_SEED = '1';
+    try {
+      const sessions = persona.year.sessions.filter(session => session.startedAt + session.minutes * 60_000 < now);
+      await t.mutation(internal.devSeed.insertWeights, { profileId, weights: before(persona.year.weights) });
+      for (let index = 0; index < sessions.length; index += 20) await t.mutation(internal.devSeed.insertSessions, { profileId, sessions: sessions.slice(index, index + 20) });
+      await t.mutation(internal.devSeed.insertQuickLogs, { profileId, logs: before(persona.year.quickLogs) });
+    } finally {
+      if (previous === undefined) delete process.env.REED_DEV_SEED;
+      else process.env.REED_DEV_SEED = previous;
+    }
+
+    await t.run(async ctx => {
+      for (const { exercise, ...goal } of persona.goals.filter(goal => goal.startsAt < now)) {
+        const row = exercise ? await ctx.db.query('exerciseCatalog').withIndex('by_supported_in_live_session_and_name', q => q.eq('isSupportedInLiveSession', true).eq('name', exercise)).first() : null;
+        if (exercise && !row) throw new Error(`Goal exercise "${exercise}" is not in the catalogue.`);
+        const rule = { ...goal.rule, exerciseCatalogId: row?._id ?? null };
+        await ctx.db.insert('trainingTargets', { ...goal, rule, createdAt: goal.startsAt, profileId, progressSummary: emptyTargetProgress(rule), status: 'active', timeZone: persona.timeZone, updatedAt: goal.startsAt });
+      }
+      await evaluateActiveTargetsForProfile(ctx, profileId, now);
+
+      for (const { at, status, confidence, ...note } of before(persona.notes)) {
+        await ctx.db.insert('reedMemoryNotes', { ...note, profileId, status, confidence: confidence ?? (note.source === 'user' ? 0.9 : 0.6), createdAt: at, updatedAt: at });
+      }
+      for (const entry of persona.journal.filter(entry => entry.day < today)) {
+        const at = Date.parse(`${entry.day}T22:00:00Z`);
+        await ctx.db.insert('reedJournalEntries', { profileId, day: entry.day, text: entry.text, sourceThroughAt: at, createdAt: at, updatedAt: at });
+      }
+      for (const model of before(persona.mentalModels)) {
+        await ctx.db.insert('reedCoachMentalModels', { profileId, content: model.text, sourceFingerprint: 'eval', modelProvider: 'eval', modelName: 'eval', promptHash: 'eval', createdAt: model.at, updatedAt: model.at });
+      }
+    });
+    // The rendered journey Reed reads as the person's training profile.
+    await t.mutation(internal.reedJourney.rebuildLatest, { profileId, trigger: 'onboarding_updated' });
+  });
+  return { persona, now, t, profileId };
+}
+
+const built = new Map<string, Promise<PersonaBackend>>();
+let queue: Promise<unknown> = Promise.resolve();
+
+/** The persona's backend at a moment. Built once per moment, one at a time (see withClock). */
+export function loadPersonaBackend(persona: PersonaSnapshot, now = persona.now): Promise<PersonaBackend> {
+  const key = `${persona.key}@${now}`;
+  let backend = built.get(key);
+  if (!backend) {
+    backend = queue.then(() => build(persona, now));
+    queue = backend.catch(() => undefined);
+    built.set(key, backend);
+  }
+  return backend;
+}

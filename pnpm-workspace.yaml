@@ -19,3 +19,5 @@ overrides:
   "@langchain/langgraph-sdk>uuid": "13.0.2"
   "@xmldom/xmldom": "0.8.13"
   "xcode>uuid": "11.1.1"
+patchedDependencies:
+  convex-test@0.0.60: patches/convex-test@0.0.60.patch

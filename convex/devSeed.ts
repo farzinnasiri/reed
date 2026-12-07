@@ -4,7 +4,7 @@ import type { Id, TableNames } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { evaluateActiveTargetsForProfile } from './trainingTargets';
 import { emptyTargetProgress } from '../domains/goals/target-evaluation';
-import { athleteProfile, buildAthleteYear, SEED_EXERCISES, type PlannedSession } from './devSeedAthlete';
+import { ATHLETE_GOALS, athleteProfile, buildAthleteYear, SEED_EXERCISES, type PlannedSession } from './devSeedAthlete';
 
 // Development only. Replaces one account's training history with a hard, realistic year (see
 // devSeedAthlete.ts) and wipes everything Reed knows or said to that person, so a conversation
@@ -219,20 +219,9 @@ export const finish = internalMutation({
   returns: v.null(),
   handler: async (ctx, { profileId, now }) => {
     assertAllowed();
-    const date = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
-    const bench = await catalogRow(ctx, 'Barbell Bench Press');
-    const swim = await catalogRow(ctx, 'Swim');
-    const runRow = await catalogRow(ctx, 'Outdoor Run');
-    const pullUp = await catalogRow(ctx, 'Pull-Up');
-    const goals = [
-      { title: 'Train 4 days a week', previewText: '4 training days every week', startsAt: date('2026-09-01'), endsAt: date('2026-12-20'), rule: { cadence: 'weekly' as const, exerciseCatalogId: null, metricKind: 'trainingDays' as const, threshold: 4, thresholdUnit: 'days' } },
-      { title: 'Bench 100 kg', previewText: 'One set at 100 kg on bench', startsAt: date('2026-05-04'), endsAt: date('2026-12-31'), rule: { cadence: 'once' as const, exerciseCatalogId: bench._id, metricKind: 'exerciseMaxLoadKg' as const, threshold: 100, thresholdUnit: 'kg' } },
-      { title: 'Swim 40 km this summer', previewText: '40 km of swimming, June to August', startsAt: date('2026-06-01'), endsAt: date('2026-08-31'), rule: { cadence: 'total' as const, exerciseCatalogId: swim._id, metricKind: 'cardioDistanceMeters' as const, threshold: 40_000, thresholdUnit: 'm' } },
-      { title: 'Run a half marathon distance', previewText: 'One run of 21.1 km', startsAt: date('2026-02-23'), endsAt: date('2026-04-26'), rule: { cadence: 'once' as const, exerciseCatalogId: runRow._id, metricKind: 'cardioDistanceMeters' as const, threshold: 21_100, thresholdUnit: 'm' } },
-      { title: '10 strict pull-ups', previewText: '10 pull-ups in one set', startsAt: date('2025-10-20'), endsAt: date('2026-06-30'), rule: { cadence: 'once' as const, exerciseCatalogId: pullUp._id, metricKind: 'exerciseTotalReps' as const, threshold: 10, thresholdUnit: 'reps' } },
-    ];
-    for (const goal of goals) {
-      await ctx.db.insert('trainingTargets', { ...goal, createdAt: goal.startsAt, profileId, progressSummary: emptyTargetProgress(goal.rule), status: 'active', timeZone: 'Europe/Rome', updatedAt: now });
+    for (const { exercise, ...goal } of ATHLETE_GOALS) {
+      const rule = { ...goal.rule, exerciseCatalogId: exercise ? (await catalogRow(ctx, exercise))._id : null };
+      await ctx.db.insert('trainingTargets', { ...goal, rule, createdAt: goal.startsAt, profileId, progressSummary: emptyTargetProgress(rule), status: 'active', timeZone: 'Europe/Rome', updatedAt: now });
     }
     await evaluateActiveTargetsForProfile(ctx, profileId, now);
     await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId, trigger: 'onboarding_updated' });

@@ -172,6 +172,9 @@ overrides:
   '@xmldom/xmldom': 0.8.13
   xcode>uuid: 11.1.1
 
+patchedDependencies:
+  convex-test@0.0.60: 25068cf95efa1f3cf029dc48e0fbfaefd89ae40827fd3f6761ba860623d86932
+
 importers:
 
   .:
@@ -404,7 +407,7 @@ importers:
         version: 0.183.1
       convex-test:
         specifier: ^0.0.60
-        version: 0.0.60(convex@1.47.0(@clerk/react@6.17.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))
+        version: 0.0.60(patch_hash=25068cf95efa1f3cf029dc48e0fbfaefd89ae40827fd3f6761ba860623d86932)(convex@1.47.0(@clerk/react@6.17.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))
       dotenv:
         specifier: ^17.4.2
         version: 17.4.2
@@ -8578,7 +8581,7 @@ snapshots:
       typescript: 6.0.3
       zod: 4.4.3
 
-  convex-test@0.0.60(convex@1.47.0(@clerk/react@6.17.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)):
+  convex-test@0.0.60(patch_hash=25068cf95efa1f3cf029dc48e0fbfaefd89ae40827fd3f6761ba860623d86932)(convex@1.47.0(@clerk/react@6.17.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)):
     dependencies:
       convex: 1.47.0(@clerk/react@6.17.8(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)
 

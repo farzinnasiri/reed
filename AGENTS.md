@@ -131,6 +131,8 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - Chat path: `reed.sendMessage` → `reedEngine.respond` → `reed-engine/turns/coach-turn.ts` (thinker, then voice).
 - Models: see `docs/ai-models.md`. Everything goes through OpenRouter; the voice is Gemini 4 Neon (forbid em dashes), the rest GPT-6.1 Terra. Replies can be content blocks: read them with `textOf`.
 - Talk to Reed without the app: `pnpm exec convex run reedEngineDev:converse '{"email":"...","message":"..."}'`. It writes to that person's chat and memory.
+- Evals: `pnpm run evals` runs the real coach turn against the John and Alex snapshots offline (convex-test, no deployment) and writes `evals/runs/<time>-<label>/`; `--dry-run` needs no key, live runs need `OPENROUTER_API_KEY` in the environment. Compare runs with `pnpm run evals:diff <a> <b>`. See `evals/README.md`.
+- `patches/convex-test@0.0.60.patch` makes convex-test rank full-text search like Convex (BM25); stock convex-test returns matches unranked, so `.take(1)` on a search picks the wrong row.
 
 ### Native platform
 - Expo audio mode is global. Sound cues restore `allowsRecording: false`, `playsInSilentMode: false` and `mixWithOthers` each time, and are suppressed while recording. Android rest-alert channels are versioned because installed channel sounds can't change.
