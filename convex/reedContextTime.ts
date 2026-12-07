@@ -32,6 +32,15 @@ export function resolveReedTimeRange(args: {
       const days = clampInteger(args.range.days, 1, 180);
       return window(`last ${days} days`, today - days + 1, today + 1);
     }
+    case 'between': {
+      const first = parseIsoDay(args.range.from);
+      const last = parseIsoDay(args.range.to);
+      if (first === null || last === null) throw new Error('Dates must be YYYY-MM-DD.');
+      const [start, end] = first <= last ? [first, last] : [last, first];
+      // A little over a year keeps reads bounded while allowing year-on-year questions.
+      const clampedStart = Math.max(start, end - 400);
+      return window(`${isoDay(clampedStart)} to ${isoDay(end)}`, clampedStart, end + 1);
+    }
     case 'last_n_weeks': {
       const weeks = clampInteger(args.range.weeks, 1, 26);
       return window(`last ${weeks} weeks`, today - weeks * 7 + 1, today + 1);
@@ -69,4 +78,15 @@ export function formatReedTimelineTime(args: {
 function clampInteger(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function parseIsoDay(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const time = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isFinite(time) ? time / DAY_MS : null;
+}
+
+function isoDay(dayNumber: number) {
+  return new Date(dayNumber * DAY_MS).toISOString().slice(0, 10);
 }

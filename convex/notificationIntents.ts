@@ -1,5 +1,6 @@
 import { ConvexError, v } from 'convex/values';
 import { internalMutation } from './_generated/server';
+import { actionClaimIsLive } from './actionLease';
 import {
   assertNotificationCopy,
   MAX_SEND_BATCH_SIZE,
@@ -42,6 +43,9 @@ export const enqueueIntent = internalMutation({
         q.eq('profileId', args.profileId).eq('dedupeKey', args.dedupeKey),
       )
       .first();
+    if (existing && (existing.status === 'sent' || existing.status === 'cancelled' || (existing.status === 'sending' && actionClaimIsLive(existing.lastAttemptAt, now)))) {
+      return existing._id;
+    }
 
     const patch = {
       body: args.body.trim(),
@@ -59,7 +63,7 @@ export const enqueueIntent = internalMutation({
       updatedAt: now,
     };
 
-    if (existing && (existing.status === 'pending' || existing.status === 'failed' || existing.status === 'skipped')) {
+    if (existing) {
       await ctx.db.patch(existing._id, {
         ...patch,
         attemptCount: 0,
@@ -108,6 +112,7 @@ export const claimDueIntents = internalMutation({
   },
   returns: v.array(v.object({
     body: v.string(),
+    claimedAt: v.number(),
     data: notificationDataValidator,
     devices: v.array(v.object({
       _id: v.id('notificationDevices'),
@@ -117,12 +122,20 @@ export const claimDueIntents = internalMutation({
     title: v.string(),
   })),
   handler: async (ctx, args) => {
-    const intents = await ctx.db
+    const abandoned = (await ctx.db
+      .query('notificationIntents')
+      .withIndex('by_status_and_scheduled_for', q =>
+        q.eq('status', 'sending').lte('scheduledFor', args.now),
+      )
+      .take(MAX_SEND_BATCH_SIZE))
+      .filter(intent => !actionClaimIsLive(intent.lastAttemptAt, args.now));
+    const pending = abandoned.length >= MAX_SEND_BATCH_SIZE ? [] : await ctx.db
       .query('notificationIntents')
       .withIndex('by_status_and_scheduled_for', q =>
         q.eq('status', 'pending').lte('scheduledFor', args.now),
       )
-      .take(MAX_SEND_BATCH_SIZE);
+      .take(MAX_SEND_BATCH_SIZE - abandoned.length);
+    const intents = [...abandoned, ...pending];
     const claimed: ClaimedNotificationIntent[] = [];
 
     for (const intent of intents) {
@@ -204,6 +217,7 @@ export const claimDueIntents = internalMutation({
       });
       claimed.push({
         body: intent.body,
+        claimedAt: args.now,
         data: intent.data,
         devices: devices.map(device => ({
           _id: device._id,
@@ -220,12 +234,15 @@ export const claimDueIntents = internalMutation({
 
 export const failIntentSend = internalMutation({
   args: {
+    claimedAt: v.number(),
     error: v.string(),
     intentId: v.id('notificationIntents'),
     now: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const intent = await ctx.db.get(args.intentId);
+    if (!intent || intent.status !== 'sending' || intent.lastAttemptAt !== args.claimedAt) return null;
     await ctx.db.patch(args.intentId, {
       failureReason: args.error.slice(0, 500),
       status: 'failed',

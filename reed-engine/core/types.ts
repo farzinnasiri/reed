@@ -1,0 +1,190 @@
+// Plain data shapes the engine works with. No Convex, LangChain or React types here, so every
+// client of the engine (Convex, scripts, tests, a future MCP server) can use them.
+
+export type Role = 'user' | 'assistant';
+
+export type ConversationMessage = {
+  role: Role;
+  content: string;
+  at: number;
+  /** A reaction the user left on Reed's message, or Reed on theirs. */
+  reaction?: string;
+  /** What came with the message besides the words, in plain language: photos, an interface Reed showed. */
+  attached?: string;
+};
+
+/**
+ * Where Reed is being used. Each surface uses the shared core and adds its own policy.
+ * `intake` is the person handing Reed something to take in (notes from another chatbot, a
+ * photo of a scale, an old training log) rather than a message to answer.
+ */
+export type Surface = 'chat' | 'workout' | 'intake' | 'session_review' | 'check_in' | 'background_job';
+
+export type NoteKind = 'fact' | 'preference' | 'coaching_style' | 'observation' | 'commitment' | 'health';
+export type NoteSource = 'user' | 'inferred' | 'onboarding';
+
+/** One thing Reed knows about the person. Facts come from them, observations from patterns. */
+export type MemoryNote = {
+  key: string;
+  kind: NoteKind;
+  text: string;
+  evidence?: string;
+  confidence: number;
+  source: NoteSource;
+  /** For commitments: the local calendar day it is due, YYYY-MM-DD. */
+  dueOn?: string;
+  /** Short-lived states ("travelling this week"): the last local day it holds. */
+  until?: string;
+  /** The local day it was last stated or confirmed, so Reed knows how fresh it is. */
+  asOf?: string;
+  /** The person wrote or corrected this note themselves. */
+  editedByPerson?: boolean;
+  updatedAt: number;
+};
+
+/** A note Reed wants to write. The host decides whether it may (see the memory rules in the README). */
+export type NoteDraft = {
+  key: string;
+  kind: NoteKind;
+  text: string;
+  evidence?: string;
+  confidence: number;
+  source: 'user' | 'inferred';
+  dueOn?: string;
+  until?: string;
+};
+
+export type JobDraft = { kind: 'analysis' | 'research'; title: string; brief: string };
+
+/**
+ * Everything a turn wants to change, besides the message itself. Tools only record these; the
+ * host saves them together with the reply, so a turn that fails or is replaced changes nothing.
+ */
+export type TurnEffects = {
+  notes: NoteDraft[];
+  /** past: it was true and stays part of their history. Otherwise it was wrong or unwanted. */
+  retire: Array<{ key: string; reason: string; past?: boolean }>;
+  /** A validated plan proposal, saved when the reply is. */
+  plan?: unknown;
+  workoutSwap?: unknown;
+  /** A bodyweight reading they gave Reed (typed, or a photo of a scale). */
+  bodyweight?: { kg: number; on?: string };
+  jobs: JobDraft[];
+};
+
+/** Reed's journal: one entry per day they talked, in his words. */
+export type JournalEntry = { day: string; weekday: string; text: string };
+
+export type Journey = {
+  /** Stable across renames. */
+  key: string;
+  title: string;
+  status: 'active' | 'background' | 'dormant' | 'archived';
+  strength: number;
+  confidence: number;
+  summary: string;
+  updatedAt: number;
+};
+
+/** Everything Reed carries about a person between conversations. */
+export type PersonMemory = {
+  /** Reed's picture of the person. Changes a lot early on and settles over time. */
+  mentalModel: string | null;
+  /** Local day of the last revision. */
+  mentalModelUpdatedOn: string | null;
+  mentalModelRevisions: number;
+  journeys: Journey[];
+  /** Notes that are true now. Past notes are found with `recall`. */
+  notes: MemoryNote[];
+  pastNoteCount: number;
+  /** The last couple of weeks of the journal, oldest first. */
+  journal: JournalEntry[];
+};
+
+/** How the person has asked to be coached (Settings → How Reed coaches you). */
+export type CoachingAgreement = {
+  push: 0 | 1 | 2 | 3;
+  language: 'clean' | 'casual' | 'swearing';
+  depth: 0 | 1 | 2;
+  warmth: 0 | 1 | 2;
+  checkIns: 0 | 1 | 2;
+  ownWords: string | null;
+  /** False until the person has looked at the settings; Reed then also learns from how they respond. */
+  setByPerson: boolean;
+};
+
+export type PersonProfile = {
+  displayName: string | null;
+  timeZone: string;
+  /** Free-text summary of onboarding answers and the training profile, if any. */
+  trainingProfile: string | null;
+};
+
+export type PhotoKind = 'body' | 'food' | 'data_screen' | 'text' | 'exercise' | 'injury' | 'place_or_equipment' | 'other';
+
+/** A photo on the current message, as the vision step read it. */
+export type ImageObservation = {
+  index: number;
+  /** Pass to look_again to ask about this photo. */
+  id?: string;
+  kind?: PhotoKind;
+  narrative: string;
+  /** Exact text and numbers it shows. */
+  extracted?: string;
+  ok: boolean;
+};
+
+/** The facts of one moment, rendered into the prompt. */
+export type TurnContext = {
+  now: number;
+  person: PersonProfile;
+  memory: PersonMemory;
+  /** One line about what the app is showing right now (e.g. "workout in progress"). */
+  appState: string;
+  /** Recent app events, newest last. */
+  timeline: Array<{ at: number; summary: string }>;
+  /** How the person is returning: in the flow, after a while, or after a long gap. */
+  reentry: 'hot' | 'warm' | 'cold';
+  lastMessageAt: number | null;
+  recentMessages: ConversationMessage[];
+  /** Plain sentences about their current rhythm (streaks, gaps), computed from their logs. */
+  momentum: string[];
+  agreement: CoachingAgreement;
+  /** Reactions they left lately on older messages that are no longer in `recentMessages`. */
+  olderReactions: Array<{ reaction: string; excerpt: string }>;
+  /** Mid-workout detail (current exercise and set), when the message came from a session. */
+  workoutContext: string | null;
+  images: ImageObservation[];
+  /** Ids Reed may reference in widgets. */
+  widgetChoices: { sessions: Array<{ sessionId: string; endedAt: number }>; presets: Array<{ key: string; label: string }> };
+};
+
+export type ReedWidget =
+  | { kind: 'session_summary'; sessionId: string }
+  | { kind: 'weigh_in' }
+  | { kind: 'quick_log'; presetKeys: string[] }
+  | { kind: 'plan'; plannedSessionId: string }
+  | { kind: 'session_change'; actionId: string }
+  | { kind: 'coaching'; setting: CoachingSetting; value: string | number; why: string };
+
+export type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
+
+/** What Reed attached to a reply besides the text. Collected from tool calls during the turn. */
+export type Presentation = {
+  widget?: ReedWidget;
+  /** A validated generated-UI tree (see reed-engine/ui). */
+  ui?: unknown;
+  replies?: string[];
+  reaction?: string;
+};
+
+export type TurnResult = {
+  text: string;
+  presentation: Presentation;
+  effects: TurnEffects;
+  /** What the thinker handed the voice. Kept for tracing and tests. */
+  brief: string;
+  toolCalls: string[];
+  /** The thinking ran out of time; the reply says so. */
+  timedOut: boolean;
+};

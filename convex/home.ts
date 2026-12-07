@@ -1,5 +1,5 @@
 import { trainingCadence } from './trainingProfileRead';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import { query } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
@@ -56,6 +56,25 @@ export const getPulse = query({
       bodyweight,
       nearestGoal: selectNearestGoal(targets),
     };
+  },
+});
+
+// A selected calendar week, independent of the home Pulse and its current-week clock.
+export const getTrainingWeek = query({
+  args: { weekStartDay: v.number(), now: v.number() },
+  returns: v.object({ days: v.array(v.union(v.literal('done'), v.literal('today'), v.literal('none'))), count: v.number(), target: v.union(v.number(), v.null()) }),
+  handler: async (ctx, { weekStartDay, now }) => {
+    if (!Number.isSafeInteger(weekStartDay) || Math.abs(weekStartDay) > 1_000_000 || !Number.isFinite(now)) throw new ConvexError('Choose a valid week.');
+    const profile = await requireViewerProfile(ctx);
+    const [timeZone, trainingProfile] = await Promise.all([
+      loadProfileTimeZone(ctx, profile._id),
+      ctx.db.query('trainingProfiles').withIndex('by_profile_id', q => q.eq('profileId', profile._id)).unique(),
+    ]);
+    const dayNumbers = Array.from({ length: 7 }, (_, index) => weekStartDay + index);
+    const counts = await loadDayActivityCounts(ctx, profile._id, dayNumbers, now, timeZone);
+    const today = localDayNumber(now, timeZone);
+    const days = dayNumbers.map((day, index): 'done' | 'today' | 'none' => counts[index] > 0 ? 'done' : day === today ? 'today' : 'none');
+    return { days, count: days.filter(day => day === 'done').length, target: resolveWeeklyActiveDaysTarget(trainingCadence(trainingProfile)) };
   },
 });
 

@@ -4,16 +4,18 @@ import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, type ActionCtx } from './_generated/server';
-import { createChatModel, hasApiKeyForModel, supportedModelSettings } from './aiModelProvider';
 import type { Id } from './_generated/dataModel';
-import { withLangfuseGeneration, withLangfuseTrace } from './langfuseTracing';
+import { createTracer, hasApiKeyForModel, invokeResilient, DEFAULT_RETRY, type EngineTracer } from '../reed-engine';
+import { soulSection } from '../reed-engine/prompts/roles';
+import { DEFAULT_MODEL } from '../reed-engine/models/roles';
 
-const MODEL_NAME = process.env.REED_PROFILE_INSIGHT_MODEL ?? 'gemini-2.5-flash-lite';
+const MODEL_NAME = process.env.REED_PROFILE_INSIGHT_MODEL ?? DEFAULT_MODEL;
 
 type InsightSnapshot = Awaited<ReturnType<typeof loadSnapshot>>;
 
 export const generate = internalAction({
   args: {
+    generation: v.number(),
     profileId: v.id('profiles'),
     reason: v.union(v.literal('daily_refresh'), v.literal('session_ended'), v.literal('profile_updated'), v.literal('body_updated')),
   },
@@ -21,38 +23,27 @@ export const generate = internalAction({
   handler: async (ctx, args) => {
     try {
       const snapshot = await loadSnapshot(ctx, args.profileId, args.reason);
-      await withLangfuseTrace({
-        input: {
-          reason: args.reason,
-          sourceFingerprint: snapshot.fingerprint,
-        },
-        metadata: {
-          profileId: args.profileId,
-          reason: args.reason,
-          sourceFingerprint: snapshot.fingerprint,
-        },
-        name: 'reed.profile_insight.generate',
-        sessionId: `profile:${args.profileId}`,
-        tags: ['reed', 'profile_insight'],
-        userId: args.profileId,
-        version: MODEL_NAME,
-      }, async () => {
+      const tracer = createTracer({ distinctId: args.profileId, properties: { surface: 'profile_insight', reason: args.reason } });
+      try {
         const fallback = deterministicInsight(snapshot);
-        const content = await writeInsight(snapshot, fallback);
+        const content = await writeInsight(snapshot, fallback, tracer);
         await ctx.runMutation(internal.profileInsight.saveGenerated, {
+          generation: args.generation,
           profileId: args.profileId,
           content,
           modelName: MODEL_NAME,
           sourceChangedAt: snapshot.sourceChangedAt,
           sourceFingerprint: snapshot.fingerprint,
         });
-        return { generated: true, characterCount: content.length };
-      });
+      } finally {
+        await tracer.flush();
+      }
     } catch (error) {
       console.error('[PROFILE_INSIGHT_ERROR]', error instanceof Error ? { message: error.message, stack: error.stack } : error);
       await ctx.runMutation(internal.profileInsight.saveFailed, {
-        profileId: args.profileId,
         error: error instanceof Error ? error.message : String(error),
+        generation: args.generation,
+        profileId: args.profileId,
       });
     }
     return null;
@@ -69,42 +60,24 @@ async function loadSnapshot(ctx: ActionCtx, profileId: Id<'profiles'>, reason: s
   };
 }
 
-async function writeInsight(snapshot: InsightSnapshot, fallback: string) {
+async function writeInsight(snapshot: InsightSnapshot, fallback: string, tracer: EngineTracer) {
   if (!hasApiKeyForModel(MODEL_NAME)) return fallback;
-  const modelSettings = supportedModelSettings({ modelName: MODEL_NAME, temperature: 0.35 });
-  const model = createChatModel({
-    modelName: MODEL_NAME,
-    temperature: modelSettings.temperature,
-    maxRetries: 1,
-  });
-  const result = await withLangfuseGeneration({
-    input: {
-      sourceFingerprint: snapshot.fingerprint,
-      practiceCount: snapshot.trainingProfile?.onboarding?.practices.length ?? 0,
-      hasCoachNotes: !!snapshot.trainingProfile?.onboarding?.notes,
-    },
-    model: MODEL_NAME,
-    modelParameters: modelSettings,
-    name: 'reed.profile_insight.model',
-  }, async () => model.invoke([
-    new SystemMessage([
-      'You are Reed, a precise training coach inside a serious fitness app.',
-      'You help the user understand training, body status, consistency, recovery, and next focus from their own data.',
-      '',
-      'Write one profile insight in Reed’s voice.',
-      'Speak directly to the user in first person/second person: use "I" and "you". Never say "the user".',
-      'One paragraph. 35-70 words. Serious, calm, precise.',
-      'Use 20/80 judgment: scan all provided signals and surface the most decision-relevant pattern, not merely the first or most numeric fact.',
-      'You may combine two related signals when that creates a clearer insight, but do not list everything.',
-      'No hype. No medical claims. No body-composition claims from weight alone.',
-      'Onboarding motivations and practice levels are starting context, not concrete goals or evidence of logged training. Respect ordered motivations and optional coach notes. Do not invent equipment, seasons or dates.',
-      'If data is thin, say the single next action that would create signal.',
-      'Do not mention internal data structures.',
-    ].join('\n')),
-    new HumanMessage(JSON.stringify(snapshot)),
-  ]));
-  const text = textFromContent(result.content);
-  return text || fallback;
+  const system = [
+    soulSection(),
+    'Write one short insight for their profile page, speaking to them directly ("I", "you").',
+    'One paragraph, 35-70 words. Scan everything provided and surface the single most useful pattern for their next decision, or combine two related signals when that is clearer. Don\'t list everything.',
+    'Onboarding motivations and practice levels are starting context, not logged training. Don\'t invent equipment, seasons or dates, and don\'t judge body composition from weight alone.',
+    'If there is too little data, say the one next action that would give you something to work with.',
+  ].join('\n\n');
+  try {
+    const text = await invokeResilient({ primary: { model: MODEL_NAME, reasoningEffort: 'low', temperature: 0.35 } }, async (model, _spec, signal) => {
+      const result = await model.invoke([new SystemMessage(system), new HumanMessage(JSON.stringify(snapshot))], { signal, callbacks: tracer.callbacks('reed.profile_insight') });
+      return textFromContent(result.content);
+    }, DEFAULT_RETRY);
+    return text || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function deterministicInsight(snapshot: InsightSnapshot) {

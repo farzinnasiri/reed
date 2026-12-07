@@ -68,6 +68,8 @@ export const completeManually = mutation({
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
     const target = await getOwnedTarget(ctx, args.targetId, profile._id);
+    // Archive wins if both land. Completing an archived or missed goal would put it back on the list.
+    if (target.status !== 'active') return target;
     const now = Date.now();
     await ctx.db.patch(target._id, {
       completedAt: now,
@@ -85,6 +87,7 @@ export const archive = mutation({
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
     const target = await getOwnedTarget(ctx, args.targetId, profile._id);
+    if (target.status === 'archived') return { archived: true };
     const now = Date.now();
     await ctx.db.patch(target._id, { archivedAt: now, status: 'archived', updatedAt: now });
     return { archived: true };
@@ -168,7 +171,8 @@ async function verifiedEvidenceIsMissing(ctx: MutationCtx, target: TargetDoc) {
   const evidenceIds = target.verifiedSnapshot?.evidenceActivityLogIds ?? [];
   if (evidenceIds.length === 0) return true;
   for (const evidenceId of evidenceIds) {
-    if (!(await ctx.db.get(evidenceId))) return true;
+    const log = await ctx.db.get(evidenceId);
+    if (!log || log.loggedAt < target.startsAt || log.loggedAt > target.endsAt) return true;
   }
   return false;
 }

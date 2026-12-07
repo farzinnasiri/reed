@@ -29,7 +29,7 @@ test('recovery is pushed through the existing authenticated message query and cl
   const page = await f.viewer.query(api.reed.listMessagesPaginated, { paginationOpts: { numItems: 10, cursor: null } });
   expect(page.page.find(row => row._id === f.assistantMessageId)).toMatchObject({ content: '', status: 'pending', replyRecovery: 'retrying' });
   await f.t.mutation(internal.reed.markAssistantRecovery, { assistantMessageId: f.assistantMessageId, threadId: f.threadId, phase: 'backup' });
-  await f.t.mutation(internal.reed.completeAssistantMessage, { assistantMessageId: f.assistantMessageId, threadId: f.threadId, userMessageId: f.userMessageId, content: 'Recovered reply.', completedAt: 5, reentryState: 'hot' });
+  await f.t.mutation(internal.reed.completeAssistantMessage, { assistantMessageId: f.assistantMessageId, threadId: f.threadId, userMessageId: f.userMessageId, content: 'Recovered reply.', completedAt: 5, attempt: 1, effects: { notes: [], retire: [], jobs: [] } });
   const row = await f.t.run(ctx => ctx.db.get(f.assistantMessageId));
   expect(row).toMatchObject({ content: 'Recovered reply.', status: 'sent' });
   expect(row?.replyRecovery).toBeUndefined();

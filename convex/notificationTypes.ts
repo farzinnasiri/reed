@@ -23,6 +23,7 @@ export type NotificationKind = 'coach_catchup' | 'digest' | 'reminder' | 'reward
 
 export type ClaimedNotificationIntent = {
   body: string;
+  claimedAt: number;
   data: Record<string, string>;
   devices: {
     _id: Id<'notificationDevices'>;

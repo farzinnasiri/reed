@@ -395,8 +395,14 @@ export const startPlannedSession = mutation({
     const plan = await ctx.db.get(args.plannedSessionId);
     if (!plan || plan.profileId !== profile._id || plan.status === 'dismissed')
       throw new ConvexError('Plan not found.');
-    if (plan.status === 'started' && plan.liveSessionId)
-      return { state: 'started' as const, sessionId: plan.liveSessionId };
+    if (plan.status === 'completed') throw new ConvexError('This plan is already done.');
+    if (plan.status === 'started') {
+      const linked = plan.liveSessionId ? await ctx.db.get(plan.liveSessionId) : null;
+      if (linked?.status === 'active') return { state: 'started' as const, sessionId: linked._id };
+      // A finished workout used to leave the plan started. Don't open a second session for it.
+      await ctx.db.patch(plan._id, { status: 'completed', updatedAt: Date.now() });
+      throw new ConvexError('This plan is already done.');
+    }
     if (!Number.isInteger(args.expectedRevision) || args.expectedRevision !== plan.revision)
       throw new ConvexError('Plan changed. Review the latest revision before starting.');
     const current = await activeSession(ctx, profile._id);

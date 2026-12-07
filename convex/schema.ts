@@ -6,7 +6,6 @@ import { v } from 'convex/values';
 import { sessionActionFields } from './reedSessionActionValues';
 import { plannedExerciseValidator, plannedStatusValidator, targetSetValidator } from './plannedSessionValues';
 import { reedWidgetValidator } from './reedWidgets';
-import { coachReplySettingsValidator } from './aiSettingsValues';
 import {
   activeProcessValidator,
   exerciseModifierCapabilitiesValidator,
@@ -35,13 +34,12 @@ import {
 } from './targetValidators';
 
 export default defineSchema({
-  globalSettings: defineTable({
-    key: v.literal('global'),
-    coachReply: coachReplySettingsValidator,
-    coachReplyBackup: v.optional(coachReplySettingsValidator),
-    revision: v.number(),
-    updatedAt: v.number(),
-  }).index('by_key', ['key']),
+  speechAdmission: defineTable({
+    owner: v.string(),
+    windowStart: v.number(),
+    attempts: v.number(),
+    leases: v.array(v.object({ id: v.string(), expiresAt: v.number() })),
+  }).index('by_owner', ['owner']),
   profiles: defineTable({
     authUserId: v.string(),
     avatarUrl: v.optional(v.string()),
@@ -61,7 +59,7 @@ export default defineSchema({
     metricKey: bodyMetricKeyValidator,
     observedAt: v.number(),
     profileId: v.id('profiles'),
-    source: v.union(v.literal('onboarding'), v.literal('manual')),
+    source: v.union(v.literal('onboarding'), v.literal('manual'), v.literal('reed')),
     unit: bodyMetricUnitValidator,
     value: v.number(),
   })
@@ -121,6 +119,8 @@ export default defineSchema({
     contextTags: v.array(v.string()),
     discoveryTags: v.optional(v.array(v.string())),
     imageStorageId: v.optional(v.id('_storage')),
+    // Left on dev catalog rows by an abandoned cutout experiment; accepted so deploys don't fail.
+    imageCutoutStorageId: v.optional(v.id('_storage')),
     isHold: v.boolean(),
     isCardio: v.boolean(),
     supportsLiveTracking: v.boolean(),
@@ -162,7 +162,13 @@ export default defineSchema({
     liveSessionId: v.optional(v.id('liveSessions')), creator: v.literal('reed'),
     sourceMessageId: v.id('reedMessages'), createdAt: v.number(), updatedAt: v.number(),
   }).index('by_profile_status_time', ['profileId', 'status', 'scheduledForAt']),
+  sessionPhotos: defineTable({
+    sessionId: v.id('liveSessions'),
+    profileId: v.id('profiles'),
+    storageId: v.id('_storage'),
+  }).index('by_session_id', ['sessionId']).index('by_storage_id', ['storageId']),
   liveSessions: defineTable({
+    recordedStartedAt: v.optional(v.number()),
     manualDurationSeconds: v.optional(v.number()),
     structureRevision: v.optional(v.number()),
     sourcePlannedSessionId: v.optional(v.id('plannedSessions')),
@@ -281,8 +287,13 @@ export default defineSchema({
       v.literal('system'),
       v.literal('typed'),
       v.literal('voice'),
+      // Something handed to Reed to take in (pasted notes from another assistant, photos), not a chat line.
+      v.literal('shared'),
     ),
     status: v.union(v.literal('pending'), v.literal('sent'), v.literal('failed')),
+    // Which run of the engine owns a pending reply. A retry starts a new attempt; results from
+    // an older attempt are discarded.
+    attempt: v.optional(v.number()),
     createdAt: v.number(),
     replyRecovery: v.optional(v.union(v.literal('retrying'), v.literal('backup'))),
     completedAt: v.optional(v.number()),
@@ -290,6 +301,8 @@ export default defineSchema({
     clientNonce: v.optional(v.string()),
     relatedSessionId: v.optional(v.id('liveSessions')),
     widget: v.optional(reedWidgetValidator),
+    // Generated UI from the engine, already validated by reed-engine/ui (ReedUi tree).
+    ui: v.optional(v.any()),
     replies: v.optional(v.array(v.string())),
   })
     .index('by_thread_id_and_created_at', ['threadId', 'createdAt'])
@@ -320,6 +333,11 @@ export default defineSchema({
     profileId: v.id('profiles'),
     status: v.union(v.literal('analyzed'), v.literal('failed')),
     narrative: v.string(),
+    // What the photo is, exact text and numbers it shows, and whether it is of their body or an
+    // injury (kept out of memory beyond "sent a progress photo").
+    imageKind: v.optional(v.string()),
+    extracted: v.optional(v.string()),
+    sensitive: v.optional(v.boolean()),
     modelProvider: v.string(),
     modelName: v.string(),
     error: v.optional(v.string()),
@@ -383,6 +401,87 @@ export default defineSchema({
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_slug', ['profileId', 'slug'])
     .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
+  // What Reed knows about a person, one note per key. Written by the engine's remember/forget
+  // tools and by background reflection. Retired notes stay for history.
+  reedMemoryNotes: defineTable({
+    profileId: v.id('profiles'),
+    key: v.string(),
+    kind: v.union(v.literal('fact'), v.literal('preference'), v.literal('coaching_style'), v.literal('observation'), v.literal('commitment'), v.literal('health')),
+    text: v.string(),
+    evidence: v.optional(v.string()),
+    confidence: v.number(),
+    source: v.union(v.literal('user'), v.literal('inferred'), v.literal('onboarding')),
+    // Commitments: the local calendar day it is due.
+    dueOn: v.optional(v.string()),
+    // The person wrote or corrected this note in the app. Reed's inferences never overwrite it.
+    editedByPerson: v.optional(v.boolean()),
+    // Short-lived states end on their own after this local day.
+    until: v.optional(v.string()),
+    // The local day it was last stated or confirmed.
+    asOf: v.optional(v.string()),
+    // active: true now, loaded every turn. past: was true and is part of their history, found with
+    // recall. retired: removed (wrong, or the person took it out).
+    status: v.union(v.literal('active'), v.literal('past'), v.literal('retired')),
+    retiredReason: v.optional(v.string()),
+    // A note the person removed stays removed until they bring it up again.
+    retiredBy: v.optional(v.union(v.literal('person'), v.literal('reed'))),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_status', ['profileId', 'status'])
+    .index('by_profile_id_and_key', ['profileId', 'key'])
+    .searchIndex('search_text', { searchField: 'text', filterFields: ['profileId', 'status'] }),
+  // Reed's journal: one entry per local day they talked, in his words. Replaces the rolling
+  // conversation summary; recent days are in context, older ones are found with recall.
+  reedJournalEntries: defineTable({
+    profileId: v.id('profiles'),
+    day: v.string(),
+    text: v.string(),
+    sourceThroughAt: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_day', ['profileId', 'day'])
+    .searchIndex('search_text', { searchField: 'text', filterFields: ['profileId'] }),
+  // How the person asked to be coached (Settings → How Reed coaches you). One row per person.
+  coachingAgreements: defineTable({
+    profileId: v.id('profiles'),
+    push: v.number(),
+    language: v.union(v.literal('clean'), v.literal('casual'), v.literal('swearing')),
+    depth: v.number(),
+    warmth: v.number(),
+    checkIns: v.number(),
+    ownWords: v.optional(v.string()),
+    // Consent to strong language and to the hardest push, with the wording version they agreed to.
+    swearingConsent: v.optional(v.object({ acceptedAt: v.number(), version: v.string() })),
+    relentlessConsent: v.optional(v.object({ acceptedAt: v.number(), version: v.string() })),
+    updatedAt: v.number(),
+  }).index('by_profile_id', ['profileId']),
+  // Every change to the agreement, kept as a record (what changed, when, under which consent).
+  coachingAgreementChanges: defineTable({
+    profileId: v.id('profiles'),
+    at: v.number(),
+    before: v.any(),
+    after: v.any(),
+    consentVersion: v.optional(v.string()),
+  }).index('by_profile_id_and_at', ['profileId', 'at']),
+  // Work Reed promised to do later (a deep analysis, research). The result is posted to the chat.
+  reedEngineJobs: defineTable({
+    profileId: v.id('profiles'),
+    threadId: v.id('reedThreads'),
+    kind: v.union(v.literal('analysis'), v.literal('research')),
+    title: v.string(),
+    brief: v.string(),
+    status: v.union(v.literal('queued'), v.literal('running'), v.literal('done'), v.literal('failed')),
+    // While running: when the run is presumed dead and the job is failed by `expireJob`.
+    leaseUntil: v.optional(v.number()),
+    resultMessageId: v.optional(v.id('reedMessages')),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
+    .index('by_profile_id_and_status', ['profileId', 'status']),
   reedCoachingMemoryStates: defineTable({
     profileId: v.id('profiles'),
     lastSourceFingerprint: v.string(),
@@ -401,6 +500,8 @@ export default defineSchema({
     sourceFingerprint: v.string(),
     sourceChangedAt: v.number(),
     generatedAt: v.number(),
+    // Bumped every time the insight is marked stale. A save applies only for the generation that scheduled it.
+    generation: v.optional(v.number()),
     modelName: v.string(),
     error: v.optional(v.string()),
   })

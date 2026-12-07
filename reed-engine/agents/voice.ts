@@ -1,0 +1,104 @@
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import type { RecoveryListener } from '../core/ports';
+import type { ConversationMessage, Surface } from '../core/types';
+import { DEFAULT_RETRY, invokeResilient, type ModelPair } from '../models/resilience';
+import type { EngineTracer } from '../tracing/tracer';
+import { textOf, toLangChainHistory } from './thinker';
+
+// The voice turns the thinker's brief into Reed's message. It is a separate model because the
+// model that reasons best is not always the one that sounds most like Reed.
+
+/**
+ * Roughly how many words a message may have, by where it shows up. A message first seen on the
+ * home screen or in a notification has to be short; the chat can take much more. Messages well
+ * over the budget are rewritten shorter once.
+ */
+export const WORD_BUDGET: Record<Surface, number> = {
+  chat: 400,
+  intake: 180,
+  workout: 50,
+  session_review: 80,
+  check_in: 70,
+  background_job: 110,
+};
+const OVER_BUDGET = 1.4;
+
+export function wordCount(text: string) {
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
+export type VoiceUsage = { inputTokens: number; outputTokens: number; reasoningTokens: number };
+export type SpeakArgs = {
+  systemPrompt: string;
+  history: ConversationMessage[];
+  /** The last message: the moment, their message, the brief. */
+  task: string;
+  timeZone: string;
+  models: ModelPair;
+  /** Epoch ms by which the message must be written. */
+  deadlineAt?: number;
+  tracer: EngineTracer;
+  onRecovery?: RecoveryListener;
+  name?: string;
+  /** Rewrite once, shorter, when the message runs well past this many words. */
+  wordBudget?: number;
+  /** TEMP comparison instrumentation. Includes any shortening call. */
+  onUsage?: (usage: VoiceUsage) => void;
+  retries?: number;
+};
+
+export async function speak(args: SpeakArgs) {
+  const messages = [
+    new SystemMessage(args.systemPrompt),
+    ...toLangChainHistory(args.history, args.timeZone),
+    new HumanMessage(args.task),
+  ];
+  const text = await invokeResilient(args.models, async (model, _spec, signal) => {
+    const result = await model.invoke(messages, { signal, callbacks: args.tracer.callbacks(args.name ?? 'reed.voice') });
+    reportUsage(result.usage_metadata, args.onUsage);
+    const metadata = result.response_metadata as Record<string, unknown> | undefined;
+    if (metadata?.finish_reason === 'length') throw new Error('The reply ran out of tokens.');
+    const output = cleanReply(textOf(result.content));
+    if (!output) throw new Error('The voice model returned an empty reply.');
+    return output;
+  }, { ...DEFAULT_RETRY, retries: args.retries ?? DEFAULT_RETRY.retries, deadlineAt: args.deadlineAt, onRecovery: args.onRecovery });
+  if (!args.wordBudget || wordCount(text) <= args.wordBudget * OVER_BUDGET) return text;
+  return await shorten(text, args.wordBudget, args).catch(() => text);
+}
+
+async function shorten(text: string, budget: number, args: SpeakArgs) {
+  const messages = [
+    new SystemMessage(args.systemPrompt),
+    new HumanMessage(`You wrote this message, and it is too long for where it appears:\n\n${text}\n\nRewrite it in under ${budget} words. Keep the main point, the recommendation and any numbers that matter; drop the rest. Write only the message.`),
+  ];
+  return await invokeResilient(args.models, async (model, _spec, signal) => {
+    const result = await model.invoke(messages, { signal, callbacks: args.tracer.callbacks(`${args.name ?? 'reed.voice'}.shorten`) });
+    reportUsage(result.usage_metadata, args.onUsage);
+    const output = cleanReply(textOf(result.content));
+    if (!output) throw new Error('Empty shortened reply.');
+    return output;
+  }, { ...DEFAULT_RETRY, retries: 0, deadlineAt: args.deadlineAt });
+}
+
+function reportUsage(usage: { input_tokens: number; output_tokens: number; output_token_details?: { reasoning?: number } } | undefined, report?: SpeakArgs['onUsage']) {
+  if (usage) report?.({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, reasoningTokens: usage.output_token_details?.reasoning ?? 0 });
+}
+
+/** Strips wrappers some models add around the message. */
+export function cleanReply(text: string) {
+  let reply = text.trim();
+  const fenced = /^```(?:\w+)?\s*([\s\S]*?)```$/.exec(reply);
+  if (fenced) reply = fenced[1].trim();
+  reply = reply.replace(/^(reed|assistant)\s*:\s*/i, '');
+  // History shows day headers and time stamps; a model can copy the habit.
+  reply = reply.replace(/^—[^\n]{0,40}—\s*/, '').replace(/^\[(?:\d{1,2}:\d{2}|(?:mon|tue|wed|thu|fri|sat|sun)[^\]]{0,30})\]\s*/i, '');
+  // Some models still answer in the old JSON envelope.
+  if (reply.startsWith('{') && reply.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(reply) as { response?: unknown; message?: unknown };
+      const inner = typeof parsed.response === 'string' ? parsed.response : typeof parsed.message === 'string' ? parsed.message : null;
+      if (inner) reply = inner.trim();
+    } catch { /* keep the text as it is */ }
+  }
+  return reply.slice(0, 8_000);
+}

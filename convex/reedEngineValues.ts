@@ -1,0 +1,33 @@
+import { v, type Infer } from 'convex/values';
+
+// Validators for what the engine hands back to Convex. Kept apart from the functions that use
+// them so modules can share them without importing each other.
+
+export const noteKind = v.union(v.literal('fact'), v.literal('preference'), v.literal('coaching_style'), v.literal('observation'), v.literal('commitment'), v.literal('health'));
+export type NoteKind = Infer<typeof noteKind>;
+
+export const noteDraftValidator = v.object({
+  key: v.string(),
+  kind: noteKind,
+  text: v.string(),
+  evidence: v.optional(v.string()),
+  confidence: v.number(),
+  source: v.union(v.literal('user'), v.literal('inferred')),
+  dueOn: v.optional(v.string()),
+  until: v.optional(v.string()),
+});
+
+export const jobKind = v.union(v.literal('analysis'), v.literal('research'));
+
+export const turnEffectsValidator = v.object({
+  notes: v.array(noteDraftValidator),
+  // past: it was true and stays part of their history. Otherwise it was wrong or unwanted.
+  retire: v.array(v.object({ key: v.string(), reason: v.string(), past: v.optional(v.boolean()) })),
+  plan: v.optional(v.any()),
+  workoutSwap: v.optional(v.any()),
+  bodyweight: v.optional(v.object({ kg: v.number(), on: v.optional(v.string()) })),
+  jobs: v.array(v.object({ kind: jobKind, title: v.string(), brief: v.string() })),
+});
+
+export type TurnEffects = Infer<typeof turnEffectsValidator>;
+export type NoteDraft = Infer<typeof noteDraftValidator>;

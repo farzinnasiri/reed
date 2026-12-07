@@ -333,7 +333,7 @@ async function loadTrainingTargetsForContext(
     .take(limit);
 }
 
-async function findExercise(ctx: QueryCtx, query: string) {
+export async function findExercise(ctx: QueryCtx, query: string) {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return null;
   const searchResults = await ctx.db
@@ -349,7 +349,7 @@ async function findExercise(ctx: QueryCtx, query: string) {
   return supported.find(exercise => exercise.name.toLowerCase().includes(normalized) || exercise.aliases.some(alias => alias.toLowerCase().includes(normalized))) ?? null;
 }
 
-async function loadExerciseMap(ctx: QueryCtx, ids: Id<'exerciseCatalog'>[]) {
+export async function loadExerciseMap(ctx: QueryCtx, ids: Id<'exerciseCatalog'>[]) {
   const entries = await Promise.all(ids.map(async id => [id, await ctx.db.get(id)] as const));
   return new Map(entries);
 }
@@ -367,7 +367,7 @@ function maxMetric(logs: Array<{ metrics: Record<string, number> }>, key: string
   return max;
 }
 
-function summarizeLogForCoaching(
+export function summarizeLogForCoaching(
   recipeKey: RecipeKey,
   metrics: Record<string, number>,
   setOutcome: Parameters<typeof formatSetOutcomeDetails>[0],

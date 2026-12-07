@@ -19,7 +19,10 @@ export async function closeChapterForSession(ctx: MutationCtx, profileId: Id<'pr
   }
   if (!thread) return;
   const chapter = thread.currentChapterId ? await ctx.db.get(thread.currentChapterId) : null;
-  if (chapter) await ctx.db.patch(chapter._id, { closedAt: at, closedBySessionId: sessionId, closedByBoundary: boundary });
+  // Session end closes the chapter and leaves it current. The next session start must not rewrite that close.
+  if (chapter && chapter.closedAt === undefined) {
+    await ctx.db.patch(chapter._id, { closedAt: at, closedBySessionId: sessionId, closedByBoundary: boundary });
+  }
   if (boundary === 'session_started') {
     const id = await ctx.db.insert('reedChapters', { threadId: thread._id, profileId, startedAt: at, sessionId, boundary, ...(chapter ? { previousChapterId: chapter._id } : {}) });
     await ctx.db.patch(thread._id, { currentChapterId: id });

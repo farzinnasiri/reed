@@ -1,5 +1,5 @@
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
-import { v } from 'convex/values';
+import { v, type ObjectType } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -125,73 +125,82 @@ export const loadReconciliationContext = internalQuery({
   },
 });
 
-export const saveReconciliationResult = internalMutation({
-  args: {
-    completedAt: v.number(),
-    journeys: v.array(v.object({
-      confidence: v.number(),
-      slug: v.string(),
-      status: v.union(v.literal('active'), v.literal('background'), v.literal('dormant'), v.literal('archived')),
-      strength: v.number(),
-      summary: v.string(),
-      title: v.string(),
-    })),
-    mentalModel: v.string(),
-    modelName: v.string(),
-    modelProvider: v.string(),
-    profileId: v.id('profiles'),
-    promptHash: v.string(),
-    sourceFingerprint: v.string(),
-    sourceThroughAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const now = args.completedAt;
-    await ctx.db.insert('reedCoachMentalModels', {
-      content: args.mentalModel,
-      createdAt: now,
-      modelName: args.modelName,
-      modelProvider: args.modelProvider,
-      profileId: args.profileId,
-      promptHash: args.promptHash,
-      sourceFingerprint: args.sourceFingerprint,
+const reconciliationArgs = {
+  completedAt: v.number(),
+  // Null when the picture didn't change: journeys are left as they are.
+  journeys: v.union(v.null(), v.array(v.object({
+    confidence: v.number(),
+    slug: v.string(),
+    status: v.union(v.literal('active'), v.literal('background'), v.literal('dormant'), v.literal('archived')),
+    strength: v.number(),
+    summary: v.string(),
+    title: v.string(),
+  }))),
+  mentalModel: v.union(v.string(), v.null()),
+  modelName: v.string(),
+  modelProvider: v.string(),
+  profileId: v.id('profiles'),
+  promptHash: v.string(),
+  sourceFingerprint: v.string(),
+  sourceThroughAt: v.number(),
+};
+
+export async function saveReconciliation(ctx: MutationCtx, args: ObjectType<typeof reconciliationArgs>) {
+  const previous = await ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', args.profileId)).unique();
+  // An older run finishing after a newer one must not rewrite journeys or the model.
+  if (previous && args.sourceThroughAt < previous.lastSourceThroughAt) return;
+  const now = args.completedAt;
+  // Unchanged pictures are not re-saved, so the revision count means something.
+  if (args.mentalModel !== null) await ctx.db.insert('reedCoachMentalModels', {
+    content: args.mentalModel,
+    createdAt: now,
+    modelName: args.modelName,
+    modelProvider: args.modelProvider,
+    profileId: args.profileId,
+    promptHash: args.promptHash,
+    sourceFingerprint: args.sourceFingerprint,
+    updatedAt: now,
+  });
+
+  for (const journey of args.journeys ?? []) {
+    const existing = await ctx.db
+      .query('reedCoachingJourneys')
+      .withIndex('by_profile_id_and_slug', q => q.eq('profileId', args.profileId).eq('slug', journey.slug))
+      .unique();
+    const patch = {
+      confidence: clampScore(journey.confidence),
+      lastEvidenceAt: args.sourceThroughAt,
+      status: journey.status,
+      strength: clampScore(journey.strength),
+      summary: journey.summary.slice(0, 1200),
+      title: journey.title.slice(0, 80),
       updatedAt: now,
-    });
-
-    for (const journey of args.journeys) {
-      const existing = await ctx.db
-        .query('reedCoachingJourneys')
-        .withIndex('by_profile_id_and_slug', q => q.eq('profileId', args.profileId).eq('slug', journey.slug))
-        .unique();
-      const patch = {
-        confidence: clampScore(journey.confidence),
-        lastEvidenceAt: args.sourceThroughAt,
-        status: journey.status,
-        strength: clampScore(journey.strength),
-        summary: journey.summary.slice(0, 1200),
-        title: journey.title.slice(0, 80),
-        updatedAt: now,
-      };
-      if (existing) {
-        await ctx.db.patch(existing._id, patch);
-      } else {
-        await ctx.db.insert('reedCoachingJourneys', {
-          ...patch,
-          createdAt: now,
-          profileId: args.profileId,
-          slug: journey.slug,
-        });
-      }
+    };
+    if (existing) {
+      await ctx.db.patch(existing._id, patch);
+    } else {
+      await ctx.db.insert('reedCoachingJourneys', {
+        ...patch,
+        createdAt: now,
+        profileId: args.profileId,
+        slug: journey.slug,
+      });
     }
+  }
 
-    await upsertReconciliationState(ctx, {
-      error: undefined,
-      lastReconciledAt: now,
-      lastSourceFingerprint: args.sourceFingerprint,
-      lastSourceThroughAt: args.sourceThroughAt,
-      lastStatus: 'completed',
-      profileId: args.profileId,
-    });
-  },
+  await upsertReconciliationState(ctx, {
+    error: undefined,
+    lastReconciledAt: now,
+    lastSourceFingerprint: args.sourceFingerprint,
+    lastSourceThroughAt: args.sourceThroughAt,
+    lastStatus: 'completed',
+    profileId: args.profileId,
+  });
+}
+
+export const saveReconciliationResult = internalMutation({
+  args: reconciliationArgs,
+  handler: saveReconciliation,
 });
 
 export const saveReconciliationFailure = internalMutation({
@@ -203,11 +212,14 @@ export const saveReconciliationFailure = internalMutation({
     sourceThroughAt: v.number(),
   },
   handler: async (ctx, args) => {
+    // Keep the last successful fingerprint, so the next pass tries this evidence again.
+    const previous = await ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', args.profileId)).unique();
+    if (previous && (args.sourceThroughAt < previous.lastSourceThroughAt || (args.sourceThroughAt === previous.lastSourceThroughAt && previous.lastStatus === 'completed'))) return;
     await upsertReconciliationState(ctx, {
       error: args.error,
       lastReconciledAt: args.failedAt,
-      lastSourceFingerprint: args.sourceFingerprint,
-      lastSourceThroughAt: args.sourceThroughAt,
+      lastSourceFingerprint: previous?.lastSourceFingerprint ?? '',
+      lastSourceThroughAt: previous?.lastSourceThroughAt ?? 0,
       lastStatus: 'failed',
       profileId: args.profileId,
     });

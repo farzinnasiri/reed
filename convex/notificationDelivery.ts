@@ -14,6 +14,7 @@ import { captureBackendEvent } from './backendTelemetry';
 
 export const recordSendResults = internalMutation({
   args: {
+    claimedAt: v.number(),
     intentId: v.id('notificationIntents'),
     results: v.array(v.object({
       deviceId: v.id('notificationDevices'),
@@ -27,7 +28,7 @@ export const recordSendResults = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const intent = await ctx.db.get(args.intentId);
-    if (!intent) return null;
+    if (!intent || intent.status !== 'sending' || intent.lastAttemptAt !== args.claimedAt) return null;
 
     let okCount = 0;
     const errorMessages: string[] = [];
@@ -135,6 +136,7 @@ export const sendDueIntents = internalAction({
         const tickets = await sendExpoPushBatch(intent);
         const okCount = tickets.filter(ticket => ticket?.status === 'ok').length;
         await ctx.runMutation(internal.notificationDelivery.recordSendResults, {
+          claimedAt: intent.claimedAt,
           intentId: intent.intentId,
           results: intent.devices.map((device, index) => {
             const ticket = tickets[index];
@@ -164,6 +166,7 @@ export const sendDueIntents = internalAction({
         });
       } catch (error) {
         await ctx.runMutation(internal.notificationIntents.failIntentSend, {
+          claimedAt: intent.claimedAt,
           error: error instanceof Error ? error.message : 'push_send_failed',
           intentId: intent.intentId,
           now: Date.now(),

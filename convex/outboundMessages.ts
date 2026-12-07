@@ -2,6 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation } from './_generated/server';
 import type { Id } from './_generated/dataModel';
+import { actionClaimIsLive } from './actionLease';
 import { notificationKindValidator, type NotificationKind } from './notificationTypes';
 import { captureBackendEvent } from './backendTelemetry';
 
@@ -29,6 +30,7 @@ type ClaimedOutboundMessage = {
   notificationIntentId?: Id<'notificationIntents'>;
   priority: 'high' | 'low' | 'normal';
   profileId: Id<'profiles'>;
+  claimedAt: number;
   reedMessageId?: Id<'reedMessages'>;
   scheduledFor: number;
   source: string;
@@ -62,6 +64,10 @@ export const enqueue = internalMutation({
         q.eq('profileId', args.profileId).eq('dedupeKey', args.dedupeKey),
       )
       .first();
+    // A sent or in-flight row is the delivery. Inserting another one with the same key sends it twice.
+    if (existing && (existing.status === 'sent' || existing.status === 'cancelled' || (existing.status === 'sending' && actionClaimIsLive(existing.claimedAt, now)))) {
+      return existing._id;
+    }
     const patch = {
       body: args.body?.trim(),
       channels: args.channels,
@@ -73,9 +79,7 @@ export const enqueue = internalMutation({
       failureReason: undefined,
       kind: args.kind.trim(),
       notificationKind: args.notificationKind,
-      notificationIntentId: undefined,
       priority: args.priority,
-      reedMessageId: undefined,
       scheduledFor: args.scheduledFor,
       source: args.source.trim(),
       status: 'pending' as const,
@@ -83,7 +87,8 @@ export const enqueue = internalMutation({
       updatedAt: now,
     };
 
-    if (existing && (existing.status === 'pending' || existing.status === 'failed' || existing.status === 'skipped')) {
+    // reedMessageId and notificationIntentId stay. The chat may already have been posted before the row failed.
+    if (existing) {
       await ctx.db.patch(existing._id, patch);
       return existing._id;
     }
@@ -138,6 +143,7 @@ export const claimDue = internalMutation({
     id: v.id('outboundMessages'),
     kind: v.string(),
     notificationKind: v.optional(notificationKindValidator),
+    claimedAt: v.number(),
     notificationIntentId: v.optional(v.id('notificationIntents')),
     priority: outboundPriorityValidator,
     profileId: v.id('profiles'),
@@ -147,12 +153,20 @@ export const claimDue = internalMutation({
     title: v.optional(v.string()),
   })),
   handler: async (ctx, args) => {
-    const rows = await ctx.db
+    const abandoned = (await ctx.db
+      .query('outboundMessages')
+      .withIndex('by_status_and_scheduled_for', q =>
+        q.eq('status', 'sending').lte('scheduledFor', args.now),
+      )
+      .take(MAX_OUTBOUND_BATCH_SIZE))
+      .filter(row => !actionClaimIsLive(row.claimedAt, args.now));
+    const pending = abandoned.length >= MAX_OUTBOUND_BATCH_SIZE ? [] : await ctx.db
       .query('outboundMessages')
       .withIndex('by_status_and_scheduled_for', q =>
         q.eq('status', 'pending').lte('scheduledFor', args.now),
       )
-      .take(MAX_OUTBOUND_BATCH_SIZE);
+      .take(MAX_OUTBOUND_BATCH_SIZE - abandoned.length);
+    const rows = [...abandoned, ...pending];
     const claimed: ClaimedOutboundMessage[] = [];
 
     for (const row of rows) {
@@ -186,6 +200,7 @@ export const claimDue = internalMutation({
         channels: row.channels,
         chatMessageText: row.chatMessageText,
         data: row.data,
+        claimedAt: args.now,
         id: row._id,
         kind: row.kind,
         notificationKind: row.notificationKind,
@@ -205,6 +220,7 @@ export const claimDue = internalMutation({
 
 export const markSent = internalMutation({
   args: {
+    claimedAt: v.number(),
     completedAt: v.number(),
     notificationIntentId: v.optional(v.id('notificationIntents')),
     outboundMessageId: v.id('outboundMessages'),
@@ -212,6 +228,8 @@ export const markSent = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.outboundMessageId);
+    if (!message || message.status !== 'sending' || message.claimedAt !== args.claimedAt) return null;
     await ctx.db.patch(args.outboundMessageId, {
       completedAt: args.completedAt,
       notificationIntentId: args.notificationIntentId,
@@ -225,12 +243,15 @@ export const markSent = internalMutation({
 
 export const markChatMaterialized = internalMutation({
   args: {
+    claimedAt: v.number(),
     outboundMessageId: v.id('outboundMessages'),
     reedMessageId: v.id('reedMessages'),
     updatedAt: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.outboundMessageId);
+    if (!message || message.status !== 'sending' || message.claimedAt !== args.claimedAt) return null;
     await ctx.db.patch(args.outboundMessageId, {
       reedMessageId: args.reedMessageId,
       updatedAt: args.updatedAt,
@@ -241,12 +262,15 @@ export const markChatMaterialized = internalMutation({
 
 export const markPushMaterialized = internalMutation({
   args: {
+    claimedAt: v.number(),
     notificationIntentId: v.id('notificationIntents'),
     outboundMessageId: v.id('outboundMessages'),
     updatedAt: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.outboundMessageId);
+    if (!message || message.status !== 'sending' || message.claimedAt !== args.claimedAt) return null;
     await ctx.db.patch(args.outboundMessageId, {
       notificationIntentId: args.notificationIntentId,
       updatedAt: args.updatedAt,
@@ -257,12 +281,15 @@ export const markPushMaterialized = internalMutation({
 
 export const markFailed = internalMutation({
   args: {
+    claimedAt: v.number(),
     error: v.string(),
     failedAt: v.number(),
     outboundMessageId: v.id('outboundMessages'),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.outboundMessageId);
+    if (!message || message.status !== 'sending' || message.claimedAt !== args.claimedAt) return null;
     await ctx.db.patch(args.outboundMessageId, {
       completedAt: args.failedAt,
       failureReason: args.error.slice(0, 500),
@@ -297,6 +324,7 @@ export const sendDue = internalAction({
             });
             reedMessageId = saved.messageId;
             await ctx.runMutation(internal.outboundMessages.markChatMaterialized, {
+              claimedAt: message.claimedAt,
               outboundMessageId: message.id,
               reedMessageId,
               updatedAt: Date.now(),
@@ -327,6 +355,7 @@ export const sendDue = internalAction({
               title: message.title,
             });
             await ctx.runMutation(internal.outboundMessages.markPushMaterialized, {
+              claimedAt: message.claimedAt,
               notificationIntentId,
               outboundMessageId: message.id,
               updatedAt: Date.now(),
@@ -335,6 +364,7 @@ export const sendDue = internalAction({
         }
 
         await ctx.runMutation(internal.outboundMessages.markSent, {
+          claimedAt: message.claimedAt,
           completedAt: Date.now(),
           notificationIntentId,
           outboundMessageId: message.id,
@@ -349,6 +379,7 @@ export const sendDue = internalAction({
         }, message.profileId);
       } catch (error) {
         await ctx.runMutation(internal.outboundMessages.markFailed, {
+          claimedAt: message.claimedAt,
           error: error instanceof Error ? error.message : 'outbound_send_failed',
           failedAt: Date.now(),
           outboundMessageId: message.id,

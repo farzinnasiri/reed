@@ -275,17 +275,19 @@ test('assistant completion strips a foreign widget, dedupes replies, and failure
   });
   const args = {
     assistantMessageId: ids.assistantMessageId,
+    attempt: 1,
+    effects: { notes: [], retire: [], jobs: [] },
     completedAt: 2,
     content: 'Ready?',
-    reentryState: 'hot' as const,
     replies: [' Yes ', 'YES', 'No', 'Later', 'Never'],
     threadId: ids.threadId,
     widget: { kind: 'session_summary' as const, sessionId: ids.foreignSessionId },
   };
 
   expect(await t.mutation(internal.reed.completeAssistantMessage, args)).toEqual({
-    actionDecision: 'none',
-    planDecision: 'none',
+    status: 'completed',
+    hasUi: false,
+    proposalError: null,
     replyCount: 3,
     widgetKind: null,
   });
@@ -322,11 +324,18 @@ test('assistant completion strips a foreign widget, dedupes replies, and failure
     widget: { kind: 'session_summary', sessionId: ownedSessionId },
   })).toMatchObject({ replyCount: 3, widgetKind: 'session_summary' });
 
-  await t.mutation(internal.reed.failAssistantMessage, {
-    assistantMessageId: ids.assistantMessageId,
-    error: 'failure',
-    failedAt: 5,
-  });
+  // A late failure from a run that lost the race cannot undo a reply that was already sent.
+  await t.mutation(internal.reed.failAssistantMessage, { assistantMessageId: ids.assistantMessageId, error: 'late', failedAt: 5 });
+  expect((await t.run(ctx => ctx.db.get(ids.assistantMessageId)))?.status).toBe('sent');
+
+  await t.run(ctx => ctx.db.patch(ids.assistantMessageId, { status: 'pending', attempt: 2 }));
+  // A failure reported by an older attempt leaves the newer attempt running.
+  await t.mutation(internal.reed.failAssistantMessage, { assistantMessageId: ids.assistantMessageId, attempt: 1, error: 'old attempt', failedAt: 5 });
+  expect((await t.run(ctx => ctx.db.get(ids.assistantMessageId)))?.status).toBe('pending');
+  // So does its completion.
+  expect(await t.mutation(internal.reed.completeAssistantMessage, args)).toMatchObject({ status: 'stale' });
+
+  await t.mutation(internal.reed.failAssistantMessage, { assistantMessageId: ids.assistantMessageId, attempt: 2, error: 'failure', failedAt: 6 });
   const failed = await t.run(ctx => ctx.db.get(ids.assistantMessageId));
   expect(failed?.status).toBe('failed');
   expect(failed?.replies).toBeUndefined();

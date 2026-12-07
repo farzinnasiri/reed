@@ -1,5 +1,4 @@
 import type { Doc, Id } from '../_generated/dataModel';
-import { getLiveCardioSnapshot } from '../../domains/workout/liveCardio';
 import { getRestSnapshot } from '../../domains/workout/rest';
 import { formatSetOutcomeDetails } from '../../domains/workout/modifier-formatting';
 import {
@@ -39,6 +38,7 @@ export function getNextSessionSetNumber(loggedSets: readonly Pick<Doc<'activityL
 function sessionSummary(session: ActiveSession) {
   return {
     fromPlan: session.sourcePlannedSessionId !== undefined,
+    recordedStartedAt: session.recordedStartedAt,
     manualDurationSeconds: session.manualDurationSeconds,
     sessionId: session._id,
     startedAt: session.startedAt,
@@ -115,15 +115,16 @@ export function buildCurrentLiveSessionState(args: {
   const restRuntime = restProcess ? buildRestCard(restProcess, sessionExercises, logsByExercise, imageUrls) : null;
 
   if (liveCardioProcess && liveCardioProcess.sessionExerciseId === activeSessionExercise._id) {
-    const liveCardioSnapshot = getLiveCardioSnapshot(liveCardioProcess);
     return {
       activeCard: {
         capture: null,
         liveCardio: {
           imageUrl: imageUrls?.get(activeSessionExercise.exerciseCatalogId) ?? null,
-          elapsedSeconds: liveCardioSnapshot.elapsedSeconds,
+          // The stored base, not a snapshot: clients add the time since lastResumedAt themselves
+          // (getLiveCardioElapsedSeconds). A snapshot taken when the query ran was counted twice.
+          elapsedSeconds: liveCardioProcess.elapsedSeconds,
           exerciseName: activeSessionExercise.exerciseName,
-          isRunning: liveCardioSnapshot.isRunning,
+          isRunning: liveCardioProcess.isRunning,
           lastResumedAt: liveCardioProcess.lastResumedAt,
           layoutKind: activeRecipeDefinition.layoutKind,
           nextSetNumber: getNextSessionSetNumber(activeLogs),

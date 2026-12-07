@@ -1,3 +1,5 @@
+import { deleteSessionPhoto } from '../sessionPhotos';
+import { moveSessionEvidence } from './sessionTiming';
 import { presentSession } from '../../domains/workout/session-presentation';
 import { validateManualWorkoutDuration } from '../../domains/workout/session-duration';
 import { saveSessionWhisper } from '../reedSessionWhispers';
@@ -36,6 +38,8 @@ import {
 import { buildCurrentLiveSessionState, getNextSessionSetNumber, getRequestedActiveSessionExerciseId, resolveCurrentSessionExercise } from './sessionState';
 import { buildLiveSessionStatusStrip } from '../../domains/workout/session-insights';
 import { setMetricsValidator, setOutcomeDetailsValidator } from './validators';
+
+export { setSessionTiming } from './sessionTiming';
 
 const DEFAULT_REST_SECONDS = 90;
 const SESSION_NOTES_MAX_LENGTH = 2000;
@@ -339,6 +343,7 @@ export const deleteEndedSession = mutation({
         await ctx.db.patch(plan._id, { liveSessionId: undefined, status: 'dismissed', updatedAt: Date.now() });
       }
     }
+    await deleteSessionPhoto(ctx, sessionId);
     await ctx.db.delete(sessionId);
     // Goal evidence reads every log in each goal window. That stays out of this delete.
     await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
@@ -518,6 +523,8 @@ export const finishSession = mutation({
   handler: async ctx => {
     const profile = await requireViewerProfile(ctx);
     const session = await requireActiveSession(ctx, profile._id);
+    // A running tracker is performed work. Settle it before the empty check, or a plan with only a run is deleted.
+    await recordRunningLiveCardio(ctx, profile._id, session);
     const sessionExercises = await ctx.db
       .query('liveSessionExercises')
       .withIndex('by_session_id_and_position', q => q.eq('sessionId', session._id))
@@ -548,17 +555,29 @@ export const finishSession = mutation({
         await ctx.db.delete(log._id);
       }
       await closeChapterForSession(ctx, profile._id, session._id, Date.now(), 'session_ended');
+      await deleteSessionPhoto(ctx, session._id);
       await ctx.db.delete(session._id);
       return { deletedEmptySession: true };
     }
 
-    const endedAt = Date.now();
-    await closeChapterForSession(ctx, profile._id, session._id, endedAt, 'session_ended');
+    const finishedAt = Date.now();
+    const delta = session.recordedStartedAt === undefined ? 0 : session.recordedStartedAt - session.startedAt;
+    await moveSessionEvidence(ctx, session, delta);
+    const endedAt = finishedAt + delta;
+    await closeChapterForSession(ctx, profile._id, session._id, finishedAt, 'session_ended');
     await patchSessionStructure(ctx, session, {
       activeProcess: null,
       endedAt,
+      startedAt: session.startedAt + delta,
+      recordedStartedAt: undefined,
       status: 'ended',
     });
+    if (session.sourcePlannedSessionId) {
+      const plan = await ctx.db.get(session.sourcePlannedSessionId);
+      if (plan?.liveSessionId === session._id && plan.status === 'started') {
+        await ctx.db.patch(plan._id, { status: 'completed', updatedAt: finishedAt });
+      }
+    }
 
     await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, {
       profileId: profile._id,
@@ -568,6 +587,7 @@ export const finishSession = mutation({
       profileId: profile._id,
       reason: 'session_ended',
     });
+    if (delta !== 0) await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
     await ctx.scheduler.runAfter(2 * 60 * 1000, internal.sessionFeedbackAgent.reviewEndedSession, {
       sessionId: session._id,
     });
@@ -1119,42 +1139,56 @@ export const finishLiveCardio = mutation({
   handler: async ctx => {
     const profile = await requireViewerProfile(ctx);
     const session = await requireActiveSession(ctx, profile._id);
-    const liveProcess = requireLiveCardioProcess(session);
-    const sessionExercise = await requireSessionExercise(ctx, session, profile._id, liveProcess.sessionExerciseId);
-    const elapsedSeconds = getLiveCardioElapsedSeconds(liveProcess);
-    const metrics = {
-      ...liveProcess.trackedMetrics,
-      duration: elapsedSeconds,
-    };
-    const normalizedMetrics = normalizeSetMetrics(sessionExercise.recipeKey, metrics);
-    const existingLogs = await ctx.db
-      .query('activityLogs')
-      .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', sessionExercise._id))
-      .collect();
-    const setNumber = existingLogs.length + 1;
-    const loggedAt = Date.now();
-
-    await insertLiveSessionSetActivity(ctx, {
-      loggedAt,
-      metrics: normalizedMetrics,
-      profileId: profile._id,
-      sessionExercise,
-      sessionId: session._id,
-      setNumber,
-      warmup: false,
-    });
-
-    await patchSessionStructure(ctx, session, {
-      activeProcess: null,
-      activeSessionExerciseId: sessionExercise._id,
-    });
-
-    return {
-      nextSetNumber: setNumber + 1,
-      summary: summarizeSetMetrics(sessionExercise.recipeKey, normalizedMetrics),
-    };
+    const recorded = await recordRunningLiveCardio(ctx, profile._id, session);
+    if (!recorded) throw new ConvexError('No active live cardio tracker.');
+    return recorded;
   },
 });
+
+/**
+ * Persists a running live-cardio clock as one set and clears the process.
+ * The clock can run past a set's metric max; the set stores the capped value, and the session's own start and end keep the real span.
+ */
+async function recordRunningLiveCardio(ctx: MutationCtx, profileId: Id<'profiles'>, session: ActiveSession) {
+  if (session.activeProcess?.kind !== 'live_cardio') return null;
+  const liveProcess = session.activeProcess;
+  const sessionExercise = await requireSessionExercise(ctx, session, profileId, liveProcess.sessionExerciseId);
+  const definition = getRecipeDefinition(sessionExercise.recipeKey);
+  const elapsedSeconds = getLiveCardioElapsedSeconds(liveProcess);
+  const metrics: Record<string, number> = {};
+  for (const field of definition.fields) {
+    const raw = field.key === 'duration' ? elapsedSeconds : liveProcess.trackedMetrics[field.key];
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : field.defaultValue;
+    const min = field.min ?? value;
+    const max = field.max ?? value;
+    metrics[field.key] = Math.min(max, Math.max(min, value));
+  }
+  const normalizedMetrics = normalizeSetMetrics(sessionExercise.recipeKey, metrics);
+  const existingLogs = await ctx.db
+    .query('activityLogs')
+    .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', sessionExercise._id))
+    .collect();
+  const setNumber = existingLogs.length + 1;
+  const loggedAt = Date.now();
+
+  await insertLiveSessionSetActivity(ctx, {
+    loggedAt,
+    metrics: normalizedMetrics,
+    profileId,
+    sessionExercise,
+    sessionId: session._id,
+    setNumber,
+    warmup: false,
+  });
+  await patchSessionStructure(ctx, session, {
+    activeProcess: null,
+    activeSessionExerciseId: sessionExercise._id,
+  });
+  return {
+    nextSetNumber: setNumber + 1,
+    summary: summarizeSetMetrics(sessionExercise.recipeKey, normalizedMetrics),
+  };
+}
 
 async function getActiveSession(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {
   return (await ctx.db

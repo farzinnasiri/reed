@@ -166,11 +166,8 @@ test('fresh feedback on a compacted response enters the next assistant context',
   });
   expect(context.recentMessages).toHaveLength(0);
   expect(
-    context.recentReactionSignals.map((row) => ({
-      content: row.content,
-      reaction: row.reaction,
-    })),
-  ).toEqual([{ content: 'Try the shorter session.', reaction: '👍' }]);
+    context.recentReactionSignals,
+  ).toEqual([{ excerpt: 'Try the shorter session.', reaction: '👍' }]);
 });
 
 test('Reed reaction is persisted atomically with the reply and obeys the two-turn cooldown', async () => {
@@ -182,7 +179,8 @@ test('Reed reaction is persisted atomically with the reply and obeys the two-tur
     content: 'Keep it simple.',
     reaction: '👍' as const,
     completedAt: Date.now(),
-    reentryState: 'hot' as const,
+    attempt: 1,
+    effects: { notes: [], retire: [], jobs: [] },
   };
   await f.t.mutation(internal.reed.completeAssistantMessage, complete);
   expect((await f.t.run((ctx) => ctx.db.get(f.userId)))?.reaction).toBe('👍');

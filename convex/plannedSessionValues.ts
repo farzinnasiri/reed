@@ -12,5 +12,6 @@ export const plannedExerciseValidator = v.object({
 export const plannedStatusValidator = v.union(
   v.literal('ready'),
   v.literal('started'),
+  v.literal('completed'),
   v.literal('dismissed'),
 );

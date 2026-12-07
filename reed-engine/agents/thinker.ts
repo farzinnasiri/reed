@@ -1,0 +1,160 @@
+import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
+import type { StructuredToolInterface } from '@langchain/core/tools';
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import { createSubAgentMiddleware, type SubAgent } from 'deepagents';
+import { createAgent, modelCallLimitMiddleware, toolCallLimitMiddleware } from 'langchain';
+import type { RecoveryListener } from '../core/ports';
+import type { ConversationMessage } from '../core/types';
+import { createChatModel } from '../models/provider';
+import { DEFAULT_RETRY, resilienceMiddleware, type ModelPair } from '../models/resilience';
+import type { EngineTracer } from '../tracing/tracer';
+import { loadSkills, readSkillTool, skillsIndex } from './skills';
+
+// The thinking loop: an agent with Reed's tools and skills, and specialists it can delegate to
+// through Deep Agents' `task` tool. It gathers what it needs, records what it wants to change,
+// and ends with a plain-text brief for the voice. It only has the tools it is given: no
+// filesystem, no shell, no generic helper agent.
+
+export type Limits = {
+  /** Model calls in one run, including the final brief. Subagents have their own. */
+  modelCalls: number;
+  toolCalls: number;
+  /** Wall-clock budget for thinking. The run is aborted when it is spent. */
+  timeoutMs: number;
+};
+
+export const CHAT_LIMITS: Limits = { modelCalls: 14, toolCalls: 30, timeoutMs: 150_000 };
+export const WORKOUT_LIMITS: Limits = { modelCalls: 8, toolCalls: 14, timeoutMs: 50_000 };
+export const INTAKE_LIMITS: Limits = { modelCalls: 16, toolCalls: 40, timeoutMs: 300_000 };
+export const BACKGROUND_LIMITS: Limits = { modelCalls: 30, toolCalls: 80, timeoutMs: 420_000 };
+export const SUBAGENT_LIMITS: Limits = { modelCalls: 10, toolCalls: 24, timeoutMs: 0 };
+
+export type ThinkArgs = {
+  name: string;
+  /** Instructions that are the same for everyone on this surface. Cached across people. */
+  systemPrompt: string;
+  /** Who this person is and what Reed knows. Cached across a day of their turns. */
+  person: string;
+  history: ConversationMessage[];
+  timeZone: string;
+  /** The last message: the moment, then what they said or the task. */
+  message: string;
+  tools: StructuredToolInterface[];
+  subagents?: SubAgent[];
+  models: ModelPair;
+  limits: Limits;
+  /** Epoch ms by which the thinking must be done, whatever the limits say. */
+  deadlineAt: number;
+  tracer: EngineTracer;
+  onRecovery?: RecoveryListener;
+};
+
+export type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
+
+const SKILLS = loadSkills();
+
+/** The tools every thinking loop gets besides its own: reading skills. */
+export function thinkingTools<T extends StructuredToolInterface>(tools: T[]): Array<T | ReturnType<typeof readSkillTool>> {
+  return SKILLS.length ? [...tools, readSkillTool(SKILLS)] : tools;
+}
+
+/** Stable parts first, so the cached prefix is as long as possible. */
+export function composeSystemPrompt(systemPrompt: string, person = '') {
+  return [systemPrompt, skillsIndex(SKILLS), person].filter(Boolean).join('\n\n');
+}
+
+/** Middleware that bounds one agent run: retries and backup, model calls, tool calls. */
+export function limitMiddleware(models: ModelPair, limits: Limits, deadlineAt?: number, onRecovery?: RecoveryListener) {
+  return [
+    resilienceMiddleware(models, { ...DEFAULT_RETRY, deadlineAt, onRecovery }),
+    modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: 'end' }),
+    toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: 'continue' }),
+  ];
+}
+
+/**
+ * Conversation history as the models see it: each message carries its local time, and the first
+ * message of each day is headed by the day, so "on Monday we talked about..." is possible.
+ */
+export function toLangChainHistory(history: ConversationMessage[], timeZone: string): BaseMessage[] {
+  let lastDay = '';
+  return history
+    .filter(message => message.content.trim() || message.attached)
+    .map(message => {
+      const day = dayLabel(message.at, timeZone);
+      const header = day !== lastDay ? `— ${day} —\n` : '';
+      lastDay = day;
+      const reaction = message.reaction ? ` [${message.role === 'assistant' ? 'they' : 'you'} reacted ${message.reaction}]` : '';
+      const attached = message.attached ? ` [${message.attached}]` : '';
+      const text = `${header}[${clock(message.at, timeZone)}] ${message.content}${attached}${reaction}`;
+      return message.role === 'assistant' ? new AIMessage(text) : new HumanMessage(text);
+    });
+}
+
+function dayLabel(at: number, timeZone: string) {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone }).format(new Date(at));
+}
+
+function clock(at: number, timeZone: string) {
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(at));
+}
+
+export async function think(args: ThinkArgs): Promise<ThinkResult> {
+  const model = createChatModel(args.models.primary);
+  const subagents = args.subagents ?? [];
+  const agent = createAgent({
+    name: args.name,
+    model,
+    tools: thinkingTools(args.tools),
+    systemPrompt: composeSystemPrompt(args.systemPrompt, args.person),
+    middleware: [
+      ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery),
+      ...(subagents.length ? [subagentMiddleware(model, subagents)] : []),
+    ],
+  });
+
+  const timeoutMs = Math.min(args.limits.timeoutMs, args.deadlineAt - Date.now());
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs));
+  const toolCalls: string[] = [];
+  try {
+    const result = await agent.invoke(
+      { messages: [...toLangChainHistory(args.history, args.timeZone), new HumanMessage(args.message)] },
+      { recursionLimit: args.limits.modelCalls * 4 + 10, signal: controller.signal, callbacks: args.tracer.callbacks(args.name) },
+    );
+    const messages = result.messages as BaseMessage[];
+    for (const message of messages) {
+      if (AIMessage.isInstance(message)) for (const call of message.tool_calls ?? []) toolCalls.push(call.name);
+    }
+    const last = [...messages].reverse().find(message => AIMessage.isInstance(message) && !(message.tool_calls?.length));
+    return { brief: textOf(last?.content) || EMPTY_BRIEF, toolCalls, timedOut: false };
+  } catch (error) {
+    if (controller.signal.aborted) {
+      args.tracer.capture('reed_engine_think_timeout', { name: args.name });
+      return { brief: '', toolCalls, timedOut: true };
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function subagentMiddleware(model: BaseChatModel, subagents: SubAgent[]) {
+  const taskDescription = [
+    'Hand one focused piece of work to a specialist and get its report back. The person never sees the report; use it in your brief.',
+    'Each specialist starts with nothing but what you write, so give it the exact question, the dates and what you want back. Independent tasks can run at the same time.',
+    'Specialists:',
+    ...subagents.map(agent => `- ${agent.name}: ${agent.description}`),
+  ].join('\n');
+  return createSubAgentMiddleware({ defaultModel: model, defaultTools: [], subagents, generalPurposeAgent: false, taskDescription });
+}
+
+const EMPTY_BRIEF = 'The thinking step ended without a conclusion. Answer briefly and honestly from what you know, and offer to look deeper if it matters.';
+
+export function textOf(content: unknown): string {
+  if (typeof content === 'string') return content.trim();
+  if (Array.isArray(content)) {
+    return content.map(part => (typeof part === 'string' ? part : part && typeof part === 'object' && 'text' in part && typeof part.text === 'string' ? part.text : '')).join('').trim();
+  }
+  return '';
+}

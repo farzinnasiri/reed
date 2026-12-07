@@ -1,5 +1,6 @@
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 import { v } from 'convex/values';
+import { loadCheckInIntervalMs } from './coaching';
 import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { loadProfileTimeZone } from './profileTimeZone';
@@ -40,7 +41,9 @@ export const snapshot = internalQuery({
     ]);
     if (!profile) return null;
 
+    const checkInIntervalMs = await loadCheckInIntervalMs(ctx, args.profileId);
     return {
+      checkInIntervalMs,
       journeyContext: journey?.renderedContext ?? null,
       now,
       timeZone: await loadProfileTimeZone(ctx, args.profileId),
