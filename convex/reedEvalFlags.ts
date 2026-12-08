@@ -6,7 +6,7 @@ import { loadProfileTimeZone } from './profileTimeZone';
 import { isInternalArtifactMessage } from './reed';
 import { replySurface } from './reedEngineBudget';
 import { beliefAsNote } from './beliefs';
-import { loadPersonModel } from './memoryConsolidation';
+import { loadPersonModel } from './personModels';
 import { isThinkingPrelude } from '../domains/reed/message-semantics';
 import type { EvalFlagSnapshot, EvalSurface } from './reedEvalFlagValues';
 
@@ -126,18 +126,13 @@ function surfaceOf(reply: Doc<'reedMessages'>, user: Doc<'reedMessages'> | null)
   return user ? replySurface(user) : 'chat';
 }
 
-/** The notes and picture Reed carried for this person, from whichever memory tables they use. */
+/** The notes and picture Reed carried for this person. */
 async function activeMemory(ctx: MutationCtx, profileId: Id<'profiles'>) {
-  const person = await loadPersonModel(ctx, profileId);
-  if (person) {
-    const beliefs = await ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(ACTIVE_NOTES);
-    return { notes: beliefs.map(beliefAsNote), mentalModel: person.summary.trim() || undefined };
-  }
-  const [notes, models] = await Promise.all([
-    ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(ACTIVE_NOTES),
-    ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(1),
+  const [person, beliefs] = await Promise.all([
+    loadPersonModel(ctx, profileId),
+    ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(ACTIVE_NOTES),
   ]);
-  return { notes, mentalModel: models[0]?.content };
+  return { notes: beliefs.map(beliefAsNote), mentalModel: person?.summary.trim() || undefined };
 }
 
 async function captureTurn(ctx: MutationCtx, reply: Doc<'reedMessages'>): Promise<{ userMessageId: Id<'reedMessages'> | null; snapshot: EvalFlagSnapshot }> {

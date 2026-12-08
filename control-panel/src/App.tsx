@@ -326,7 +326,7 @@ function ReedContextView(props: { canLoad: boolean; context: ReedDebugContext | 
             </div>
             <Metric label="Agenda" value={String(context.activeThread?.agendaItems.length ?? 0)} />
             <Metric label="Journeys" value={String(context.journeys.length)} />
-            <Metric label="Summaries" value={String(context.summaries.length)} />
+            <Metric label="Beliefs" value={String(context.beliefs.length)} />
             <Metric label="Messages" value={String(context.recentMessages.length)} />
             <nav className="sectionNav" aria-label="Reed context sections">
               <button className={section === 'injected' ? 'active' : ''} onClick={() => setSection('injected')} type="button">Injected now</button>
@@ -368,16 +368,12 @@ function InjectedNow(props: { context: ReedDebugContext }) {
         )}
       </Panel>
 
-      <Panel title="Coach mental model" meta={context.mentalModel ? `updated ${formatDate(context.mentalModel.updatedAt)}` : undefined}>
-        <ReadableText value={context.mentalModel?.content} />
+      <Panel title="Person model" meta={context.personModel ? `revision ${context.personModel.sourceRevision}${context.personModel.editedByPerson ? ' · edited by them' : ''} · updated ${formatDate(context.personModel.updatedAt)}` : undefined}>
+        <ReadableText value={context.personModel?.summary} />
       </Panel>
 
-      <Panel title="Coach state" meta={context.coachState ? `updated ${formatDate(context.coachState.updatedAt)}` : undefined}>
-        <ReadableText value={context.coachState?.content} />
-      </Panel>
-
-      <Panel title="Strong journeys" meta="Likely to shape the reply">
-        <JourneyList journeys={context.journeys.filter(journey => journey.status !== 'archived' && journey.strength >= 0.45)} />
+      <Panel title="Leading and supporting journeys" meta="Likely to shape the reply">
+        <JourneyList journeys={context.journeys.filter(journey => journey.status === 'leading' || journey.status === 'supporting')} />
       </Panel>
     </div>
   );
@@ -387,19 +383,19 @@ function MemoryView(props: { context: ReedDebugContext }) {
   const context = props.context;
   return (
     <div className="contextStack">
-      <Panel title="All private journeys" meta={`${context.journeys.length} latest`}>
+      <Panel title="All journeys" meta={`${context.journeys.length} latest`}>
         <JourneyList journeys={context.journeys} />
       </Panel>
 
-      <Panel title="Compacted summaries" meta="Old chat continuity">
-        {context.summaries.length === 0 ? (
-          <p className="empty">No summaries.</p>
+      <Panel title="Active beliefs" meta={`${context.beliefs.length} newest first`}>
+        {context.beliefs.length === 0 ? (
+          <p className="empty">No beliefs.</p>
         ) : (
           <div className="summaryList">
-            {context.summaries.map(summary => (
-              <article className="summaryRow" key={summary._id}>
-                <p className="meta">{summary.modelName} · {formatDate(summary.createdAt)}</p>
-                <ReadableText value={summary.content} />
+            {context.beliefs.map(belief => (
+              <article className="summaryRow" key={belief._id}>
+                <p className="meta">{belief.scope} · {belief.key} · {belief.confidence} · {belief.source} · {formatDate(belief.updatedAt)}</p>
+                <ReadableText value={belief.statement} />
               </article>
             ))}
           </div>
@@ -438,10 +434,11 @@ function JourneyList(props: { journeys: ReedDebugContext['journeys'] }) {
             <strong>{journey.title}</strong>
             <span>{journey.status}</span>
           </div>
-          <p>{journey.summary}</p>
+          <p>{journey.beliefLine}</p>
+          {journey.limiter ? <p className="meta">Limiter: {journey.limiter}</p> : null}
+          {journey.trackingMetric ? <p className="meta">Tracked by: {journey.trackingMetric}</p> : null}
           <footer>
-            <small>strength {journey.strength.toFixed(2)}</small>
-            <small>confidence {journey.confidence.toFixed(2)}</small>
+            <small>{journey.confidence.replace('_', ' ')}</small>
             <small>{formatDate(journey.lastEvidenceAt)}</small>
           </footer>
         </article>

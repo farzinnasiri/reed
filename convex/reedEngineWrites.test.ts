@@ -32,9 +32,6 @@ async function noteRow(t: Awaited<ReturnType<typeof fixture>>['t'], profileId: I
 const reflection = (profileId: Id<'profiles'>, notesToSave: Array<{ key: string; text: string }>, notesToRetire: Array<{ key: string; reason: string }> = []) => ({
   profileId,
   mentalModel: null,
-  modelName: 'test',
-  modelProvider: 'test',
-  promptHash: 'test',
   sourceFingerprint: `fp-${Math.random()}`,
   sourceThroughAt: 1,
   journeys: null,
@@ -124,7 +121,6 @@ test('deleting the account deletes what Reed wrote down and his pending work', a
   await t.mutation(internal.reedEngineWrites.applyQuietEffects, { profileId, effects: { ...NO_EFFECTS, retire: [{ key: 'knee', reason: 'healed', past: true }] } });
   await t.mutation(internal.profiles.deleteByAuthUserId, { authUserId: 'test|viewer' });
   expect(await t.run(ctx => ctx.db.query('reedJournalEntries').take(5))).toHaveLength(0);
-  expect(await t.run(ctx => ctx.db.query('reedMemoryNotes').take(5))).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query('beliefs').take(5))).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query('personModels').take(5))).toHaveLength(0);
   expect(await t.run(ctx => ctx.db.query('reedEngineJobs').take(5))).toHaveLength(0);

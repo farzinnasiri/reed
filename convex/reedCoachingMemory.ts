@@ -47,32 +47,12 @@ export const loadReconciliationContext = internalQuery({
       .unique();
     const sourceFromAt = state?.lastSourceThroughAt ?? Math.max(profile._creationTime, args.now - DEFAULT_RECONCILIATION_WINDOW_MS);
 
-    const [mentalModel, journeys, messages, summaries, coachStates, deterministicJourney, sessions] = await Promise.all([
-      ctx.db
-        .query('reedCoachMentalModels')
-        .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .first(),
-      ctx.db
-        .query('reedCoachingJourneys')
-        .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .take(20),
+    const [messages, deterministicJourney, sessions] = await Promise.all([
       ctx.db
         .query('reedMessages')
         .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId).gte('createdAt', sourceFromAt))
         .order('asc')
         .take(80),
-      ctx.db
-        .query('reedMemorySummaries')
-        .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .take(3),
-      ctx.db
-        .query('reedCoachStates')
-        .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .take(3),
       ctx.db
         .query('reedJourneySnapshots')
         .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId))
@@ -92,15 +72,12 @@ export const loadReconciliationContext = internalQuery({
     );
 
     return {
-      coachStates: coachStates.map(formatCoachState),
       deterministicJourney: deterministicJourney ? {
         currentState: deterministicJourney.currentState,
         renderedContext: deterministicJourney.renderedContext,
         trajectory: deterministicJourney.trajectory,
         watchouts: deterministicJourney.watchouts,
       } : null,
-      journeys: journeys.map(formatJourney),
-      mentalModel: mentalModel?.content ?? null,
       messages: messages.map(formatMessage),
       profile: {
         displayName: profile.displayName ?? null,
@@ -117,78 +94,26 @@ export const loadReconciliationContext = internalQuery({
       sourceFromAt,
       sourceThroughAt,
       latestSourceFingerprint: state?.lastSourceFingerprint ?? null,
-      summaries: summaries.map(summary => ({
-        content: summary.content,
-        createdAt: summary.createdAt,
-      })),
     };
   },
 });
 
 const reconciliationArgs = {
   completedAt: v.number(),
-  // Null when the picture didn't change: journeys are left as they are.
-  journeys: v.union(v.null(), v.array(v.object({
-    confidence: v.number(),
-    slug: v.string(),
-    status: v.union(v.literal('active'), v.literal('background'), v.literal('dormant'), v.literal('archived')),
-    strength: v.number(),
-    summary: v.string(),
-    title: v.string(),
-  }))),
-  mentalModel: v.union(v.string(), v.null()),
-  modelName: v.string(),
-  modelProvider: v.string(),
   profileId: v.id('profiles'),
-  promptHash: v.string(),
   sourceFingerprint: v.string(),
   sourceThroughAt: v.number(),
 };
 
-/** Saves a reflection. False when a newer one already landed and this one was dropped. */
+/**
+ * Moves the reflection watermark. False when a newer reflection already landed: the caller then
+ * leaves the picture and journeys alone.
+ */
 export async function saveReconciliation(ctx: MutationCtx, args: ObjectType<typeof reconciliationArgs>) {
   const previous = await ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', args.profileId)).unique();
   // An older run finishing after a newer one must not rewrite journeys or the model.
   if (previous && args.sourceThroughAt < previous.lastSourceThroughAt) return false;
   const now = args.completedAt;
-  // Unchanged pictures are not re-saved, so the revision count means something.
-  if (args.mentalModel !== null) await ctx.db.insert('reedCoachMentalModels', {
-    content: args.mentalModel,
-    createdAt: now,
-    modelName: args.modelName,
-    modelProvider: args.modelProvider,
-    profileId: args.profileId,
-    promptHash: args.promptHash,
-    sourceFingerprint: args.sourceFingerprint,
-    updatedAt: now,
-  });
-
-  for (const journey of args.journeys ?? []) {
-    const existing = await ctx.db
-      .query('reedCoachingJourneys')
-      .withIndex('by_profile_id_and_slug', q => q.eq('profileId', args.profileId).eq('slug', journey.slug))
-      .unique();
-    const patch = {
-      confidence: clampScore(journey.confidence),
-      lastEvidenceAt: args.sourceThroughAt,
-      status: journey.status,
-      strength: clampScore(journey.strength),
-      summary: journey.summary.slice(0, 1200),
-      title: journey.title.slice(0, 80),
-      updatedAt: now,
-    };
-    if (existing) {
-      await ctx.db.patch(existing._id, patch);
-    } else {
-      await ctx.db.insert('reedCoachingJourneys', {
-        ...patch,
-        createdAt: now,
-        profileId: args.profileId,
-        slug: journey.slug,
-      });
-    }
-  }
-
   await upsertReconciliationState(ctx, {
     error: undefined,
     lastReconciledAt: now,
@@ -199,11 +124,6 @@ export async function saveReconciliation(ctx: MutationCtx, args: ObjectType<type
   });
   return true;
 }
-
-export const saveReconciliationResult = internalMutation({
-  args: reconciliationArgs,
-  handler: saveReconciliation,
-});
 
 export const saveReconciliationFailure = internalMutation({
   args: {
@@ -228,53 +148,12 @@ export const saveReconciliationFailure = internalMutation({
   },
 });
 
-export const loadPromptMemory = internalQuery({
-  args: {
-    profileId: v.id('profiles'),
-  },
-  handler: async (ctx, args) => {
-    const mentalModel = await ctx.db
-      .query('reedCoachMentalModels')
-      .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-      .order('desc')
-      .first();
-    const journeys = await ctx.db
-      .query('reedCoachingJourneys')
-      .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-      .order('desc')
-      .take(12);
-    return {
-      journeys: journeys.map(formatJourney),
-      mentalModel: mentalModel?.content ?? null,
-    };
-  },
-});
-
 function formatMessage(message: Doc<'reedMessages'>) {
   return {
     content: message.content,
     createdAt: message.createdAt,
     role: message.role,
     source: message.source,
-  };
-}
-
-function formatCoachState(state: Doc<'reedCoachStates'>) {
-  return {
-    content: state.content,
-    updatedAt: state.updatedAt,
-  };
-}
-
-function formatJourney(journey: Doc<'reedCoachingJourneys'>) {
-  return {
-    confidence: journey.confidence,
-    slug: journey.slug,
-    status: journey.status,
-    strength: journey.strength,
-    summary: journey.summary,
-    title: journey.title,
-    updatedAt: journey.updatedAt,
   };
 }
 
@@ -308,9 +187,4 @@ async function upsertReconciliationState(
       profileId: args.profileId,
     });
   }
-}
-
-function clampScore(value: number) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
 }

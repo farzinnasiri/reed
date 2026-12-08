@@ -26,41 +26,33 @@ export type ReedDebugContext = {
     lastMessageAt: number | null;
     updatedAt: number;
   } | null;
-  coachState: {
+  personModel: {
     _id: string;
-    content: string;
-    modelName: string;
-    promptHash: string;
-    updatedAt: number;
-    updatedThroughMessageId: string;
-  } | null;
-  mentalModel: {
-    _id: string;
-    content: string;
-    modelName: string;
-    promptHash: string;
-    sourceFingerprint: string;
+    summary: string;
+    editedByPerson: boolean;
+    sourceRevision: number;
     updatedAt: number;
   } | null;
   journeys: Array<{
     _id: string;
-    confidence: number;
+    confidence: 'guessing' | 'fairly_sure' | 'confident';
     lastEvidenceAt: number;
     slug: string;
-    status: 'active' | 'background' | 'dormant' | 'archived';
-    strength: number;
-    summary: string;
+    status: 'leading' | 'supporting' | 'seasonal' | 'dormant' | 'not_started' | 'archived';
+    beliefLine: string;
+    limiter: string | null;
+    trackingMetric: string | null;
     title: string;
     updatedAt: number;
   }>;
-  summaries: Array<{
+  beliefs: Array<{
     _id: string;
-    content: string;
-    createdAt: number;
-    modelName: string;
-    promptHash: string | null;
-    sourceFromMessageId: string | null;
-    sourceThroughMessageId: string;
+    key: string;
+    scope: string;
+    statement: string;
+    confidence: 'guessing' | 'fairly_sure' | 'confident';
+    source: string;
+    updatedAt: number;
   }>;
   journeySnapshot: {
     _id: string;

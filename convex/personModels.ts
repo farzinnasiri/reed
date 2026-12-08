@@ -1,8 +1,7 @@
 import { v } from 'convex/values';
-import { mutation, query, type MutationCtx } from './_generated/server';
+import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
-import { ensureMigrated, loadPersonModel } from './memoryConsolidation';
 
 // The person, in plain words: Reed's picture of them, plus what they value, how to talk to them,
 // their constraints and what moves them. Always loaded. They can edit it; Reed's background
@@ -19,11 +18,22 @@ const personFields = {
   levers: v.optional(v.string()),
 };
 
+export async function loadPersonModel(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {
+  return await ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique();
+}
+
+/** The profile's row, created empty the first time something writes to it. */
+export async function ensurePersonModel(ctx: MutationCtx, profileId: Id<'profiles'>) {
+  const existing = await loadPersonModel(ctx, profileId);
+  if (existing) return existing;
+  const id = await ctx.db.insert('personModels', { profileId, summary: '', sourceRevision: 0, updatedAt: Date.now() });
+  return (await ctx.db.get(id))!;
+}
+
 /** A new picture from background reflection. Skipped when the person wrote their own. */
 export async function applyReflectionSummary(ctx: MutationCtx, profileId: Id<'profiles'>, summary: string, at: number) {
-  await ensureMigrated(ctx, profileId);
-  const model = await loadPersonModel(ctx, profileId);
-  if (!model || model.editedByPerson) return;
+  const model = await ensurePersonModel(ctx, profileId);
+  if (model.editedByPerson) return;
   await ctx.db.patch(model._id, { summary: summary.slice(0, SUMMARY_MAX), sourceRevision: model.sourceRevision + 1, updatedAt: at });
 }
 
@@ -52,9 +62,7 @@ export const updateMyPersonModel = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    await ensureMigrated(ctx, profile._id);
-    const model = await loadPersonModel(ctx, profile._id);
-    if (!model) return null;
+    const model = await ensurePersonModel(ctx, profile._id);
     const text = (value: string | undefined, max: number) => value === undefined ? undefined : value.trim().slice(0, max);
     const summary = text(args.summary, SUMMARY_MAX);
     const patch = {

@@ -269,7 +269,6 @@ export default defineSchema({
     updatedAt: v.number(),
     lastMessageAt: v.optional(v.number()),
     currentChapterId: v.optional(v.id('reedChapters')),
-    activeSummaryId: v.optional(v.id('reedMemorySummaries')),
     compactedThroughMessageId: v.optional(v.id('reedMessages')),
     // What the conversation is in the middle of: topic, mounted skills, settled points, open
     // questions. Written with each reply; the engine lets it decay and resets it after 48h.
@@ -381,93 +380,8 @@ export default defineSchema({
     .index('by_attachment_id', ['attachmentId'])
     .index('by_message_id', ['messageId'])
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt']),
-  reedMemorySummaries: defineTable({
-    threadId: v.id('reedThreads'),
-    profileId: v.id('profiles'),
-    content: v.string(),
-    sourceFromMessageId: v.optional(v.id('reedMessages')),
-    sourceThroughMessageId: v.id('reedMessages'),
-    modelProvider: v.string(),
-    modelName: v.string(),
-    promptHash: v.optional(v.string()),
-    createdAt: v.number(),
-  })
-    .index('by_thread_id_and_created_at', ['threadId', 'createdAt'])
-    .index('by_profile_id_and_created_at', ['profileId', 'createdAt']),
-  reedCoachStates: defineTable({
-    profileId: v.id('profiles'),
-    threadId: v.id('reedThreads'),
-    content: v.string(),
-    sourceFromMessageId: v.optional(v.id('reedMessages')),
-    updatedThroughMessageId: v.id('reedMessages'),
-    modelProvider: v.string(),
-    modelName: v.string(),
-    promptHash: v.string(),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  })
-    .index('by_thread_id_and_created_at', ['threadId', 'createdAt'])
-    .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
-  reedCoachMentalModels: defineTable({
-    profileId: v.id('profiles'),
-    content: v.string(),
-    sourceFingerprint: v.string(),
-    modelProvider: v.string(),
-    modelName: v.string(),
-    promptHash: v.string(),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  })
-    .index('by_profile_id', ['profileId'])
-    .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
-  reedCoachingJourneys: defineTable({
-    profileId: v.id('profiles'),
-    title: v.string(),
-    slug: v.string(),
-    status: v.union(v.literal('active'), v.literal('background'), v.literal('dormant'), v.literal('archived')),
-    strength: v.number(),
-    confidence: v.number(),
-    summary: v.string(),
-    lastEvidenceAt: v.number(),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  })
-    .index('by_profile_id_and_status', ['profileId', 'status'])
-    .index('by_profile_id_and_slug', ['profileId', 'slug'])
-    .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
-  // What Reed knows about a person, one note per key. Written by the engine's remember/forget
-  // tools and by background reflection. Retired notes stay for history.
-  reedMemoryNotes: defineTable({
-    profileId: v.id('profiles'),
-    key: v.string(),
-    kind: v.union(v.literal('fact'), v.literal('preference'), v.literal('coaching_style'), v.literal('observation'), v.literal('commitment'), v.literal('health')),
-    text: v.string(),
-    evidence: v.optional(v.string()),
-    confidence: v.number(),
-    source: v.union(v.literal('user'), v.literal('inferred'), v.literal('onboarding')),
-    // Commitments: the local calendar day it is due.
-    dueOn: v.optional(v.string()),
-    // The person wrote or corrected this note in the app. Reed's inferences never overwrite it.
-    editedByPerson: v.optional(v.boolean()),
-    // Short-lived states end on their own after this local day.
-    until: v.optional(v.string()),
-    // The local day it was last stated or confirmed.
-    asOf: v.optional(v.string()),
-    // active: true now, loaded every turn. past: was true and is part of their history, found with
-    // recall. retired: removed (wrong, or the person took it out).
-    status: v.union(v.literal('active'), v.literal('past'), v.literal('retired')),
-    retiredReason: v.optional(v.string()),
-    // A note the person removed stays removed until they bring it up again.
-    retiredBy: v.optional(v.union(v.literal('person'), v.literal('reed'))),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  })
-    .index('by_profile_id_and_status', ['profileId', 'status'])
-    .index('by_profile_id_and_key', ['profileId', 'key'])
-    .searchIndex('search_text', { searchField: 'text', filterFields: ['profileId', 'status'] }),
-  // The consolidated memory model (docs/plan.md). The legacy tables above and below stay until
-  // every profile is migrated (memoryConsolidation.ts); a profile with a personModels row reads
-  // and writes these, one without it still reads the legacy tables.
+  // Reed's memory (docs/plan.md, "The model we are moving to"): evidence, beliefs, journeys, the
+  // person, and commitments further down.
   //
   // Evidence: anything that happened or was observed, outside the structured workout logger
   // (a wakeboarding afternoon told in chat). Correctable: corrections keep the row.
@@ -515,8 +429,8 @@ export default defineSchema({
   })
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_source_message_id', ['sourceMessageId']),
-  // Beliefs: what Reed thinks about the person, with confidence. One row per key. Replaces
-  // reedMemoryNotes; the person's edits and removals always win over Reed's inferences.
+  // Beliefs: what Reed thinks about the person, with confidence. One row per key. The person's
+  // edits and removals always win over Reed's inferences.
   beliefs: defineTable({
     profileId: v.id('profiles'),
     key: v.string(),
@@ -567,11 +481,11 @@ export default defineSchema({
     .index('by_profile_id_and_slug', ['profileId', 'slug'])
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
-  // The person in plain words, always loaded. One row per profile; its existence marks the
-  // profile as migrated to the consolidated memory model.
+  // The person in plain words, always loaded. One row per profile, created by the first write
+  // (ensurePersonModel).
   personModels: defineTable({
     profileId: v.id('profiles'),
-    // Reed's picture of them (was the latest reedCoachMentalModels revision).
+    // Reed's picture of them, rewritten by background reflection until the person edits it.
     summary: v.string(),
     values: v.optional(v.string()),
     howToTalk: v.optional(v.string()),
@@ -897,19 +811,6 @@ export default defineSchema({
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_profile_id_and_dedupe_key', ['profileId', 'dedupeKey'])
     .index('by_status_and_scheduled_for', ['status', 'scheduledFor']),
-  // Retired: the 3/7/10-day check-in poll, replaced by speakingBudgets. Kept until dev rows are cleared.
-  outreachStates: defineTable({
-    claimedAt: v.optional(v.number()),
-    error: v.optional(v.string()),
-    lastOutreachAt: v.optional(v.number()),
-    lastReviewedAt: v.optional(v.number()),
-    nextReviewAt: v.number(),
-    profileId: v.id('profiles'),
-    status: v.union(v.literal('active'), v.literal('processing'), v.literal('paused')),
-    updatedAt: v.number(),
-  })
-    .index('by_next_review_at', ['status', 'nextReviewAt'])
-    .index('by_profile_id', ['profileId']),
   speakingBudgets: speakingBudgetsTable,
   speakingCandidates: speakingCandidatesTable,
   // Bounded commitments and challenges (docs/state-machines.md §18).

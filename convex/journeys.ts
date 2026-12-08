@@ -2,7 +2,6 @@ import { ConvexError, v } from 'convex/values';
 import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
-import { ensureMigrated } from './memoryConsolidation';
 import { confidenceFromScore, journeyStatus, journeyStatusFromLegacy, type JourneyStatus, type LegacyJourneyStatus } from './memoryModelValues';
 import { beliefKey } from './beliefs';
 
@@ -108,7 +107,6 @@ export const getMap = query({
 
 async function ownJourney(ctx: MutationCtx, slug: string) {
   const profile = await requireViewerProfile(ctx);
-  await ensureMigrated(ctx, profile._id);
   const journey = await findJourney(ctx, profile._id, slug);
   if (!journey) throw new ConvexError('That journey is gone.');
   return journey;
@@ -174,7 +172,6 @@ export const createOrUpdateJourney = mutation({
   returns: v.object({ slug: v.string() }),
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    await ensureMigrated(ctx, profile._id);
     const title = clean(args.title, 80);
     const slug = beliefKey(args.slug ?? title);
     if (!title || !slug) throw new ConvexError('A journey needs a name.');

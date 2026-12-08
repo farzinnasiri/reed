@@ -13,8 +13,7 @@ import { insertActivityEvidence } from './evidence';
 import { insertProbeForReply } from './reedProbes';
 import { insertProposedCommitmentForReply } from './commitments';
 import { applyReflectionJourneys } from './journeys';
-import { applyReflectionSummary } from './personModels';
-import { loadPersonModel } from './memoryConsolidation';
+import { applyReflectionSummary, loadPersonModel } from './personModels';
 import { localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { EXPIRY_GRACE_MS, JOB_BUDGET_MS } from './reedEngineBudget';
@@ -228,14 +227,11 @@ export const applyQuietEffects = internalMutation({
   },
 });
 
-/** Applies a background reflection: new mental model revision, journeys, and Reed's own notes. */
+/** Applies a background reflection: the person's picture, journeys, and Reed's own notes. */
 export const saveReflection = internalMutation({
   args: {
     profileId: v.id('profiles'),
     mentalModel: v.union(v.string(), v.null()),
-    modelName: v.string(),
-    modelProvider: v.string(),
-    promptHash: v.string(),
     sourceFingerprint: v.string(),
     sourceThroughAt: v.number(),
     journeys: v.union(v.null(), v.array(v.object({ key: v.string(), title: v.string(), status: v.union(v.literal('active'), v.literal('background'), v.literal('dormant'), v.literal('archived')), strength: v.number(), confidence: v.number(), summary: v.string() }))),
@@ -250,17 +246,11 @@ export const saveReflection = internalMutation({
     const journeys = args.journeys?.map(({ key, ...journey }) => ({ ...journey, slug: beliefKey(key) || 'journey' })) ?? null;
     const accepted = await saveReconciliation(ctx, {
       completedAt: Date.now(),
-      mentalModel: args.mentalModel,
-      modelName: args.modelName,
-      modelProvider: args.modelProvider,
       profileId: args.profileId,
-      promptHash: args.promptHash,
       sourceFingerprint: args.sourceFingerprint,
       sourceThroughAt: args.sourceThroughAt,
-      journeys,
     });
-    // The legacy tables keep the reflection's history; the picture and journeys Reed reads now
-    // live in personModels and journeys.
+    // An older reflection landing after a newer one leaves the picture and journeys alone.
     if (accepted) {
       if (args.mentalModel !== null) await applyReflectionSummary(ctx, args.profileId, args.mentalModel, Date.now());
       if (journeys) await applyReflectionJourneys(ctx, args.profileId, journeys, args.sourceThroughAt);
@@ -294,27 +284,15 @@ export const whatReedKnows = query({
       updatedAt: note.updatedAt,
     });
     const order = (rows: Shown[]) => rows.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.updatedAt - a.updatedAt);
-    const model = await loadPersonModel(ctx, profile._id);
-    if (model) {
-      const [current, past] = await Promise.all([
-        ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
-        ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
-      ]);
-      return {
-        picture: model.summary.trim() ? { text: model.summary, updatedAt: model.updatedAt } : null,
-        current: order(current.map(beliefAsNote).map(show)),
-        past: past.map(beliefAsNote).map(show).sort((a, b) => b.updatedAt - a.updatedAt),
-      };
-    }
-    const [current, past, picture] = await Promise.all([
-      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
-      ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
-      ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profile._id)).order('desc').first(),
+    const [model, current, past] = await Promise.all([
+      loadPersonModel(ctx, profile._id),
+      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'active')).take(MAX_ACTIVE_NOTES),
+      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', 'past')).take(100),
     ]);
     return {
-      picture: picture ? { text: picture.content, updatedAt: picture.updatedAt } : null,
-      current: order(current.map(show)),
-      past: past.map(show).sort((a, b) => b.updatedAt - a.updatedAt),
+      picture: model?.summary.trim() ? { text: model.summary, updatedAt: model.updatedAt } : null,
+      current: order(current.map(beliefAsNote).map(show)),
+      past: past.map(beliefAsNote).map(show).sort((a, b) => b.updatedAt - a.updatedAt),
     };
   },
 });

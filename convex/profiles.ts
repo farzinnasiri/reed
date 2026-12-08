@@ -425,15 +425,8 @@ async function deleteProfileOwnedData(ctx: MutationCtx, authUserId: string) {
   await ctx.db.delete(profile._id);
 }
 
-/** What Reed wrote down about the person (notes, including health; his journal), his pending work, what he sent first, and their coaching settings. */
+/** What Reed wrote down about the person (beliefs, including health; his journal), his pending work, what he sent first, and their coaching settings. */
 async function deleteReedEngineRows(ctx: MutationCtx, profileId: Id<'profiles'>) {
-  for (const status of ['active', 'retired', 'past'] as const) {
-    while (true) {
-      const rows = await ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', status)).take(DELETE_BATCH_SIZE);
-      for (const row of rows) await ctx.db.delete(row._id);
-      if (rows.length < DELETE_BATCH_SIZE) break;
-    }
-  }
   while (true) {
     const rows = await ctx.db.query('reedEngineJobs').withIndex('by_profile_id_and_created_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE);
     for (const row of rows) await ctx.db.delete(row._id);

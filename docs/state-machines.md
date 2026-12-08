@@ -134,7 +134,7 @@ Delivery rows are a second machine: `ticket_ok | ticket_error` then, for `ticket
 
 ## 7. Speaking gate and attention budget
 
-Reed speaking first. The rules are pure functions in `reed-engine/speaking-gate.ts`; `convex/speakingGate.ts` stores the state and `convex/speakingGateAgent.ts` (`onTrigger`) runs the thinker. Silence is the default outcome. This replaced the 3/7/10-day `outreachStates` poll; that table stays in the schema, unwritten, until dev rows are cleared.
+Reed speaking first. The rules are pure functions in `reed-engine/speaking-gate.ts`; `convex/speakingGate.ts` stores the state and `convex/speakingGateAgent.ts` (`onTrigger`) runs the thinker. Silence is the default outcome. This replaced the 3/7/10-day `outreachStates` poll, whose table was removed on 2026-12-08.
 
 **Triggers.** `session_ended` (two minutes after `finishSession`), and the hourly `sweep`, which looks at each `speakingBudgets` row once a day (`nextCheckAt`): the first of the month raises `season_boundary` (March, June, September, December) or `fresh_start`; seven days with no activity (chat, ended workout, quick log, onboarding) raises `quiet_week`, at most once per seven days after a quiet-week candidate was thought about. `evidence_recorded` is in the validator for M1 evidence and is not raised yet.
 
@@ -190,11 +190,9 @@ Nothing produces `dismissed` yet; it is accepted for an in-app dismissal.
 
 `reedCoachingMemoryStates.lastStatus`: `completed | failed`. Not a lock. `reconcileRecentlyChanged` (every 12 hours) and `reconcileProfileNow` can overlap. A result whose evidence is older than `lastSourceThroughAt` does not write. A failure at the same evidence does not replace a completed reflection. Two runs of newer evidence can still land in either order, and a failure does not roll journeys back. Journey status is still whatever the latest accepted reflection wrote.
 
-Legacy journeys (`reedCoachingJourneys`: `active | background | dormant | archived`) are still written from the reflection output with no transition table, as history. Reed reads the consolidated `journeys` below.
+Reflection reads the conversation and ended sessions since `lastSourceThroughAt`, then writes the consolidated tables below in one mutation (`saveReflection`): the watermark first, then, only if it moved, the person model and journeys, then beliefs. Its journey statuses arrive in the older vocabulary (`active | background | dormant | archived`) and are mapped with `journeyStatusFromLegacy`.
 
-### Migration to the consolidated model
-
-A profile is either legacy or migrated. It is migrated once it has a `personModels` row (`convex/memoryConsolidation.ts`). Reads (`readMemory`, `recall`, `whatReedKnows`, the eval-flag snapshot) use the legacy tables until then and the consolidated tables after. Every memory write calls `ensureMigrated` first, in the same transaction, so a profile never has both sets changing. `migrateAllProfiles` migrates everyone; it only adds what is missing, so it can be re-run. Legacy rows are never changed by the migration (person removals also retire the legacy copy of that note).
+The legacy memory tables (`reedMemoryNotes`, `reedCoachMentalModels`, `reedCoachingJourneys`, `reedMemorySummaries`, `reedCoachStates`) were migrated into these on 2026-12-07 and removed on 2026-12-08 after a JSON export. Their history lives on as `beliefs` (summaries, coach states and the old profile insight as `past` beliefs with source `migrated`).
 
 ### Beliefs
 
@@ -206,7 +204,7 @@ A profile is either legacy or migrated. It is migrated once it has a `personMode
 | `active` | `past` | `until` before today, a cap eviction of an inferred belief, or an explicit "this used to be true" |
 | `active` or `past` | `retired` | Not already retired. Reflection can retire only inferred beliefs it was allowed to touch |
 
-`retiredBy: person` is the sticky case. `retiredBy` is cleared when a belief becomes `active` again. Migrated summaries, coach states and profile insights arrive as `past` beliefs with source `migrated`, found with recall.
+`retiredBy: person` is the sticky case. `retiredBy` is cleared when a belief becomes `active` again. Migrated summaries, coach states and profile insights are `past` beliefs with source `migrated`, found with recall.
 
 ### Journeys
 
@@ -225,7 +223,7 @@ A reflection older than the stored evidence changes nothing (the `saveReconcilia
 
 ### Person model
 
-One `personModels` row per migrated profile. Reflection replaces `summary` (and bumps `sourceRevision`) only while `editedByPerson` is unset; any person edit sets it.
+At most one `personModels` row per profile, created empty (`summary: ''`, `sourceRevision: 0`) by the first write that needs it (`ensurePersonModel`: a reflection or the person's edit). Reads treat a missing row as an empty picture. Reflection replaces `summary` (and bumps `sourceRevision`) only while `editedByPerson` is unset; any person edit sets it.
 
 ## 10. Evidence
 

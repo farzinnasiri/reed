@@ -7,6 +7,7 @@ import schema from '../convex/schema';
 import { evaluateActiveTargetsForProfile } from '../convex/trainingTargets';
 import { emptyTargetProgress } from '../domains/goals/target-evaluation';
 import { ONBOARDING_SCHEMA_VERSION } from '../domains/profile/onboarding';
+import { confidenceFromScore, scopeForKind } from '../convex/memoryModelValues';
 import catalog from '../exports/exercise_catalog_live_raw.json';
 import type { PersonaSnapshot } from './types';
 
@@ -99,20 +100,34 @@ async function build(persona: PersonaSnapshot, now: number): Promise<PersonaBack
       }
       await evaluateActiveTargetsForProfile(ctx, profileId, now);
 
-      for (const { at, status, confidence, ...note } of before(persona.notes)) {
-        await ctx.db.insert('reedMemoryNotes', { ...note, profileId, status, confidence: confidence ?? (note.source === 'user' ? 0.9 : 0.6), createdAt: at, updatedAt: at });
+      for (const { at, status, confidence, key, kind, text, evidence, ...note } of before(persona.notes)) {
+        await ctx.db.insert('beliefs', {
+          profileId,
+          key,
+          scope: scopeForKind(kind),
+          kind,
+          statement: text,
+          confidence: confidenceFromScore(confidence ?? (note.source === 'user' ? 0.9 : 0.6)),
+          ...(evidence ? { evidenceSummary: evidence } : {}),
+          source: note.source,
+          ...(note.editedByPerson ? { editedByPerson: true } : {}),
+          ...(note.dueOn ? { dueOn: note.dueOn } : {}),
+          ...(note.until ? { until: note.until } : {}),
+          ...(note.asOf ? { asOf: note.asOf } : {}),
+          status,
+          createdAt: at,
+          updatedAt: at,
+        });
       }
       for (const entry of persona.journal.filter(entry => entry.day < today)) {
         const at = Date.parse(`${entry.day}T22:00:00Z`);
         await ctx.db.insert('reedJournalEntries', { profileId, day: entry.day, text: entry.text, sourceThroughAt: at, createdAt: at, updatedAt: at });
       }
-      for (const model of before(persona.mentalModels)) {
-        await ctx.db.insert('reedCoachMentalModels', { profileId, content: model.text, sourceFingerprint: 'eval', modelProvider: 'eval', modelName: 'eval', promptHash: 'eval', createdAt: model.at, updatedAt: model.at });
-      }
+      // Reed's picture of them: the latest revision written before the moment.
+      const pictures = before(persona.mentalModels).sort((a, b) => a.at - b.at);
+      const latest = pictures.at(-1);
+      if (latest) await ctx.db.insert('personModels', { profileId, summary: latest.text, sourceRevision: pictures.length, updatedAt: latest.at });
     });
-    // Production memory lives in the consolidated tables once a profile is migrated; the persona
-    // is written the legacy way (as the owner's history was) and migrated like everyone else.
-    await t.mutation(internal.memoryConsolidation.migrateProfile, { profileId });
     // The rendered journey Reed reads as the person's training profile.
     await t.mutation(internal.reedJourney.rebuildLatest, { profileId, trigger: 'onboarding_updated' });
   });

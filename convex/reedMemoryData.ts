@@ -3,7 +3,7 @@ import { internalMutation, internalQuery } from './_generated/server';
 import { getLocalParts, localDayBounds, localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { isInternalArtifactMessage } from './reed';
-import { loadPersonModel } from './memoryConsolidation';
+import { loadPersonModel } from './personModels';
 
 // Reads and writes behind Reed's journal and forgetting (the actions are in reedMemory.ts).
 
@@ -62,12 +62,10 @@ export const saveJournalEntry = internalMutation({
 export const loadForgetTargets = internalQuery({
   args: { profileId: v.id('profiles'), forgotten: v.string() },
   handler: async (ctx, { profileId, forgotten }) => {
-    const picture = await ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').first();
     const person = await loadPersonModel(ctx, profileId);
     const entries = await ctx.db.query('reedJournalEntries').withSearchIndex('search_text', q => q.search('text', forgotten).eq('profileId', profileId)).take(10);
     return {
-      picture: picture ? { id: picture._id, text: picture.content } : null,
-      // The consolidated picture, unless they wrote it themselves.
+      // Reed's picture of them, unless they wrote it themselves.
       person: person && !person.editedByPerson && person.summary.trim() ? { id: person._id, text: person.summary } : null,
       journal: entries.map(entry => ({ id: entry._id, text: entry.text })),
     };
@@ -76,7 +74,6 @@ export const loadForgetTargets = internalQuery({
 
 export const saveScrubbed = internalMutation({
   args: {
-    picture: v.optional(v.object({ id: v.id('reedCoachMentalModels'), text: v.string() })),
     person: v.optional(v.object({ id: v.id('personModels'), text: v.string() })),
     journal: v.array(v.object({ id: v.id('reedJournalEntries'), text: v.string() })),
   },
@@ -84,7 +81,6 @@ export const saveScrubbed = internalMutation({
   handler: async (ctx, args) => {
     const now = Date.now();
     // The picture is edited in place: forgetting isn't a new revision of who they are.
-    if (args.picture) await ctx.db.patch(args.picture.id, { content: args.picture.text });
     if (args.person) await ctx.db.patch(args.person.id, { summary: args.person.text });
     for (const entry of args.journal) await ctx.db.patch(entry.id, { text: entry.text, updatedAt: now });
     return null;

@@ -97,27 +97,20 @@ export const getReedDebugContext = internalQuery({
       .query('reedThreads')
       .withIndex('by_profile_id_and_status', q => q.eq('profileId', args.profileId).eq('status', 'active'))
       .unique();
-    const [coachState, mentalModel, journeys, summaries, journeySnapshot, recentMessages] = await Promise.all([
+    const [personModel, journeys, beliefs, journeySnapshot, recentMessages] = await Promise.all([
       ctx.db
-        .query('reedCoachStates')
-        .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .first(),
+        .query('personModels')
+        .withIndex('by_profile_id', q => q.eq('profileId', args.profileId))
+        .unique(),
       ctx.db
-        .query('reedCoachMentalModels')
-        .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .first(),
-      ctx.db
-        .query('reedCoachingJourneys')
+        .query('journeys')
         .withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', args.profileId))
         .order('desc')
         .take(12),
       ctx.db
-        .query('reedMemorySummaries')
-        .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId))
-        .order('desc')
-        .take(5),
+        .query('beliefs')
+        .withIndex('by_profile_id_and_status', q => q.eq('profileId', args.profileId).eq('status', 'active'))
+        .take(150),
       ctx.db
         .query('reedJourneySnapshots')
         .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId))
@@ -144,21 +137,12 @@ export const getReedDebugContext = internalQuery({
         lastMessageAt: thread.lastMessageAt ?? null,
         updatedAt: thread.updatedAt,
       } : null,
-      coachState: coachState ? {
-        _id: coachState._id,
-        content: coachState.content,
-        modelName: coachState.modelName,
-        promptHash: coachState.promptHash,
-        updatedAt: coachState.updatedAt,
-        updatedThroughMessageId: coachState.updatedThroughMessageId,
-      } : null,
-      mentalModel: mentalModel ? {
-        _id: mentalModel._id,
-        content: mentalModel.content,
-        modelName: mentalModel.modelName,
-        promptHash: mentalModel.promptHash,
-        sourceFingerprint: mentalModel.sourceFingerprint,
-        updatedAt: mentalModel.updatedAt,
+      personModel: personModel ? {
+        _id: personModel._id,
+        summary: personModel.summary,
+        editedByPerson: personModel.editedByPerson ?? false,
+        sourceRevision: personModel.sourceRevision,
+        updatedAt: personModel.updatedAt,
       } : null,
       journeys: journeys.map(journey => ({
         _id: journey._id,
@@ -166,20 +150,23 @@ export const getReedDebugContext = internalQuery({
         lastEvidenceAt: journey.lastEvidenceAt,
         slug: journey.slug,
         status: journey.status,
-        strength: journey.strength,
-        summary: journey.summary,
+        beliefLine: journey.beliefLine,
+        limiter: journey.limiter ?? null,
+        trackingMetric: journey.trackingMetric ?? null,
         title: journey.title,
         updatedAt: journey.updatedAt,
       })),
-      summaries: summaries.map(summary => ({
-        _id: summary._id,
-        content: summary.content,
-        createdAt: summary.createdAt,
-        modelName: summary.modelName,
-        promptHash: summary.promptHash ?? null,
-        sourceFromMessageId: summary.sourceFromMessageId ?? null,
-        sourceThroughMessageId: summary.sourceThroughMessageId,
-      })),
+      beliefs: beliefs
+        .sort((left, right) => right.updatedAt - left.updatedAt)
+        .map(belief => ({
+          _id: belief._id,
+          key: belief.key,
+          scope: belief.scope,
+          statement: belief.statement,
+          confidence: belief.confidence,
+          source: belief.source,
+          updatedAt: belief.updatedAt,
+        })),
       journeySnapshot: journeySnapshot ? {
         _id: journeySnapshot._id,
         createdAt: journeySnapshot.createdAt,

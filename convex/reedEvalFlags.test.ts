@@ -28,9 +28,9 @@ async function fixture() {
     const pendingId = await line('assistant', '', 200, { status: 'pending' });
     const jobReplyId = await line('assistant', 'I looked into your squat stall.', 300, { source: 'background_coach', completedAt: 300, clientNonce: 'job:abc' });
     const otherReplyId = await ctx.db.insert('reedMessages', { profileId: otherProfileId, threadId: otherThreadId, role: 'assistant', source: 'system', content: 'Not yours.', status: 'sent', createdAt: 5, completedAt: 6 });
-    await ctx.db.insert('reedMemoryNotes', { profileId, key: 'goal', kind: 'fact', text: 'Wants a first muscle-up.', confidence: 0.9, source: 'user', status: 'active', createdAt: 1, updatedAt: 1 });
-    await ctx.db.insert('reedMemoryNotes', { profileId, key: 'old', kind: 'fact', text: 'Retired note.', confidence: 0.5, source: 'inferred', status: 'retired', createdAt: 1, updatedAt: 1 });
-    await ctx.db.insert('reedCoachMentalModels', { profileId, content: 'Bursty, multi-sport.', sourceFingerprint: 'x', modelProvider: 'test', modelName: 'test', promptHash: 'x', createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert('beliefs', { profileId, key: 'goal', scope: 'person', kind: 'fact', statement: 'Wants a first muscle-up.', confidence: 'confident', source: 'user', status: 'active', createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert('beliefs', { profileId, key: 'old', scope: 'person', kind: 'fact', statement: 'Retired note.', confidence: 'guessing', source: 'inferred', status: 'retired', createdAt: 1, updatedAt: 1 });
+    await ctx.db.insert('personModels', { profileId, summary: 'Bursty, multi-sport.', sourceRevision: 1, updatedAt: 1 });
     return { profileId, otherProfileId, threadId, otherThreadId, userMessageId, replyId, pendingId, jobReplyId, otherReplyId };
   });
   const viewer = t.withIdentity({ subject: 'viewer', issuer: 'test', tokenIdentifier: 'test|viewer', email: 'viewer@example.test' });
@@ -74,7 +74,7 @@ test('a correction updates the note and keeps the snapshot captured at flag time
   const first = await flagFor(f, f.replyId);
   // Memory and the chat move on after the flag.
   await f.t.run(async ctx => {
-    await ctx.db.insert('reedMemoryNotes', { profileId: f.profileId, key: 'new', kind: 'fact', text: 'Learned later.', confidence: 1, source: 'user', status: 'active', createdAt: 6, updatedAt: 6 });
+    await ctx.db.insert('beliefs', { profileId: f.profileId, key: 'new', scope: 'person', kind: 'fact', statement: 'Learned later.', confidence: 'confident', source: 'user', status: 'active', createdAt: 6, updatedAt: 6 });
     await ctx.db.patch(f.replyId, { evalMeta: { brief: 'changed' } });
   });
   vi.setSystemTime(9_000);

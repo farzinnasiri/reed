@@ -5,11 +5,11 @@ import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { createHash } from 'node:crypto';
-import { createTracer, engineModelRoles, providerForModel, reflect } from '../reed-engine';
+import { createTracer, engineModelRoles, reflect } from '../reed-engine';
 import { loadPersonMemory } from './reedEngine';
 
 // Twice a day Reed steps back and updates what he knows about people who trained or talked to
-// him recently: the mental model, the longer threads (journeys) and his notes.
+// him recently: his picture of them (personModels), their journeys and his beliefs.
 
 const RECONCILE_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_CHANGED_PROFILES = 25;
@@ -62,9 +62,6 @@ async function reconcileProfile(ctx: ActionCtx, profileId: Id<'profiles'>, now: 
     await ctx.runMutation(internal.reedEngineWrites.saveReflection, {
       profileId,
       mentalModel: result.changed || !memory.mentalModel ? result.mentalModel.slice(0, 2400) : null,
-      modelName: memoryModels.primary.model,
-      modelProvider: providerForModel(memoryModels.primary.model),
-      promptHash: 'character',
       sourceFingerprint,
       sourceThroughAt: context.sourceThroughAt,
       journeys: result.changed || !memory.journeys.length ? result.journeys.map(journey => ({ ...journey, title: journey.title.slice(0, 80), summary: journey.summary.slice(0, 1200) })) : null,

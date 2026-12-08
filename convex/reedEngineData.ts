@@ -23,7 +23,7 @@ import type { CoachingAgreement, PersonMemory } from '../reed-engine/core/types'
 import { MAX_ACTIVE_COMMITMENTS, RECENTLY_RESOLVED_DAYS, type CommitmentRecord } from '../reed-engine/commitments';
 import { beliefAsNote } from './beliefs';
 import { loadActivityEvidence } from './evidence';
-import { isMigrated, loadPersonModel } from './memoryConsolidation';
+import { loadPersonModel } from './personModels';
 import { kindOfBelief, scoreFromConfidence, strengthOfJourneyStatus } from './memoryModelValues';
 
 // Read-only data behind the engine's tools and context. Every query is scoped to one profile and
@@ -359,59 +359,37 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
   const readJournal = () => ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', firstJournalDay)).take(JOURNAL_DAYS_IN_CONTEXT + 1);
   const journalLines = (journal: Doc<'reedJournalEntries'>[]) => journal.map(entry => ({ day: entry.day, weekday: WEEKDAY_NAMES[new Date(`${entry.day}T12:00:00Z`).getUTCDay()], text: entry.text }));
 
-  // Migrated profiles (memoryConsolidation.ts) read the consolidated tables.
-  const person = await loadPersonModel(ctx, profileId);
-  if (person) {
-    const [active, past, journeys, journal, commitments] = await Promise.all([
-      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
-      ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
-      ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
-      readJournal(),
-      readCommitments(ctx, profileId, now),
-    ]);
-    const current = active.filter(belief => !belief.until || belief.until >= today);
-    const own = person.editedByPerson ? { values: person.values, howToTalk: person.howToTalk, constraints: person.constraints, levers: person.levers } : {};
-    return {
-      notes: current.map(beliefAsNote),
-      pastNoteCount: past.length + active.length - current.length,
-      mentalModel: person.summary.trim() || null,
-      mentalModelUpdatedOn: person.summary.trim() ? localIso(person.updatedAt, zone) : null,
-      mentalModelRevisions: person.sourceRevision,
-      journeys: journeys.map(journey => ({
-        key: journey.slug,
-        title: journey.title,
-        status: journey.status,
-        strength: strengthOfJourneyStatus(journey.status),
-        confidence: scoreFromConfidence(journey.confidence),
-        summary: [journey.beliefLine, journey.limiter ? `Limiter: ${journey.limiter}.` : null, journey.trackingMetric ? `Tracked by: ${journey.trackingMetric}.` : null].filter(Boolean).join(' '),
-        ...(journey.proposedStatus ? { proposedStatus: journey.proposedStatus } : {}),
-        updatedAt: journey.updatedAt,
-      })),
-      journal: journalLines(journal),
-      commitments,
-      ...(Object.values(own).some(Boolean) ? { inTheirWords: own } : {}),
-    };
-  }
-
-  const [notes, past, models, journeys, journal, commitments] = await Promise.all([
-    ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
-    ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
-    ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(60),
-    ctx.db.query('reedCoachingJourneys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
+  const [person, active, past, journeys, journal, commitments] = await Promise.all([
+    loadPersonModel(ctx, profileId),
+    ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
+    ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
+    ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
     readJournal(),
     readCommitments(ctx, profileId, now),
   ]);
-  // Short-lived notes whose day has passed are history already, even before cleanup marks them.
-  const current = notes.filter(note => !note.until || note.until >= today);
+  // Short-lived beliefs whose day has passed are history already, even before cleanup marks them.
+  const current = active.filter(belief => !belief.until || belief.until >= today);
+  const summary = person?.summary.trim() || null;
+  const own = person?.editedByPerson ? { values: person.values, howToTalk: person.howToTalk, constraints: person.constraints, levers: person.levers } : {};
   return {
-    notes: current.map(note => ({ key: note.key, kind: note.kind, text: note.text, evidence: note.evidence, confidence: note.confidence, source: note.source, dueOn: note.dueOn, until: note.until, asOf: note.asOf, editedByPerson: note.editedByPerson, updatedAt: note.updatedAt })),
-    pastNoteCount: past.length + notes.length - current.length,
-    mentalModel: models[0]?.content ?? null,
-    mentalModelUpdatedOn: models[0] ? localIso(models[0].updatedAt, zone) : null,
-    mentalModelRevisions: models.length,
-    journeys: journeys.map(journey => ({ key: journey.slug, title: journey.title, status: journey.status, strength: journey.strength, confidence: journey.confidence, summary: journey.summary, updatedAt: journey.updatedAt })),
+    notes: current.map(beliefAsNote),
+    pastNoteCount: past.length + active.length - current.length,
+    mentalModel: summary,
+    mentalModelUpdatedOn: summary && person ? localIso(person.updatedAt, zone) : null,
+    mentalModelRevisions: person?.sourceRevision ?? 0,
+    journeys: journeys.map(journey => ({
+      key: journey.slug,
+      title: journey.title,
+      status: journey.status,
+      strength: strengthOfJourneyStatus(journey.status),
+      confidence: scoreFromConfidence(journey.confidence),
+      summary: [journey.beliefLine, journey.limiter ? `Limiter: ${journey.limiter}.` : null, journey.trackingMetric ? `Tracked by: ${journey.trackingMetric}.` : null].filter(Boolean).join(' '),
+      ...(journey.proposedStatus ? { proposedStatus: journey.proposedStatus } : {}),
+      updatedAt: journey.updatedAt,
+    })),
     journal: journalLines(journal),
     commitments,
+    ...(Object.values(own).some(Boolean) ? { inTheirWords: own } : {}),
   };
 }
 
@@ -420,13 +398,8 @@ export const recall = internalQuery({
   args: { profileId: v.id('profiles'), query: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()) },
   handler: async (ctx, { profileId, query, from, to }) => {
     const words = query?.trim();
-    const migrated = await isMigrated(ctx, profileId);
     const searchPast = async () => {
       if (!words) return [];
-      if (!migrated) {
-        const rows = await ctx.db.query('reedMemoryNotes').withSearchIndex('search_text', q => q.search('text', words).eq('profileId', profileId).eq('status', 'past')).take(15);
-        return rows.map(note => ({ key: note.key, kind: note.kind, text: note.text, until: note.until, why: note.retiredReason, lastConfirmed: note.asOf }));
-      }
       const rows = await ctx.db.query('beliefs').withSearchIndex('search_text', q => q.search('statement', words).eq('profileId', profileId).eq('status', 'past')).take(15);
       return rows.map(belief => ({ key: belief.key, kind: kindOfBelief(belief), text: belief.statement, until: belief.until, why: belief.retiredReason, lastConfirmed: belief.asOf }));
     };

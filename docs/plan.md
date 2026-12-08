@@ -113,7 +113,7 @@ Fix the classes of bugs, not instances. In order:
 
 ## Smaller cleanups worth doing
 
-- Clear leftover dev tables that are in neither the schema nor the code: `globalSettings`, `reedCoachingMemoryRuns` and `reedSessionScratchpads` are empty; `backendEvents` still has rows (look before deleting).
+- ~~Clear leftover dev tables~~ Done 2026-12-08 with the legacy memory tables (see M3.6).
 - `getRangeOfMotionWorkMultiplier` always returns 1: decide the rule or remove the field.
 - The red-team file's known seed mistakes (2 Jan outlier, pull-ups 8 → 14 with nothing between) should be fixed in `convex/devSeedAthlete.ts` before John becomes an eval fixture.
 - `DESIGN.md` is 14,000 words; split the token reference from the narrative so agents read what they need.

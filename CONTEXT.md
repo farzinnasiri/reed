@@ -198,19 +198,18 @@ Core private memory concepts:
 | **Coaching Journey** | A durable coaching vector where the user is trying, explicitly or repeatedly, to become different over time. |
 | **Session Agenda** | Reed's own short turn-to-turn coaching checklist for the active conversation: questions to ask, checks to complete, decisions to make, or actions to drop once done. |
 
-Private coaching journeys are not UI chat threads. They are internal vectors such as wakeboarding skill, calisthenics body control, strength base, endurance for hiking/snow sports, nutrition/body composition, or other durable directions of change. The table is `reedCoachingJourneys`.
+Coaching journeys are not UI chat threads. They are durable directions of change such as wakeboarding skill, calisthenics body control, strength base, endurance for hiking/snow sports, or nutrition/body composition. The table is `journeys`; the person sees them on The Map. The coach mental model lives in `personModels.summary`.
 
 **Journey snapshot** (`reedJourneySnapshots`) is a different object: a factual read of onboarding, recent training, watchouts, and anchors. Reed, session feedback, outreach, and coaching memory read its `renderedContext`. New snapshots omit scores. Older snapshots may still store an optional `signals` object; that field stays in the schema. The baseline still records `equipment: []` because onboarding does not collect equipment. Body-fat percentage appears only when a `bodyMeasurements` row has it. Record highlights inside the snapshot are still computed at read time.
 
 Rules:
 
 - Broad working model first, relevance second. Reed should keep the whole athlete in view, not only the current keyword.
-- Coaching journeys are private for now, but should be product-grade enough to expose later if needed.
+- Coaching journeys are visible on The Map; the person can correct them, and Reed only proposes a change into or out of leading.
 - Strong and recent coaching journeys can influence a session even when not directly named, because training vectors affect each other.
 - Weak or stale coaching journeys should decay out of prompt retrieval and archive rather than keep leaking into unrelated chats.
 - A temporary injury, one-off emotion, or passing curiosity is not automatically a coaching journey. It can be an event inside one.
 - Session agenda items are not durable facts. Reed revises them every turn, deletes completed items, and can leave the list empty.
-- Coach state is posture: warmth, pressure, trust repair, directness, certainty, and depth. It should not carry all durable memory responsibilities.
 
 ---
 

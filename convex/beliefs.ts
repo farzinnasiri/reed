@@ -5,7 +5,6 @@ import type { Doc, Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
 import { normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
-import { ensureMigrated } from './memoryConsolidation';
 import { beliefScope, confidenceFromScore, kindOfBelief, scopeForKind, scoreFromConfidence } from './memoryModelValues';
 import type { NoteDraft } from './reedEngineValues';
 
@@ -45,7 +44,6 @@ export async function localToday(ctx: QueryCtx | MutationCtx, profileId: Id<'pro
 
 /** Saves a note-shaped draft (what the remember tool and reflection produce) as a belief. */
 export async function writeBelief(ctx: MutationCtx, profileId: Id<'profiles'>, draft: NoteDraft, writer: Writer): Promise<'saved' | 'skipped'> {
-  await ensureMigrated(ctx, profileId);
   const key = beliefKey(draft.key);
   const statement = draft.text.trim().slice(0, 400);
   if (!key || !statement) return 'skipped';
@@ -93,7 +91,6 @@ async function makeRoom(ctx: MutationCtx, profileId: Id<'profiles'>) {
  * healed, an old routine); otherwise it is removed (wrong, or the person asked).
  */
 export async function retireBeliefByKey(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, reason: string, writer: Writer, past = false) {
-  await ensureMigrated(ctx, profileId);
   const belief = await findBelief(ctx, profileId, beliefKey(key));
   if (!belief || belief.status === 'retired' || (past && belief.status === 'past')) return false;
   if (writer === 'reflection' && (belief.editedByPerson || (!past && belief.source !== 'inferred'))) return false;
@@ -105,7 +102,6 @@ export async function retireBeliefByKey(ctx: MutationCtx, profileId: Id<'profile
 
 /** Short-lived beliefs whose day has passed become history. Run by reflection. */
 export async function expireShortLivedBeliefs(ctx: MutationCtx, profileId: Id<'profiles'>) {
-  await ensureMigrated(ctx, profileId);
   const today = await localToday(ctx, profileId);
   const active = await ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(MAX_ACTIVE + 1);
   for (const belief of active) if (belief.until && belief.until < today) await ctx.db.patch(belief._id, { status: 'past', retiredReason: `Ended ${belief.until}.`, updatedAt: Date.now() });
@@ -113,7 +109,6 @@ export async function expireShortLivedBeliefs(ctx: MutationCtx, profileId: Id<'p
 
 /** Folds near-duplicate beliefs into one. Beliefs the person wrote are left alone. */
 export async function mergeBeliefs(ctx: MutationCtx, profileId: Id<'profiles'>, merge: { keep: string; drop: string[]; text: string }) {
-  await ensureMigrated(ctx, profileId);
   const keep = await findBelief(ctx, profileId, beliefKey(merge.keep));
   if (!keep || keep.status !== 'active' || keep.editedByPerson) return;
   const dropped = [];
@@ -132,7 +127,6 @@ export async function mergeBeliefs(ctx: MutationCtx, profileId: Id<'profiles'>, 
 
 /** The person corrects a belief (new words) or confirms it as it stands. Either way it is theirs now. */
 export async function confirmOrEditByPerson(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, statement?: string) {
-  await ensureMigrated(ctx, profileId);
   const belief = await findBelief(ctx, profileId, beliefKey(key));
   if (!belief || belief.status !== 'active') throw new ConvexError('That note is gone.');
   if (statement === undefined) {
@@ -145,11 +139,10 @@ export async function confirmOrEditByPerson(ctx: MutationCtx, profileId: Id<'pro
 }
 
 /**
- * The person removes a belief. It stays removed until they bring it up again, its legacy copy
- * goes with it, and Reed scrubs it from his picture and journal too.
+ * The person removes a belief. It stays removed until they bring it up again, and Reed scrubs it
+ * from his picture and journal too.
  */
 export async function removeByPerson(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, past = false) {
-  await ensureMigrated(ctx, profileId);
   const belief = await findBelief(ctx, profileId, beliefKey(key));
   if (!belief || belief.status === 'retired' || (past && belief.status === 'past')) return;
   const now = Date.now();
@@ -158,8 +151,6 @@ export async function removeByPerson(ctx: MutationCtx, profileId: Id<'profiles'>
     return;
   }
   await ctx.db.patch(belief._id, { status: 'retired', retiredReason: 'Removed by them', retiredBy: 'person', updatedAt: now });
-  const legacy = await ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', belief.key)).first();
-  if (legacy && legacy.status !== 'retired') await ctx.db.patch(legacy._id, { status: 'retired', retiredReason: 'Removed by them', retiredBy: 'person', updatedAt: now });
   await ctx.scheduler.runAfter(0, internal.reedMemory.forgetEverywhere, { profileId, forgotten: belief.statement });
 }
 
@@ -198,7 +189,7 @@ export function beliefAsNote(belief: Doc<'beliefs'>) {
   };
 }
 
-/** What Reed currently believes about the viewer. Empty until their memory is migrated. */
+/** What Reed currently believes about the viewer. */
 export const listActive = query({
   args: { scope: v.optional(beliefScope) },
   handler: async (ctx, { scope }) => {

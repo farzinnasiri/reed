@@ -47,13 +47,13 @@ test('an older coaching reflection does not rewrite a newer one, and its failure
   await t.run(ctx => ctx.db.insert('reedCoachingMemoryStates', {
     lastReconciledAt: 100, lastSourceFingerprint: 'current', lastSourceThroughAt: 100, lastStatus: 'completed', profileId,
   }));
-  const base = {
-    completedAt: 50, journeys: [{ confidence: 1, slug: 'strength', status: 'archived' as const, strength: 1, summary: 'Old.', title: 'Strength' }],
-    mentalModel: 'Old model', modelName: 'test', modelProvider: 'test', profileId, promptHash: 'h', sourceFingerprint: 'old', sourceThroughAt: 50,
-  };
-  await t.mutation(internal.reedCoachingMemory.saveReconciliationResult, base);
-  expect(await t.run(ctx => ctx.db.query('reedCoachingJourneys').collect())).toEqual([]);
-  expect(await t.run(ctx => ctx.db.query('reedCoachMentalModels').collect())).toEqual([]);
+  const reflection = (sourceThroughAt: number, mentalModel: string, status: 'active' | 'archived') => ({
+    profileId, mentalModel, sourceFingerprint: `fp-${sourceThroughAt}`, sourceThroughAt,
+    journeys: [{ key: 'strength', title: 'Strength', status, strength: 1, confidence: 1, summary: mentalModel }], notesToSave: [], notesToRetire: [],
+  });
+  await t.mutation(internal.reedEngineWrites.saveReflection, reflection(50, 'Old model', 'archived'));
+  expect(await t.run(ctx => ctx.db.query('journeys').collect())).toEqual([]);
+  expect(await t.run(ctx => ctx.db.query('personModels').collect())).toEqual([]);
 
   await t.mutation(internal.reedCoachingMemory.saveReconciliationFailure, {
     error: 'late', failedAt: 100, profileId, sourceFingerprint: 'current', sourceThroughAt: 100,
@@ -61,9 +61,10 @@ test('an older coaching reflection does not rewrite a newer one, and its failure
   let state = await t.run(ctx => ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique());
   expect(state).toMatchObject({ lastSourceThroughAt: 100, lastStatus: 'completed' });
 
-  await t.mutation(internal.reedCoachingMemory.saveReconciliationResult, { ...base, completedAt: 200, mentalModel: 'Newer.', sourceFingerprint: 'new', sourceThroughAt: 200 });
+  await t.mutation(internal.reedEngineWrites.saveReflection, reflection(200, 'Newer.', 'active'));
   state = await t.run(ctx => ctx.db.query('reedCoachingMemoryStates').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique());
   expect(state).toMatchObject({ lastSourceThroughAt: 200, lastStatus: 'completed' });
-  const model = await t.run(ctx => ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).first());
-  expect(model?.content).toBe('Newer.');
+  const model = await t.run(ctx => ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', profileId)).unique());
+  expect(model?.summary).toBe('Newer.');
+  expect((await t.run(ctx => ctx.db.query('journeys').collect())).map(journey => [journey.slug, journey.status])).toEqual([['strength', 'leading']]);
 });

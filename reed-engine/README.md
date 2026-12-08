@@ -70,23 +70,26 @@ is told about, and the time he has, differ.
 
 ## Memory
 
-- **Notes** (`reedMemoryNotes`): one per key, written with `remember`/`forget` during turns and by
-  reflection. Kinds: fact, preference, coaching_style, observation, commitment, health. Each says
-  where it came from and how sure Reed is. The person sees them in Settings and can correct or
-  remove any of them. Who wrote a note decides who may change it (`convex/reedEngineWrites.ts`):
-  - the person's own edit always wins, and a note they removed stays removed until they bring it up;
+- **Beliefs** (`beliefs`, `convex/beliefs.ts`): one per key, written with `remember`/`forget` during
+  turns and by reflection. The engine still calls them notes, with kinds fact, preference,
+  coaching_style, observation, commitment, health. Each says where it came from and how sure Reed
+  is. The person sees them in Settings and can correct or remove any of them. Who wrote a belief
+  decides who may change it:
+  - the person's own edit always wins, and a belief they removed stays removed until they bring it up;
   - Reed in conversation may change anything, except that an inference never replaces their words;
-  - reflection between conversations only touches its own inferences, and never revives a note.
-- **Mental model** (`reedCoachMentalModels`): Reed's working picture of the person, updated by
-  background reflection. Early revisions move freely; after many, it changes only on clear evidence.
-- **Journeys**: the longer threads running through someone's training.
+  - reflection between conversations only touches its own inferences, and never revives a belief.
+- **Person model** (`personModels`, `convex/personModels.ts`): Reed's working picture of the person,
+  rewritten by background reflection until the person edits it, plus their own words (values, how to
+  talk to them, constraints, levers). One row per profile, created by the first write.
+- **Journeys** (`journeys`, `convex/journeys.ts`): the longer threads running through someone's
+  movement life, shown as the Map. Reflection proposes focus shifts; the person confirms.
 - **Journal** (`reedJournalEntries`): one entry per day they talked, in Reed's words, written 45 minutes
   after a day's last message (`convex/reedMemory.ts`). The last 14 days are in every prompt; older days
   and past notes are found with the `recall` tool.
-- **Note states**: active (carried every turn), past (was true, kept as history, found with `recall`),
-  retired (wrong or removed). Short-lived notes carry an `until` day and become past on their own.
+- **Belief states**: active (carried every turn), past (was true, kept as history, found with `recall`),
+  retired (wrong or removed). Short-lived beliefs carry an `until` day and become past on their own.
   Reflection cleans up: merges near-duplicates, moves stale patterns to past.
-- **Forgetting**: removing a note in Settings also rewrites Reed's picture and the journal days that
+- **Forgetting**: removing a belief in Settings also rewrites Reed's picture and the journal days that
   mention it (`forgetEverywhere`).
 - **Coaching agreement** (`coachingAgreements`): how the person asked to be coached (push, language,
   depth, warmth, check-ins, their own words), from Settings. Each step is written into the prompt as an

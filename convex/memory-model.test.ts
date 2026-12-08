@@ -28,102 +28,28 @@ async function fixture() {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-/** The owner's kind of history: notes in every state, journeys, revisions of Reed's picture, old summaries. */
-async function seedLegacy({ t, profileId, threadId }: Fixture) {
-  await t.run(async ctx => {
-    const messageId = await ctx.db.insert('reedMessages', { profileId, threadId, role: 'user', source: 'typed', content: 'hi', status: 'sent', createdAt: 1 });
-    const note = (key: string, fields: Record<string, unknown>) => ctx.db.insert('reedMemoryNotes', {
-      profileId, key, kind: 'fact', text: key, confidence: 0.6, source: 'inferred', status: 'active', createdAt: 100, updatedAt: 200, ...fields,
-    } as never);
-    await note('wakeboarding-season', { kind: 'observation', text: 'Summer is wakeboarding season; gym drops to support.', evidence: 'June to August chat', asOf: '2026-08-20' });
-    await note('pull-up-regression', { kind: 'health', text: 'Pull-ups fell from 12 to 7 over the summer.', confidence: 0.9, source: 'user' });
-    await note('restart-plan', { kind: 'commitment', text: 'Restart three gym days a week from September.', dueOn: '2026-09-01', source: 'user', confidence: 0.9 });
-    await note('likes-blunt', { kind: 'coaching_style', text: 'Wants it blunt.', editedByPerson: true, source: 'user', confidence: 0.9 });
-    await note('old-shoulder', { kind: 'health', text: 'Shoulder niggle in spring.', status: 'past', retiredReason: 'Healed.' });
-    await note('wrong-guess', { kind: 'preference', text: 'Prefers mornings.', status: 'retired', retiredBy: 'person', retiredReason: 'Removed by them in Settings' });
-    await ctx.db.insert('reedCoachingJourneys', { profileId, title: 'Wakeboarding', slug: 'wakeboarding', status: 'active', strength: 0.9, confidence: 0.8, summary: 'Grip is the limiter on long sets.', lastEvidenceAt: 300, createdAt: 100, updatedAt: 300 });
-    await ctx.db.insert('reedCoachingJourneys', { profileId, title: 'Gym strength', slug: 'gym-strength', status: 'background', strength: 0.6, confidence: 0.6, summary: 'Support work this season.', lastEvidenceAt: 250, createdAt: 100, updatedAt: 250 });
-    for (const [at, content] of [[1_000, 'First picture.'], [2_000, 'Bursty, multi-sport, summer on the water.']] as const) {
-      await ctx.db.insert('reedCoachMentalModels', { profileId, content, sourceFingerprint: 'fp', modelProvider: 'p', modelName: 'm', promptHash: 'h', createdAt: at, updatedAt: at });
-    }
-    await ctx.db.insert('coachingAgreements', { profileId, push: 2, language: 'casual', depth: 1, warmth: 1, checkIns: 1, ownWords: 'Call me out when I drift.', updatedAt: 1 });
-    await ctx.db.insert('reedMemorySummaries', { threadId, profileId, content: 'Summer recap: wakeboarding most weekends.', sourceThroughMessageId: messageId, modelProvider: 'p', modelName: 'm', createdAt: 1_500 });
-    await ctx.db.insert('reedCoachStates', { profileId, threadId, content: 'Coach state: restart plan agreed.', updatedThroughMessageId: messageId, modelProvider: 'p', modelName: 'm', promptHash: 'h', createdAt: 1_600, updatedAt: 1_600 });
-    await ctx.db.insert('profileInsights', { profileId, content: 'Insight: consistency dips in August.', status: 'active', sourceFingerprint: 'fp', sourceChangedAt: 1, generatedAt: 1_700, modelName: 'm' });
-  });
-}
-
 const belief = (t: Fixture['t'], profileId: Id<'profiles'>, key: string) =>
   t.run(ctx => ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', key)).first());
-const count = (t: Fixture['t'], table: 'beliefs' | 'journeys' | 'personModels' | 'reedMemoryNotes' | 'evidence') => t.run(async ctx => (await ctx.db.query(table).take(500)).length);
+const count = (t: Fixture['t'], table: 'beliefs' | 'journeys' | 'personModels' | 'evidence') => t.run(async ctx => (await ctx.db.query(table).take(500)).length);
 
-test('migration carries every legacy note, journey and picture across, and running it again changes nothing', async () => {
+test('memory starts empty, and the first reflection creates the person model', async () => {
   const f = await fixture();
-  await seedLegacy(f);
-  const before = await f.t.query(internal.reedEngineData.loadMemory, { profileId: f.profileId, now: NOW });
-
-  const first = await f.t.mutation(internal.memoryConsolidation.migrateProfile, { profileId: f.profileId });
-  expect(first).toEqual({ beliefs: 9, journeys: 2, personModel: 'created' });
-  expect(await f.t.mutation(internal.memoryConsolidation.migrateProfile, { profileId: f.profileId })).toEqual({ beliefs: 0, journeys: 0, personModel: 'existing' });
-  expect([await count(f.t, 'beliefs'), await count(f.t, 'journeys'), await count(f.t, 'personModels')]).toEqual([9, 2, 1]);
-  // Legacy rows are only read.
-  expect(await count(f.t, 'reedMemoryNotes')).toBe(6);
-
-  expect(await belief(f.t, f.profileId, 'restart-plan')).toMatchObject({ scope: 'person', kind: 'commitment', dueOn: '2026-09-01', source: 'user', confidence: 'confident', status: 'active' });
-  expect(await belief(f.t, f.profileId, 'likes-blunt')).toMatchObject({ scope: 'lever', editedByPerson: true });
-  expect(await belief(f.t, f.profileId, 'wakeboarding-season')).toMatchObject({ scope: 'training', evidenceSummary: 'June to August chat', asOf: '2026-08-20', confidence: 'fairly_sure', createdAt: 100, updatedAt: 200 });
-  expect(await belief(f.t, f.profileId, 'wrong-guess')).toMatchObject({ status: 'retired', retiredBy: 'person' });
-  expect(await belief(f.t, f.profileId, 'old-shoulder')).toMatchObject({ status: 'past', retiredReason: 'Healed.' });
-  expect(await belief(f.t, f.profileId, 'legacy-conversation-summary')).toMatchObject({ status: 'past', source: 'migrated', statement: 'Summer recap: wakeboarding most weekends.' });
-  expect(await belief(f.t, f.profileId, 'legacy-coach-state')).toMatchObject({ status: 'past', statement: 'Coach state: restart plan agreed.' });
-  expect(await belief(f.t, f.profileId, 'legacy-profile-insight')).toMatchObject({ status: 'past', statement: 'Insight: consistency dips in August.' });
-
-  const journeys = await f.t.run(ctx => ctx.db.query('journeys').take(5));
-  expect(journeys.map(row => [row.slug, row.status, row.beliefLine])).toEqual(expect.arrayContaining([
-    ['wakeboarding', 'leading', 'Grip is the limiter on long sets.'],
-    ['gym-strength', 'supporting', 'Support work this season.'],
-  ]));
-  const person = await f.t.run(ctx => ctx.db.query('personModels').first());
-  expect(person).toMatchObject({ summary: 'Bursty, multi-sport, summer on the water.', howToTalk: 'Call me out when I drift.', sourceRevision: 2, updatedAt: 2_000 });
-
-  // What Reed carries every turn reads the same before and after.
-  const after = await f.t.query(internal.reedEngineData.loadMemory, { profileId: f.profileId, now: NOW });
-  const notes = (memory: typeof before) => memory.notes.map(note => [note.key, note.kind, note.text, note.source, note.dueOn, note.editedByPerson ?? false]).sort();
-  expect(notes(after)).toEqual(notes(before));
-  expect([after.mentalModel, after.mentalModelRevisions, after.mentalModelUpdatedOn]).toEqual([before.mentalModel, before.mentalModelRevisions, before.mentalModelUpdatedOn]);
-  expect(after.journeys.map(journey => [journey.title, journey.summary])).toEqual(before.journeys.map(journey => [journey.title, journey.summary]));
-  // Old summaries are history, found with recall.
-  expect(after.pastNoteCount).toBe(4);
-  const recalled = await f.t.query(internal.reedEngineData.recall, { profileId: f.profileId, query: 'wakeboarding' });
-  expect(recalled.pastNotes.map(note => note.key)).toContain('legacy-conversation-summary');
-});
-
-test('migrateAllProfiles goes through every profile and can be re-run', async () => {
-  const f = await fixture();
-  await seedLegacy(f);
-  await f.t.run(ctx => ctx.db.insert('profiles', { authUserId: 'test|empty', email: 'empty@example.test', updatedAt: 1 }));
-  expect(await f.t.action(internal.memoryConsolidation.migrateAllProfiles, {})).toEqual({ profiles: 2, created: 2, beliefs: 9, journeys: 2, failed: [] });
-  expect(await f.t.action(internal.memoryConsolidation.migrateAllProfiles, {})).toEqual({ profiles: 2, created: 0, beliefs: 0, journeys: 0, failed: [] });
-});
-
-test('a profile not yet migrated reads the legacy tables; its first memory write migrates it', async () => {
-  const f = await fixture();
-  await seedLegacy(f);
-  const legacy = await f.t.query(internal.reedEngineData.loadMemory, { profileId: f.profileId, now: NOW });
-  expect(legacy.notes.map(note => note.key).sort()).toEqual(['likes-blunt', 'pull-up-regression', 'restart-plan', 'wakeboarding-season']);
+  const empty = await f.t.query(internal.reedEngineData.loadMemory, { profileId: f.profileId, now: NOW });
+  expect([empty.notes, empty.journeys, empty.mentalModel, empty.mentalModelRevisions]).toEqual([[], [], null, 0]);
   expect(await count(f.t, 'personModels')).toBe(0);
 
-  await f.t.mutation(internal.reedEngineWrites.applyQuietEffects, { profileId: f.profileId, effects: { ...NO_EFFECTS, notes: [
-    { key: 'grip', kind: 'observation', text: 'Grip gives out before the legs on long wakeboard sets.', confidence: 0.6, source: 'inferred' },
-    // Removed by them before consolidation: an inference can't bring it back.
-    { key: 'wrong-guess', kind: 'preference', text: 'Prefers mornings after all.', confidence: 0.6, source: 'inferred' },
-  ] } });
+  await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 10, [{ key: 'gym', title: 'Gym strength', status: 'active', summary: 'Main focus.' }], 'Bursty, multi-sport.'));
   expect(await count(f.t, 'personModels')).toBe(1);
-  expect(await belief(f.t, f.profileId, 'grip')).toMatchObject({ status: 'active', scope: 'training', confidence: 'fairly_sure' });
-  expect(await belief(f.t, f.profileId, 'wrong-guess')).toMatchObject({ status: 'retired', statement: 'Prefers mornings.' });
   const memory = await f.t.query(internal.reedEngineData.loadMemory, { profileId: f.profileId, now: NOW });
-  expect(memory.notes.map(note => note.key)).toContain('grip');
-  expect(memory.notes.map(note => note.key)).toContain('pull-up-regression');
+  expect([memory.mentalModel, memory.mentalModelRevisions, memory.journeys.map(journey => journey.key)]).toEqual(['Bursty, multi-sport.', 1, ['gym']]);
+  // Reflection only moves its watermark and the consolidated rows.
+  expect(await f.t.run(ctx => ctx.db.query('reedCoachingMemoryStates').unique())).toMatchObject({ lastStatus: 'completed', lastSourceThroughAt: 10, lastSourceFingerprint: 'fp-10' });
+
+  // An edit in the app before any reflection creates the row too.
+  const other = await f.t.run(ctx => ctx.db.insert('profiles', { authUserId: 'test|other', email: 'other@example.test', updatedAt: 1 }));
+  const viewer = f.t.withIdentity({ subject: 'other', issuer: 'test', tokenIdentifier: 'test|other', email: 'other@example.test' });
+  await viewer.mutation(api.personModels.updateMyPersonModel, { values: 'Moving well at 50.' });
+  expect(await f.t.run(ctx => ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', other)).unique())).toMatchObject({ summary: '', values: 'Moving well at 50.', editedByPerson: true, sourceRevision: 0 });
 });
 
 test('what the person confirms, edits or removes outranks what Reed infers', async () => {
@@ -142,7 +68,7 @@ test('what the person confirms, edits or removes outranks what Reed infers', asy
   // Their correction wins over reflection, which also can't retire it.
   await f.viewer.mutation(api.beliefs.confirmOrEditBelief, { key: 'salsa-nights', statement: 'Salsa on Thursdays and most Sundays.' });
   await f.t.mutation(internal.reedEngineWrites.saveReflection, {
-    profileId: f.profileId, mentalModel: null, modelName: 'm', modelProvider: 'p', promptHash: 'h', sourceFingerprint: 'fp1', sourceThroughAt: 1, journeys: null,
+    profileId: f.profileId, mentalModel: null, sourceFingerprint: 'fp1', sourceThroughAt: 1, journeys: null,
     notesToSave: [{ key: 'salsa-nights', kind: 'fact', text: 'Stopped dancing.', evidence: 'quiet', confidence: 0.6 }],
     notesToRetire: [{ key: 'salsa-nights', reason: 'seems over' }],
   });
@@ -222,13 +148,12 @@ test('an activity card with nothing saved behind it is dropped', async () => {
 });
 
 const reflectionWith = (profileId: Id<'profiles'>, sourceThroughAt: number, journeys: Array<{ key: string; title: string; status: 'active' | 'background' | 'dormant' | 'archived'; summary: string }>, mentalModel: string | null = null) => ({
-  profileId, mentalModel, modelName: 'm', modelProvider: 'p', promptHash: 'h', sourceFingerprint: `fp-${sourceThroughAt}`, sourceThroughAt,
+  profileId, mentalModel, sourceFingerprint: `fp-${sourceThroughAt}`, sourceThroughAt,
   journeys: journeys.map(journey => ({ ...journey, strength: 0.8, confidence: 0.7 })), notesToSave: [], notesToRetire: [],
 });
 
 test('a shift in focus is a proposal the person confirms or dismisses in one tap; the Map shows it', async () => {
   const f = await fixture();
-  await f.t.mutation(internal.memoryConsolidation.migrateProfile, { profileId: f.profileId });
   await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 10, [
     { key: 'gym', title: 'Gym strength', status: 'active', summary: 'Main focus.' },
     { key: 'wakeboarding', title: 'Wakeboarding', status: 'dormant', summary: 'Off season.' },
@@ -284,10 +209,9 @@ test('a shift in focus is a proposal the person confirms or dismisses in one tap
 
 test('the person model takes Reed\'s new picture until the person writes their own', async () => {
   const f = await fixture();
-  await seedLegacy(f);
-  await f.t.mutation(internal.memoryConsolidation.migrateProfile, { profileId: f.profileId });
+  await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 5, [], 'Summer: on the water.'));
   await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 10, [], 'Autumn: back in the gym.'));
-  expect(await f.viewer.query(api.personModels.getMyPersonModel, {})).toMatchObject({ summary: 'Autumn: back in the gym.', revision: 3, editedByPerson: false });
+  expect(await f.viewer.query(api.personModels.getMyPersonModel, {})).toMatchObject({ summary: 'Autumn: back in the gym.', revision: 2, editedByPerson: false });
 
   await f.viewer.mutation(api.personModels.updateMyPersonModel, { values: 'Being able to do it all at 50.', constraints: 'Left wrist hates heavy front squats.' });
   await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 20, [], 'Something else.'));
@@ -298,8 +222,10 @@ test('the person model takes Reed\'s new picture until the person writes their o
 
 test('deleting the account deletes evidence, beliefs, journeys and the person model', async () => {
   const f = await fixture();
-  await seedLegacy(f);
+  await f.t.mutation(internal.reedEngineWrites.saveReflection, reflectionWith(f.profileId, 10, [{ key: 'gym', title: 'Gym strength', status: 'active', summary: 'Main focus.' }], 'Bursty.'));
+  await f.t.mutation(internal.reedEngineWrites.applyQuietEffects, { profileId: f.profileId, effects: { ...NO_EFFECTS, notes: [{ key: 'grip', kind: 'observation', text: 'Grip limits long sets.', confidence: 0.6, source: 'inferred' }] } });
   await replyWith(f, { activities: [wakeboarding] }, { kind: 'activity_evidence' });
+  expect([await count(f.t, 'beliefs'), await count(f.t, 'journeys'), await count(f.t, 'personModels')]).toEqual([1, 1, 1]);
   expect(await count(f.t, 'evidence')).toBe(1);
   await f.t.mutation(internal.profiles.deleteByAuthUserId, { authUserId: 'test|viewer' });
   expect([await count(f.t, 'evidence'), await count(f.t, 'beliefs'), await count(f.t, 'journeys'), await count(f.t, 'personModels')]).toEqual([0, 0, 0, 0]);
