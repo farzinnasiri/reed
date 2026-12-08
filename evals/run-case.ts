@@ -10,9 +10,9 @@ import { loadPersonaBackend } from './backend';
 import { hardChecks, wordCount } from './checks';
 import { judgeCase } from './judge';
 import { PERSONAS } from './personas';
-import { continueContext, evalContext, evalPorts } from './ports';
+import { continueContext, evalContext, evalPorts, evalTurnPort } from './ports';
 import { createEvalTracer } from './tracer';
-import type { CaseResult, CheckResult, EvalCase, TurnRecordOut } from './types';
+import { turnAdded, turnMessage, type CaseResult, type CheckResult, type EvalCase, type TurnRecordOut } from './types';
 
 // One case, start to finish: the persona's world at the case's moment, the real coach turn for
 // each scripted message, the hard checks, then (optionally) the judge.
@@ -36,19 +36,25 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
 
   try {
     let now = start;
-    for (const [index, message] of evalCase.turns.entries()) {
+    for (const [index, evalTurn] of evalCase.turns.entries()) {
+      const message = turnMessage(evalTurn);
       const previous = result.turns.at(-1);
       if (previous) {
         const repliedAt = previous.now + previous.latencyMs;
         now = repliedAt + NEXT_MESSAGE_AFTER_MS;
-        context = continueContext(context, [{ role: 'user', content: previous.message, at: previous.now }, { role: 'assistant', content: previous.reply, at: repliedAt }], now, previous.effects);
+        const theirs = [previous.message, ...(previous.added ?? []).map(item => item.content)].map((content, offset) => ({ role: 'user' as const, content, at: previous.now + offset * 2_000 }));
+        const reed = [...(previous.holdingLine ? [previous.holdingLine] : []), ...(previous.bubbles ?? [previous.reply])].map((content, offset) => ({ role: 'assistant' as const, content, at: repliedAt + offset }));
+        context = continueContext(context, [...theirs, ...reed], now, previous.effects);
       }
       const tracer = createEvalTracer(`${evalCase.id}-${index + 1}`);
+      // Someone is watching, as in the app: labels, the holding line, and any double texts.
+      const watching = evalTurnPort(turnAdded(evalTurn), now);
       const started = Date.now();
       const turn = await runCoachTurn({
         surface: 'chat',
         context,
         message,
+        turn: watching.port,
         ports: evalPorts(backend, now),
         // One OpenRouter session per persona, as production pins one per person.
         models: withSessionAffinity(options.models, `eval-${evalCase.persona}`),
@@ -58,8 +64,12 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
       });
       const latencyMs = Date.now() - started;
       const costs = tracer.llmCalls.map(call => call.costUsd ?? 0);
+      const watched = watching.record();
+      const added = turnAdded(evalTurn).map(content => ({ content, taken: watched.taken.includes(content) }));
       const record: TurnRecordOut = {
-        message, now, reply: turn.text, brief: turn.brief, words: wordCount(turn.text), latencyMs, timedOut: turn.timedOut,
+        message, now, reply: turn.text, brief: turn.brief,
+        ...(added.length ? { added } : {}),
+        bubbles: turn.bubbles ?? [turn.text], holdingLine: watched.holdingLine, activity: watched.activity, words: wordCount(turn.text), latencyMs, timedOut: turn.timedOut,
         costUsd: costs.reduce((a, b) => a + b, 0), toolCalls: tracer.toolCalls, llmCalls: tracer.llmCalls, effects: turn.effects,
         widget: turn.presentation.widget?.kind ?? null,
         ...(turn.timings ? { timings: turn.timings } : {}),
@@ -70,7 +80,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
       const checks = hardChecks({
         // Tool and assertion checks belong to the whole conversation and run once, on the last reply.
         evalCase: isLast ? evalCase : { ...evalCase, requireDataTool: false, forbidTools: false, assertions: [] },
-        reply: turn.text, latencyMs, timedOut: turn.timedOut, surfaceWordBudget, effects: turn.effects, brief: turn.brief, context,
+        reply: turn.text, bubbles: record.bubbles, added, latencyMs, timedOut: turn.timedOut, surfaceWordBudget, effects: turn.effects, brief: turn.brief, context,
         toolCalls: isLast ? result.turns.flatMap(entry => entry.toolCalls) : tracer.toolCalls,
       });
       result.checks.push(...checks.map((check): CheckResult => (evalCase.turns.length > 1 ? { ...check, name: `turn ${index + 1}: ${check.name}` } : check)));

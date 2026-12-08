@@ -1,7 +1,7 @@
 import { internal } from '../convex/_generated/api';
 import { classifyReentry } from '../convex/reed';
 import type { DataRequest } from '../convex/reedEngineData';
-import type { ConversationMessage, EnginePorts, TurnContext, TurnEffects } from '../reed-engine';
+import type { ConversationMessage, EnginePorts, TurnContext, TurnEffects, TurnPort } from '../reed-engine';
 import { isActiveContextEmpty } from '../reed-engine/active-context';
 import type { PersonaBackend } from './backend';
 import type { EvalCase } from './types';
@@ -88,4 +88,39 @@ export function continueContext(context: TurnContext, exchange: ConversationMess
   const recentMessages = [...context.recentMessages, ...exchange];
   const activeContext = effects?.activeContext ? (isActiveContextEmpty(effects.activeContext) ? null : effects.activeContext) : context.activeContext;
   return { ...context, now, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot', activeContext };
+}
+
+/**
+ * The person watching one reply, as the app would (convex/reedEngine.ts builds the real one over
+ * reedReplies): it records the progress labels and the holding line, and hands over the messages
+ * they "send" mid-turn at the first chance the engine gives to take them in. Like the server, it
+ * refuses a holding line once the reply is writing and takes nothing in after that.
+ */
+export function evalTurnPort(addedWhileThinking: string[], at: number) {
+  const waiting = addedWhileThinking.map((content, index) => ({ content, at: at + (index + 1) * 2_000 }));
+  const taken: string[] = [];
+  const activity: string[] = [];
+  let writing = false;
+  let holdingLine: string | null = null;
+  const take = () => {
+    const messages = waiting.splice(0);
+    taken.push(...messages.map(message => message.content));
+    return messages;
+  };
+  const port: TurnPort = {
+    setActivity: async label => { if (!writing && activity.at(-1) !== label) activity.push(label); },
+    takeAdded: async () => (writing ? [] : take()),
+    startWriting: async allowMore => {
+      if (writing) return [];
+      if (allowMore && waiting.length) return take();
+      writing = true;
+      return [];
+    },
+    sendHoldingLine: async text => {
+      if (writing || holdingLine !== null) return false;
+      holdingLine = text;
+      return true;
+    },
+  };
+  return { port, record: () => ({ taken: [...taken], activity: [...activity], holdingLine, untaken: waiting.map(message => message.content) }) };
 }

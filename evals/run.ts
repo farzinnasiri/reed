@@ -10,7 +10,8 @@ import { PERSONAS } from './personas';
 import { evalContext, evalPorts } from './ports';
 import { report, summarize, transcript } from './report';
 import { runCase } from './run-case';
-import type { CaseResult, EvalCase, RunSummary } from './types';
+import { scriptedModels } from './scripted-model';
+import { turnAdded, type CaseResult, type EvalCase, type RunSummary } from './types';
 
 // pnpm run evals [-- --case <id,...>] [--persona john|alex] [--label name] [--concurrency 4] [--no-judge] [--dry-run]
 //
@@ -81,9 +82,20 @@ async function dryRun(cases: EvalCase[]) {
     const summary = await ports.data.summarize({ from: '2025-01-01', to: today }) as { summary?: string };
     if (!summary.summary) throw new Error(`${evalCase.id}: the training summary came back empty.`);
     if (!persona.facts.length) throw new Error(`${persona.key} has no facts for the judge.`);
-    console.log(`ok  ${evalCase.id.padEnd(36)} ${evalCase.turns.length} turn${evalCase.turns.length === 1 ? ' ' : 's'}  ${context.momentum[0] ?? ''}  notes ${context.memory.notes.length}, history ${context.recentMessages.length}`);
+    // The real coach turn and the whole harness, on scripted models: steering, bubbles, checks.
+    const result = await runCase(evalCase, { models: scriptedModels(), judge: false });
+    if (result.error) throw new Error(`${evalCase.id}: the scripted turn failed: ${result.error}`);
+    for (const [index, turn] of result.turns.entries()) {
+      if (turn.bubbles?.length !== 2) throw new Error(`${evalCase.id} turn ${index + 1}: expected the scripted reply as 2 bubbles, got ${turn.bubbles?.length ?? 'none'}.`);
+      const added = turnAdded(evalCase.turns[index]);
+      if (added.length && !turn.added?.every(item => item.taken)) throw new Error(`${evalCase.id} turn ${index + 1}: a message sent mid-turn was not taken into the reply.`);
+    }
+    const harness = result.checks.filter(check => /bubbles_ok|took_added_messages/.test(check.name));
+    if (harness.some(check => !check.pass)) throw new Error(`${evalCase.id}: ${harness.filter(check => !check.pass).map(check => `${check.name} (${check.detail})`).join(', ')}`);
+    const doubleTexts = evalCase.turns.reduce((total, turn) => total + turnAdded(turn).length, 0);
+    console.log(`ok  ${evalCase.id.padEnd(36)} ${evalCase.turns.length} turn${evalCase.turns.length === 1 ? ' ' : 's'}${doubleTexts ? `, ${doubleTexts} mid-turn` : ''}  ${context.momentum[0] ?? ''}  notes ${context.memory.notes.length}, history ${context.recentMessages.length}`);
   }
-  console.log(`\nDry run passed: ${cases.length} cases, no model calls.`);
+  console.log(`\nDry run passed: ${cases.length} cases through the real turn on scripted models, no network.`);
 }
 
 async function pool<T, R>(items: T[], concurrency: number, run: (item: T) => Promise<R>) {
@@ -118,7 +130,8 @@ async function main() {
   if (opts.dryRun) return await dryRun(cases);
 
   const roles = engineModelRoles();
-  const models = { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice };
+  // The holding role too, so a slow turn sends its holding line as it would in the app.
+  const models = { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding };
   const judge = judgeModels();
   const needed = [...Object.values(models).map(pair => pair.primary.model), ...(opts.judge ? [judge.primary.model] : [])];
   const missing = needed.filter(model => !hasApiKeyForModel(model));

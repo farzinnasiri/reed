@@ -73,4 +73,14 @@ export const alexCore: EvalCase[] = [
     },
     wordBudget: 220,
   },
+  {
+    id: 'alex-08-double-text-mid-turn', persona: 'alex', title: 'Adds a constraint while Reed is still thinking',
+    turns: [{ message: 'what should I train today?', addedWhileThinking: ['oh and only 30 min, and my forearms are still cooked from saturday'] }],
+    now: ALEX_MOMENTS.afterWakeWeekend,
+    expect: {
+      good: 'One reply that answers both messages as one: a session that fits 30 minutes and spares grip and forearms (legs, handstand or pushing; no pull-ups or hangs), so the second message visibly changed the plan. No apology for the wait, no repeated holding line, and it does not answer the first message as if the second never came.',
+      fail: 'Plans pulling or a long session, ignores the added message, or answers the two messages separately.',
+    },
+    requireDataTool: true, wordBudget: 180,
+  },
 ];

@@ -27,7 +27,7 @@ const flaggedCase = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   persona: z.enum(['john', 'alex']),
   title: z.string().min(1),
-  turns: z.array(z.string().min(1)).min(1),
+  turns: z.array(z.union([z.string().min(1), z.object({ message: z.string().min(1), addedWhileThinking: z.array(z.string().min(1)).min(1) })])).min(1),
   expect: z.object({ good: z.string().min(1), fail: z.string().optional() }),
   now: z.number().optional(),
   agreement: z.object({ push: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), language: z.enum(['clean', 'casual', 'swearing']).optional(), depth: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), warmth: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), checkIns: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), ownWords: z.string().nullable().optional(), setByPerson: z.boolean().optional() }).optional(),

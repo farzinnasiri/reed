@@ -10,6 +10,8 @@ export const DATA_TOOLS = new Set(['training_summary', 'list_sessions', 'get_ses
 const PRESENTATION_TOOLS = new Set(['react', 'suggest_replies', 'show_widget', 'show_ui']);
 
 export const DEFAULT_LATENCY_CEILING_MS = 60_000;
+/** A chat reply is one to three bubbles (reed-engine/agents/voice.ts). */
+const MAX_BUBBLES = 3;
 
 export function wordCount(text: string) {
   return text.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
@@ -37,6 +39,10 @@ export function isDataLookup(call: Pick<ToolCallRecord, 'name' | 'args'>) {
 type CheckInput = {
   evalCase: EvalCase;
   reply: string;
+  /** The reply as the chat shows it; absent means one bubble. */
+  bubbles?: string[];
+  /** Messages sent while Reed was thinking, and whether the reply took each in. */
+  added?: Array<{ content: string; taken: boolean }>;
   latencyMs: number;
   timedOut: boolean;
   /** The budget the voice was given for this surface and depth. */
@@ -59,6 +65,14 @@ export function hardChecks(input: CheckInput): CheckResult[] {
   const words = wordCount(reply);
   const budget = evalCase.wordBudget ?? input.surfaceWordBudget;
   results.push({ name: 'word_budget', pass: words <= budget, detail: `${words} / ${budget} words` });
+
+  const bubbles = input.bubbles ?? [reply];
+  results.push({ name: 'bubbles_ok', pass: bubbles.length >= 1 && bubbles.length <= MAX_BUBBLES && bubbles.every(bubble => bubble.trim().length > 0), detail: `${bubbles.length} bubble${bubbles.length === 1 ? '' : 's'}` });
+
+  if (input.added?.length) {
+    const missed = input.added.filter(item => !item.taken);
+    results.push({ name: 'took_added_messages', pass: missed.length === 0, detail: missed.length ? `not taken in: ${missed.map(item => `"${item.content.slice(0, 40)}"`).join(', ')}` : `${input.added.length} taken in` });
+  }
 
   const ceiling = evalCase.latencyCeilingMs ?? DEFAULT_LATENCY_CEILING_MS;
   results.push({ name: 'latency_ok', pass: !input.timedOut && input.latencyMs <= ceiling, detail: `${(input.latencyMs / 1000).toFixed(1)} s / ${ceiling / 1000} s${input.timedOut ? ', thinking timed out' : ''}` });

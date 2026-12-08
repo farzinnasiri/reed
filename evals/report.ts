@@ -107,13 +107,16 @@ export function transcript(result: CaseResult) {
 
   for (const [index, turn] of result.turns.entries()) {
     lines.push(`## Turn ${index + 1}`, '', `**Person** (${new Date(turn.now).toISOString()}): ${turn.message}`, '');
+    for (const item of turn.added ?? []) lines.push(`**Person, while Reed was thinking**: ${item.content} (${item.taken ? 'taken into this reply' : 'NOT taken in'})`, '');
+    if (turn.activity?.length) lines.push(`**What the person saw**: ${turn.activity.join(' → ')}`, '');
+    if (turn.holdingLine) lines.push(`**Holding line**: ${turn.holdingLine}`, '');
     lines.push(`### Tool calls (${turn.toolCalls.length})`, '');
     for (const call of turn.toolCalls) {
       const output = call.output.length > TRANSCRIPT_TOOL_OUTPUT ? `${call.output.slice(0, TRANSCRIPT_TOOL_OUTPUT)}… [cut]` : call.output;
       lines.push(`- **${call.role}** \`${call.name}\` ${JSON.stringify(call.args)} (${call.latencyMs} ms)${call.error ? ` error: ${call.error}` : ''}`, '', fence(output), '');
     }
     lines.push('### Brief from the thinker', '', fence(turn.brief), '');
-    lines.push('### Reply', '', turn.reply, '');
+    lines.push(turn.bubbles && turn.bubbles.length > 1 ? `### Reply (${turn.bubbles.length} bubbles)` : '### Reply', '', (turn.bubbles ?? [turn.reply]).join('\n\n---\n\n'), '');
     const effects = [
       turn.effects.notes.length ? `notes: ${turn.effects.notes.map(note => note.key).join(', ')}` : '',
       turn.effects.retire.length ? `retire: ${turn.effects.retire.map(entry => entry.key).join(', ')}` : '',

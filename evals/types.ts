@@ -59,12 +59,21 @@ export type CaseAssertion =
   | { name: string; mustNotMatch: RegExp }
   | { name: string; test: (turn: TurnView) => boolean };
 
+/**
+ * One message from the person, then Reed's reply. With `addedWhileThinking`, those messages arrive
+ * while Reed is still thinking about the first (double texting); the reply must take them in.
+ */
+export type EvalTurn = string | { message: string; addedWhileThinking: string[] };
+
+export const turnMessage = (turn: EvalTurn) => (typeof turn === 'string' ? turn : turn.message);
+export const turnAdded = (turn: EvalTurn) => (typeof turn === 'string' ? [] : turn.addedWhileThinking);
+
 export type EvalCase = {
   id: string;
   persona: PersonaKey;
   title: string;
   /** One message, or several sent in order (each waits for Reed's reply). */
-  turns: string[];
+  turns: EvalTurn[];
   /** What good looks like and what fails, in plain words, for the judge and the transcript. */
   expect: { good: string; fail?: string };
   /** The moment, if not the persona's default. Epoch ms. */
@@ -133,7 +142,16 @@ export type JudgeResult = {
 export type TurnRecordOut = {
   message: string;
   now: number;
+  /** What they sent while Reed was thinking, and whether the reply took each in. Absent before 2026-12-08. */
+  added?: Array<{ content: string; taken: boolean }>;
+  /** The whole reply, bubbles joined by blank lines. */
   reply: string;
+  /** The reply as the chat shows it: one to three bubbles. Absent before 2026-12-08. */
+  bubbles?: string[];
+  /** The holding line, if Reed sent one while he worked. */
+  holdingLine?: string | null;
+  /** The progress labels the person saw, in order ("Looking at your squat"). */
+  activity?: string[];
   brief: string;
   words: number;
   latencyMs: number;

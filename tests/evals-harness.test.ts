@@ -15,7 +15,7 @@ import { countQuestions, hardChecks, wordCount } from '../evals/checks';
 import { judgeCase, parseVerdict } from '../evals/judge';
 import { alex } from '../evals/personas/alex';
 import { computeJohnGroundTruth, john, johnGroundTruth } from '../evals/personas/john';
-import { evalContext, evalPorts } from '../evals/ports';
+import { evalContext, evalPorts, evalTurnPort } from '../evals/ports';
 import { diffRuns } from '../evals/diff';
 import { summarize, transcript } from '../evals/report';
 import { runCase } from '../evals/run-case';
@@ -47,6 +47,36 @@ test('hard checks: em dashes, questions, words, latency', () => {
   assert.equal(result(check('ok'), 'latency_ok')?.pass, true);
   const slow = hardChecks({ evalCase: baseCase, reply: 'ok', latencyMs: 90_000, timedOut: false, surfaceWordBudget: 400, toolCalls: [], effects: { notes: [], retire: [], jobs: [] }, brief: '', context: {} as TurnContext });
   assert.equal(result(slow, 'latency_ok')?.pass, false);
+});
+
+test('hard checks: bubbles and messages sent mid-turn', () => {
+  const base = { evalCase: baseCase, reply: 'ok', latencyMs: 1_000, timedOut: false, surfaceWordBudget: 400, toolCalls: [], effects: { notes: [], retire: [], jobs: [] }, brief: '', context: {} as TurnContext };
+  assert.equal(result(hardChecks(base), 'bubbles_ok')?.pass, true, 'no bubbles recorded means one');
+  assert.equal(result(hardChecks({ ...base, bubbles: ['a', 'b', 'c'] }), 'bubbles_ok')?.pass, true);
+  assert.equal(result(hardChecks({ ...base, bubbles: ['a', 'b', 'c', 'd'] }), 'bubbles_ok')?.pass, false);
+  assert.equal(result(hardChecks({ ...base, bubbles: ['a', ' '] }), 'bubbles_ok')?.pass, false);
+  assert.equal(result(hardChecks(base), 'took_added_messages'), undefined, 'only when something was added');
+  assert.equal(result(hardChecks({ ...base, added: [{ content: 'only 30 min', taken: true }] }), 'took_added_messages')?.pass, true);
+  assert.equal(result(hardChecks({ ...base, added: [{ content: 'only 30 min', taken: false }] }), 'took_added_messages')?.pass, false);
+});
+
+test('the eval turn port hands over double texts once and, like the server, nothing after writing starts', async () => {
+  const watching = evalTurnPort(['only 30 min'], 1_000);
+  await watching.port.setActivity('Looking at your training');
+  await watching.port.setActivity('Looking at your training');
+  assert.deepEqual((await watching.port.takeAdded()).map(message => message.content), ['only 30 min']);
+  assert.deepEqual(await watching.port.takeAdded(), []);
+  assert.deepEqual(await watching.port.startWriting(true), [], 'nothing waiting: writing starts');
+  assert.equal(await watching.port.sendHoldingLine('on it'), false, 'too late once writing');
+  await watching.port.setActivity('Running the numbers');
+  assert.deepEqual(watching.record(), { taken: ['only 30 min'], activity: ['Looking at your training'], holdingLine: null, untaken: [] });
+
+  const late = evalTurnPort(['and my knee'], 1_000);
+  assert.equal(await late.port.sendHoldingLine('pulling it up'), true);
+  assert.equal(await late.port.sendHoldingLine('again'), false, 'one per reply');
+  assert.deepEqual((await late.port.startWriting(true)).map(message => message.content), ['and my knee'], 'arriving as the loop ends reopens thinking');
+  assert.deepEqual(await late.port.startWriting(false), []);
+  assert.equal(late.record().holdingLine, 'pulling it up');
 });
 
 test('hard checks: tools and assertions', () => {

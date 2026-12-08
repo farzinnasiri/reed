@@ -46,6 +46,8 @@ export function judgePrompt(input: { evalCase: EvalCase; persona: PersonaSnapsho
   const conversation = turns.map((turn, index) => [
     `## Turn ${index + 1}`,
     `Person: ${turn.message}`,
+    ...(turn.added ?? []).map(item => `Person (sent while Reed was still thinking): ${item.content}`),
+    ...(turn.holdingLine ? [`Reed, while he worked (a short holding line): ${turn.holdingLine}`] : []),
     `Tools Reed used:\n${toolLines(turn.toolCalls)}`,
     `Reed's reply:\n${turn.reply}`,
   ].join('\n\n')).join('\n\n');
