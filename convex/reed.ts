@@ -17,7 +17,8 @@ import { isActiveContextEmpty } from '../reed-engine/active-context';
 import { applyTurnEffects } from './reedEngineWrites';
 import { turnEffectsValidator } from './reedEngineValues';
 import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
-import { EXPIRY_GRACE_MS, REPLY_BUDGET_MS, replySurface } from './reedEngineBudget';
+import { replySurface } from './reedEngineBudget';
+import { BURST_WINDOW_MS, HISTORY_MAX, failReply, insertReply, pendingReply, scheduleReply, startFollowUp, type ReplyArgs } from './reedReplies';
 import schema from './schema';
 import { assignMessageChapter, chapterGapMinutes, chapterMetadata, startsNewChapter } from './reedChapters';
 import { recordUserReply } from './speakingGate';
@@ -33,6 +34,8 @@ const WARM_AFTER_MS = 60 * 60 * 1000;
 // Every reply sees the same recent window, however long the gap; older messages live in the
 // journal (one entry per day, written by convex/reedMemory.ts once a day's talk goes quiet).
 const RECENT_WINDOW = 20;
+/** A reply is one to three chat bubbles. */
+const MAX_BUBBLES = 3;
 const HOT_RECENT_MESSAGE_COUNT = RECENT_WINDOW;
 const WARM_RECENT_MESSAGE_COUNT = RECENT_WINDOW;
 const COLD_RECENT_MESSAGE_COUNT = RECENT_WINDOW;
@@ -360,20 +363,15 @@ async function startTurn(ctx: MutationCtx, args: {
     });
   }
 
-  const assistantMessageId = await ctx.db.insert('reedMessages', {
-    chapterId,
-    threadId: thread._id,
-    profileId: profile._id,
-    role: 'assistant',
-    content: '',
-    source: 'system',
-    status: 'pending',
-    attempt: 1,
-    createdAt: now + 1,
-  });
   await ctx.db.patch(thread._id, { updatedAt: now, lastMessageAt: now });
   await recordUserReply(ctx, profile._id, now);
 
+  // The composer never waits for Reed. A reply already running takes this message in while it
+  // thinks, or, once it is writing, a follow-up reply answers it.
+  if (await pendingReply(ctx, thread._id, now)) return { threadId: thread._id, userMessageId, assistantMessageId: null };
+
+  const assistantMessageId = await insertReply(ctx, { thread, chapterId, answersFrom: now, createdAt: now + 1 });
+  // Wait out a burst: messages sent in the next moment are answered together.
   await scheduleReply(ctx, {
     assistantMessageId,
     attempt: 1,
@@ -384,28 +382,9 @@ async function startTurn(ctx: MutationCtx, args: {
     reentryState: state,
     threadId: thread._id,
     userMessageId,
-  }, replySurface({ context: args.context, source: args.source }));
+  } satisfies ReplyArgs, replySurface({ context: args.context, source: args.source }), BURST_WINDOW_MS);
 
   return { threadId: thread._id, userMessageId, assistantMessageId };
-}
-
-type ReplyArgs = {
-  assistantMessageId: Id<'reedMessages'>;
-  attempt: number;
-  clientNow: number;
-  clientTimeZone?: string;
-  priorLastMessageAt: number | null;
-  recentTurnCount: number;
-  reentryState: 'hot' | 'warm' | 'cold';
-  threadId: Id<'reedThreads'>;
-  userMessageId: Id<'reedMessages'>;
-};
-
-/** Starts the engine on a pending reply, and the expiry that fails it if the run dies. */
-async function scheduleReply(ctx: MutationCtx, args: ReplyArgs, surface: keyof typeof REPLY_BUDGET_MS) {
-  const budgetMs = REPLY_BUDGET_MS[surface];
-  await ctx.scheduler.runAfter(0, internal.reedEngine.respond, { ...args, budgetMs });
-  await ctx.scheduler.runAfter(budgetMs + EXPIRY_GRACE_MS, internal.reed.expireAssistantReply, { assistantMessageId: args.assistantMessageId, attempt: args.attempt });
 }
 
 export const retryAssistantMessage = mutation({
@@ -426,6 +405,8 @@ export const retryAssistantMessage = mutation({
     if (assistantMessage.status !== 'failed') {
       throw new ConvexError('Only failed Reed responses can be retried.');
     }
+    // One reply at a time per thread; the running one may already be answering these messages.
+    if (await pendingReply(ctx, assistantMessage.threadId)) throw new ConvexError('Reed is still replying. Try again once he has.');
 
     const previousMessages = (await ctx.db
       .query('reedMessages')
@@ -434,7 +415,11 @@ export const retryAssistantMessage = mutation({
       )
       .order('desc')
       .take(20)).filter(message => !isInternalArtifactMessage(message));
-    const userMessage = previousMessages.find(message => message.role === 'user');
+    // A reply knows the messages it answers; replies from before batches answered the latest one before them.
+    const answered = assistantMessage.answersThrough === undefined ? null : await ctx.db.query('reedMessages')
+      .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', assistantMessage.threadId).eq('createdAt', assistantMessage.answersThrough!))
+      .first();
+    const userMessage = answered?.role === 'user' ? answered : previousMessages.find(message => message.role === 'user');
     if (!userMessage) throw new ConvexError('Original user message is missing.');
     const priorMessage = previousMessages.find(message => message._id !== userMessage._id && message.status === 'sent');
     const now = Date.now();
@@ -446,6 +431,10 @@ export const retryAssistantMessage = mutation({
       content: '',
       status: 'pending',
       attempt,
+      // The new attempt runs now; it lands at the end of the chat when it is done.
+      createdAt: Math.max(assistantMessage.createdAt, now),
+      answersFrom: assistantMessage.answersFrom ?? userMessage.createdAt,
+      answersThrough: assistantMessage.answersThrough ?? userMessage.createdAt,
       completedAt: undefined,
       replyRecovery: undefined,
       error: undefined,
@@ -479,7 +468,12 @@ export const loadAssistantContext = internalQuery({
     recentTurnCount: v.number(),
     reentryState: reentryStateValidator,
     threadId: v.id('reedThreads'),
+    /** The latest message the reply answers. */
     userMessageId: v.id('reedMessages'),
+    /** Every message the reply answers, oldest first (from `beginReply`). History ends before the first. */
+    batchMessageIds: v.optional(v.array(v.id('reedMessages'))),
+    /** Where the anchored history starts (from `beginReply`). */
+    historyFrom: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<{
     clientNow: number;
@@ -515,7 +509,10 @@ export const loadAssistantContext = internalQuery({
       .withIndex('by_key_and_status', q => q.eq('key', DEFAULT_PROMPT_KEY).eq('status', 'active'))
       .order('desc')
       .first();
-    const recentMessages = await loadRecentMessages(ctx, thread._id, args.recentTurnCount, userMessage._id);
+    const batch = (await Promise.all((args.batchMessageIds ?? [userMessage._id]).map(id => ctx.db.get(id))))
+      .filter((row): row is Doc<'reedMessages'> => Boolean(row && row.threadId === thread._id && row.role === 'user'));
+    const historyBefore = batch[0]?.createdAt ?? userMessage.createdAt;
+    const recentMessages = await loadRecentMessages(ctx, thread._id, { before: historyBefore, from: args.historyFrom, limit: args.recentTurnCount });
     const recentUserTurns = (await ctx.db.query('reedMessages')
       .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', thread._id).lt('createdAt', userMessage.createdAt))
       .order('desc').take(12)).filter(row => row.role === 'user').reverse();
@@ -525,7 +522,9 @@ export const loadAssistantContext = internalQuery({
       .withIndex('by_thread_id_and_reaction_updated_at', q => q.eq('threadId', thread._id).gt('reactionUpdatedAt', previousUserAt))
       .order('desc').take(10)).filter(row => row.role === 'assistant' && row.reaction && !recentMessages.some(recent => recent._id === row._id));
     const reactionAllowed = canReedReact(recentUserTurns);
-    const imageObservations = await loadImageObservations(ctx, userMessage._id);
+    // Photos across the whole batch, numbered in the order they were sent.
+    const imageObservations = (await Promise.all(batch.map(row => loadImageObservations(ctx, row._id)))).flat()
+      .map((observation, index) => ({ ...observation, sortOrder: index }));
     const appTimeline = await loadRecentAppTimeline(ctx, thread.profileId, args.clientNow);
     const presets = await ctx.db.query('quickLogPresets')
       .withIndex('by_enabled_and_sort_order', q => q.eq('isEnabled', true)).take(30);
@@ -568,6 +567,8 @@ export const completeAssistantMessage = internalMutation({
     completedAt: v.number(),
     threadId: v.id('reedThreads'),
     userMessageId: v.optional(v.id('reedMessages')),
+    /** The reply's second and third bubbles, if the voice split it. `content` is the first. */
+    moreBubbles: v.optional(v.array(v.string())),
     // Model-chosen fields are untrusted; sanitize them transactionally before persistence.
     widget: v.optional(v.any()),
     ui: v.optional(v.any()),
@@ -599,20 +600,46 @@ export const completeAssistantMessage = internalMutation({
     const presentation = await sanitizeMessagePresentation(ctx, message.profileId, { widget: applied.widget ?? activityCard ?? probeCard ?? commitmentCard ?? args.widget, replies: args.replies }, args.content, { evidenceIds: applied.evidenceIds, probeId: applied.probeId, commitmentId: applied.commitmentId });
     const ui = sanitizeReedUi(args.ui) ?? undefined;
     // The reply described a proposal that could not be saved; say so instead of pointing at nothing.
-    const content = applied.proposalError ? `${args.content}\n\n(That didn't save on my side: ${applied.proposalError.toLowerCase()} Ask me again and I'll redo it.)` : args.content;
+    const bubbles = [args.content, ...(args.moreBubbles ?? [])].map(text => text.trim()).filter(Boolean).slice(0, MAX_BUBBLES);
+    if (!bubbles.length) bubbles.push(args.content);
+    if (applied.proposalError) bubbles[bubbles.length - 1] += `\n\n(That didn't save on my side: ${applied.proposalError.toLowerCase()} Ask me again and I'll redo it.)`;
+    // The reply moves to where it ended, after a holding line or anything they added meanwhile.
+    // Later bubbles follow it a millisecond apart; the card and reply chips go under the last one.
+    const lastAt = args.completedAt + bubbles.length - 1;
+    const presented = { widget: presentation.widget, ui, replies: presentation.replies };
     await ctx.db.patch(args.assistantMessageId, {
-      content,
+      content: bubbles[0],
       status: 'sent',
+      createdAt: Math.max(message.createdAt, args.completedAt),
       completedAt: args.completedAt,
       replyRecovery: undefined,
-      widget: presentation.widget,
-      ui,
-      replies: presentation.replies,
+      replyStage: undefined,
+      replyActivity: undefined,
+      holdingSentAt: undefined,
+      answersFrom: undefined,
+      answersThrough: undefined,
+      ...(bubbles.length === 1 ? presented : { widget: undefined, ui: undefined, replies: undefined }),
       ...(args.evalMeta ? { evalMeta: args.evalMeta } : {}),
     });
+    for (let index = 1; index < bubbles.length; index += 1) {
+      const at = args.completedAt + index;
+      await ctx.db.insert('reedMessages', {
+        ...(message.chapterId ? { chapterId: message.chapterId } : {}),
+        threadId: message.threadId,
+        profileId: message.profileId,
+        role: 'assistant',
+        content: bubbles[index],
+        source: 'system',
+        status: 'sent',
+        createdAt: at,
+        completedAt: at,
+        replyOf: message._id,
+        ...(index === bubbles.length - 1 ? stripUndefined(presented) : {}),
+      });
+    }
     await ctx.db.patch(args.threadId, {
-      updatedAt: args.completedAt,
-      lastMessageAt: args.completedAt,
+      updatedAt: lastAt,
+      lastMessageAt: lastAt,
       ...(args.effects.activeContext ? { activeContext: isActiveContextEmpty(args.effects.activeContext) ? undefined : args.effects.activeContext } : {}),
     });
 
@@ -625,7 +652,9 @@ export const completeAssistantMessage = internalMutation({
 
     // Once this day's talk has gone quiet, Reed writes it up in his journal. Later messages
     // schedule a later write; the earlier one sees them and stands down.
-    await ctx.scheduler.runAfter(JOURNAL_AFTER_MS, internal.reedMemory.writeJournalDay, { profileId: message.profileId, afterMessageAt: args.completedAt });
+    await ctx.scheduler.runAfter(JOURNAL_AFTER_MS, internal.reedMemory.writeJournalDay, { profileId: message.profileId, afterMessageAt: lastAt });
+    // They wrote while this was being written: answer that next.
+    await startFollowUp(ctx, message.threadId, lastAt);
     return { status: 'completed' as const, widgetKind: presentation.widget?.kind ?? null, replyCount: presentation.replies?.length ?? 0, hasUi: Boolean(ui), proposalError: applied.proposalError ?? null };
   },
 });
@@ -741,7 +770,7 @@ export const failAssistantMessage = internalMutation({
     const message = await ctx.db.get(args.assistantMessageId);
     if (!message || message.role !== 'assistant') throw new ConvexError('Assistant message not found.');
     if (message.status !== 'pending' || (args.attempt !== undefined && (message.attempt ?? 1) !== args.attempt)) return null;
-    await failReply(ctx, message._id, args.error, args.failedAt);
+    await failReply(ctx, message, args.error, args.failedAt);
     return null;
   },
 });
@@ -753,23 +782,10 @@ export const expireAssistantReply = internalMutation({
   handler: async (ctx, args) => {
     const message = await ctx.db.get(args.assistantMessageId);
     if (!message || message.status !== 'pending' || (message.attempt ?? 1) !== args.attempt) return null;
-    await failReply(ctx, message._id, 'The reply did not finish in time.', Date.now());
+    await failReply(ctx, message, 'The reply did not finish in time.', Date.now());
     return null;
   },
 });
-
-async function failReply(ctx: MutationCtx, messageId: Id<'reedMessages'>, error: string, failedAt: number) {
-  await ctx.db.patch(messageId, {
-    content: 'I hit a system issue while thinking. Try again in a moment.',
-    status: 'failed',
-    completedAt: failedAt,
-    error,
-    widget: undefined,
-    ui: undefined,
-    replies: undefined,
-    replyRecovery: undefined,
-  });
-}
 
 /** A photo of this person by id, for a second look. Null for anyone else's. */
 export const loadOwnPhoto = internalQuery({
@@ -905,6 +921,10 @@ async function resolveOwnedSessionId(ctx: MutationCtx, profileId: Id<'profiles'>
   if (!sessionId) return null;
   const session = await ctx.db.get(sessionId);
   return session && session.profileId === profileId ? sessionId : null;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as Partial<T>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1115,21 +1135,21 @@ async function summarizeSessionForTimeline(ctx: QueryCtx, session: Doc<'liveSess
   return `${duration} ${logs.length} logged set${logs.length === 1 ? '' : 's'}. ${exerciseSummary}`;
 }
 
-async function loadRecentMessages(
-  ctx: QueryCtx,
-  threadId: Id<'reedThreads'>,
-  limit: number,
-  currentUserMessageId: Id<'reedMessages'>,
-) {
-  if (limit <= 0) return [];
-  const current = await ctx.db.get(currentUserMessageId);
-  if (!current) return [];
-  const rows = await ctx.db
-    .query('reedMessages')
-    .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', threadId).lt('createdAt', current.createdAt))
-    .order('desc')
-    .take(limit);
-  return rows.reverse().filter(message => message.status === 'sent' && !isInternalArtifactMessage(message));
+/**
+ * The conversation before this reply's messages. With an anchored start (`from`, kept by
+ * `beginReply`) the window grows turn by turn and its beginning stays the same, so the prompt's
+ * history repeats and caches; without one, the last `limit` rows.
+ */
+async function loadRecentMessages(ctx: QueryCtx, threadId: Id<'reedThreads'>, window: { before: number; from?: number; limit: number }) {
+  const rows = window.from === undefined
+    ? (await ctx.db.query('reedMessages')
+      .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', threadId).lt('createdAt', window.before))
+      .order('desc')
+      .take(window.limit)).reverse()
+    : await ctx.db.query('reedMessages')
+      .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', threadId).gte('createdAt', window.from!).lt('createdAt', window.before))
+      .take(HISTORY_MAX + 1);
+  return rows.filter(message => message.status === 'sent' && !isInternalArtifactMessage(message));
 }
 
 
@@ -1151,8 +1171,8 @@ function formatRelativeAge(ageMs: number) {
   return `${days} day${days === 1 ? '' : 's'}`;
 }
 
-export function isInternalArtifactMessage(message: Pick<Doc<'reedMessages'>, 'clientNonce' | 'content' | 'role' | 'source'>) {
-  if (message.role !== 'assistant' || message.source !== 'system') return false;
+export function isInternalArtifactMessage(message: Pick<Doc<'reedMessages'>, 'clientNonce' | 'content' | 'role' | 'source' | 'replyOf'>) {
+  if (message.role !== 'assistant' || message.source !== 'system' || message.replyOf) return false;
   if (message.clientNonce?.endsWith(':context-primer')) return true;
   if (message.clientNonce?.endsWith(':image-observation')) return true;
   if (LEGACY_HOLDING_LINES.has(message.content)) return true;

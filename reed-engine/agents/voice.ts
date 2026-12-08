@@ -109,6 +109,20 @@ function reportUsage(usage: { input_tokens: number; output_tokens: number; outpu
   if (usage) report?.({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens, reasoningTokens: usage.output_token_details?.reasoning ?? 0 });
 }
 
+/** Most bubbles one reply may be. */
+export const MAX_BUBBLES = 3;
+const BUBBLE_BREAK = /^[ \t]*-{3,}[ \t]*$/m;
+
+/**
+ * A chat reply as the chat shows it: one to three bubbles, split where the voice put a line of
+ * `---`. Extra parts join the last bubble, so nothing is lost.
+ */
+export function splitBubbles(text: string, max = MAX_BUBBLES): string[] {
+  const parts = text.split(BUBBLE_BREAK).map(part => part.trim()).filter(Boolean);
+  if (!parts.length) return text.trim() ? [text.trim()] : [];
+  return parts.length <= max ? parts : [...parts.slice(0, max - 1), parts.slice(max - 1).join('\n\n')];
+}
+
 /** Strips wrappers some models add around the message. */
 export function cleanReply(text: string) {
   let reply = text.trim();

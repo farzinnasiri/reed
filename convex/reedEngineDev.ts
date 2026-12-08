@@ -38,6 +38,7 @@ export const converse = internalAction({
       await ctx.runMutation(internal.reed.failAssistantMessage, { assistantMessageId: turn.assistantMessageId, failedAt: Date.now(), error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
-    return { reply: result.text, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, timedOut: result.timedOut, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    if (!result) throw new ConvexError('That reply was already handled by another run.');
+    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, timedOut: result.timedOut, seconds: Math.round((Date.now() - started) / 100) / 10 };
   },
 });

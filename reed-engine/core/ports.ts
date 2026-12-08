@@ -58,6 +58,27 @@ export interface MemoryPort {
 /** Notifies the person's screen that Reed is retrying or switching to the backup model. */
 export type RecoveryListener = (phase: 'retrying' | 'backup') => Promise<unknown>;
 
+/** A message the person added while Reed was already replying. */
+export type AddedMessage = { content: string; at: number };
+
+/**
+ * The reply as the person watches it (docs/state-machines.md §4). Optional: evals and tests run
+ * turns without anyone watching. Every call is best effort; a failure never fails the turn.
+ */
+export interface TurnPort {
+  /** What Reed is doing right now, in words the person sees. Moves the reply to looking. */
+  setActivity(label: string): Promise<unknown>;
+  /** Messages they added since the reply started, taken into this reply. Empty once it is writing. */
+  takeAdded(): Promise<AddedMessage[]>;
+  /**
+   * Moves the reply to writing, unless they added something first and `allowMore`: then those
+   * messages are taken in and returned, and the reply keeps thinking.
+   */
+  startWriting(allowMore: boolean): Promise<AddedMessage[]>;
+  /** Sends the holding line as a real message. False when it was too late or one was sent already. */
+  sendHoldingLine(text: string): Promise<boolean>;
+}
+
 /** Photos they sent. Only photos of this person, by the ids shown in the prompt. */
 export interface PhotoPort {
   lookAgain(photoId: string, question: string): Promise<string>;

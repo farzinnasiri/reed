@@ -50,13 +50,17 @@ const WHERE_IT_SHOWS: Record<Surface, string> = {
   background_job: 'It shows first on their home screen. Lead with what you found and what to do; details can wait.',
 };
 
+/** Chat replies arrive as one to three bubbles, as people text. Split by reed-engine/agents/voice.ts. */
+const BUBBLES = 'You can send it as up to three short bubbles, the way people text: put a line with only --- between bubbles. Split only where a real pause belongs (a reaction, then the substance, then the question); a short answer is one bubble.';
+
 function outputRules(surface: Surface, wordBudget?: number) {
   return [
     WHERE_IT_SHOWS[surface],
+    surface === 'chat' ? BUBBLES : '',
     `Keep your reply under about ${wordBudget ?? WORD_BUDGET[surface]} words.`,
     'Ask at most ONE open question in the entire reply — never stack two questions.',
     'Use **bold**, *italics*, and short lists only when they genuinely clarify a longer answer, never in a quick reply. No tables or links. Never start with a timestamp. Never use em dashes (—): use a comma, colon, or new sentence.',
-  ].join(' ');
+  ].filter(Boolean).join(' ');
 }
 
 /**
@@ -109,10 +113,11 @@ export function voicePrompt(args: { surface: Surface; person: string; wordBudget
 }
 
 /** The voice's last message: the moment, their message, then the brief and what's attached. */
-export function voiceTask(args: { moment: string; message: string | null; brief: string; attachments: string[] }) {
+export function voiceTask(args: { moment: string; message: string | null; brief: string; attachments: string[]; holdingLine?: string | null }) {
   return [
     args.moment,
     args.message ? `# Their message\n${args.message}` : '# Their message\n(None. You are writing first.)',
+    args.holdingLine ? `# You already told them, while you were looking\n${args.holdingLine}\nDon't repeat it or apologise for the wait; just carry on.` : '',
     `# The brief from your thinking\n${args.brief.trim()}`,
     args.attachments.length ? `# Under your message the app will show\n${args.attachments.map(item => `- ${item}`).join('\n')}\nRefer to it naturally if it helps; don't describe it.` : '',
     'Write only your message to them.',

@@ -8,7 +8,7 @@ import { runCoachTurn, type CoachMode, type CoachSurface } from '../reed-engine/
 import { textOf } from '../reed-engine/agents/thinker';
 import { REPEATED_READ } from '../reed-engine/agents/tool-guard';
 import { noopTracer } from '../reed-engine/tracing/tracer';
-import type { EnginePorts, TurnContext } from '../reed-engine';
+import type { EnginePorts, TurnContext, TurnPort } from '../reed-engine';
 import { renderPerson } from '../reed-engine/prompts/context';
 import type { CommitmentRecord } from '../reed-engine/commitments';
 
@@ -402,4 +402,56 @@ test('a skill already open is not sent again by read_skill, and a message with n
   const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
   await runCoachTurn({ surface: 'chat', context, message: 'Morning! Slept well.', ports: ports(), models: { thinker: pair(plain), analyst: pair(plain), researcher: pair(plain), voice: pair(new ScriptedModel([new AIMessage('Morning.')])) }, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
   assert.doesNotMatch(textOf(plain.seen[0].at(-1)!.content), /Skill opened for this message/);
+});
+
+function scriptedPort(script: { added?: string[][]; atFinish?: string[] }) {
+  const calls: string[] = [];
+  const added = [...(script.added ?? [])];
+  let finishOnce = script.atFinish;
+  const port: TurnPort = {
+    setActivity: async label => { calls.push(`activity:${label}`); },
+    takeAdded: async () => { calls.push('take'); return (added.shift() ?? []).map(content => ({ content, at: context.now })); },
+    startWriting: async allowMore => {
+      calls.push(`write:${allowMore}`);
+      const more = allowMore && finishOnce ? finishOnce : [];
+      finishOnce = undefined;
+      return more.map(content => ({ content, at: context.now }));
+    },
+    sendHoldingLine: async () => true,
+  };
+  return { port, calls };
+}
+
+test('double texting: what they add mid-turn reaches the thinker and the voice; the reply is labelled honestly and arrives as bubbles', async () => {
+  const thinker = new ScriptedModel([
+    call('exercise_history', { exercise: 'Back Squat', from: '2026-08-01', to: '2026-10-13' }),
+    new AIMessage('First brief.'),
+    new AIMessage('Brief with the knee.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('Squat is moving.\n---\nAnd go easy on that knee.')]);
+  const { port, calls } = scriptedPort({ added: [['Compared to last month']], atFinish: ['Also my knee is sore'] });
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'How is my squat?', ports: ports(), turn: port, models: { thinker: pair(thinker), analyst: pair(thinker), researcher: pair(thinker), voice: pair(voice) }, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+
+  assert.deepEqual(result.bubbles, ['Squat is moving.', 'And go easy on that knee.']);
+  assert.equal(result.text, 'Squat is moving.\n\nAnd go easy on that knee.');
+  assert.deepEqual(result.added?.map(message => message.content), ['Compared to last month', 'Also my knee is sore']);
+  assert.equal(result.brief, 'Brief with the knee.');
+  // Folded in before the second round, and again when the loop had finished.
+  const second = thinker.seen[1].map(message => textOf(message.content)).join('\n');
+  assert.match(second, /# They added, while you were thinking\n\[18:00\] Compared to last month/);
+  assert.match(thinker.seen[2].map(message => textOf(message.content)).join('\n'), /Also my knee is sore/);
+  const task = textOf(voice.seen[0].at(-1)!.content);
+  assert.match(task, /# Their message\nHow is my squat\?\n\nThen, while you were looking into it, they added\n\[18:00\] Compared to last month\n\[18:00\] Also my knee is sore/);
+  assert.ok(calls.includes('activity:Looking at your back squat'));
+  // Took in the late message, checked again after picking up, then moved to writing for good.
+  assert.deepEqual(calls.filter(entry => entry.startsWith('write:')), ['write:true', 'write:true', 'write:false']);
+  assert.ok(result.timings && result.timings.firstSignalMs !== null);
+});
+
+test('outside the chat a reply stays one message, even if the voice splits it', async () => {
+  const thinker = new ScriptedModel([new AIMessage('Brief.')]);
+  const voice = new ScriptedModel([new AIMessage('Do two more sets.\n---\nThen stop.')]);
+  const result = await turn('workout', thinker, voice);
+  assert.deepEqual(result.bubbles, ['Do two more sets.\n\nThen stop.']);
 });

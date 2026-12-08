@@ -245,6 +245,12 @@ export default defineSchema({
     // What the conversation is in the middle of: topic, mounted skills, settled points, open
     // questions. Written with each reply; the engine lets it decay and resets it after 48h.
     activeContext: v.optional(activeContextValidator),
+    // The newest person message any reply has taken in. Later ones are still waiting for Reed:
+    // the running reply folds them in, or a follow-up reply answers them.
+    takenThrough: v.optional(v.number()),
+    // Where the history Reed reads starts. It stays put across turns, so the prompt's history
+    // repeats and caches, and jumps forward when the window grows too long.
+    historyFrom: v.optional(v.number()),
   })
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),
@@ -283,6 +289,18 @@ export default defineSchema({
     attempt: v.optional(v.number()),
     createdAt: v.number(),
     replyRecovery: v.optional(v.union(v.literal('retrying'), v.literal('backup'))),
+    // How far a pending reply has got (docs/state-machines.md §4). Absent while it waits out the
+    // burst window: received.
+    replyStage: v.optional(v.union(v.literal('reading'), v.literal('looking'), v.literal('writing'))),
+    // What Reed is doing while looking, in the words the person sees ("Looking at your squat").
+    replyActivity: v.optional(v.string()),
+    // The person's messages a pending or failed reply answers, by createdAt, inclusive.
+    answersFrom: v.optional(v.number()),
+    answersThrough: v.optional(v.number()),
+    // When this pending reply's holding line went out. One per reply.
+    holdingSentAt: v.optional(v.number()),
+    // A holding line, or a second or third bubble, belongs to this reply.
+    replyOf: v.optional(v.id('reedMessages')),
     completedAt: v.optional(v.number()),
     error: v.optional(v.string()),
     clientNonce: v.optional(v.string()),
@@ -296,6 +314,7 @@ export default defineSchema({
     evalMeta: v.optional(evalMetaValidator),
   })
     .index('by_thread_id_and_created_at', ['threadId', 'createdAt'])
+    .index('by_thread_id_and_status', ['threadId', 'status'])
     .index('by_thread_id_and_reaction_updated_at', ['threadId', 'reactionUpdatedAt'])
     .index('by_chapter_id_and_created_at', ['chapterId', 'createdAt'])
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])

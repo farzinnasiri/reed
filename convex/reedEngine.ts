@@ -18,12 +18,14 @@ import {
   runBackgroundJob,
   runCoachTurn,
   runOutreachTurn,
+  renderTheirMessages,
   type CoachModels,
   type EnginePorts,
   type EngineTracer,
   type PersonMemory,
   type TurnContext,
   type TurnEffects,
+  type TurnPort,
   type TurnResult,
 } from '../reed-engine';
 
@@ -90,7 +92,7 @@ async function runData(ctx: ActionCtx, scope: { profileId: Id<'profiles'>; now: 
  */
 export function loadCoachModels(profileId: Id<'profiles'>): CoachModels {
   const roles = withSessionAffinity(engineModelRoles(), profileId);
-  return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice };
+  return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding };
 }
 
 export async function loadPersonMemory(ctx: ActionCtx, profileId: Id<'profiles'>, now = Date.now()): Promise<PersonMemory> {
@@ -168,15 +170,26 @@ export const respond = internalAction({
   },
 });
 
-export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promise<TurnResult & { surface: 'chat' | 'workout' | 'intake'; status: 'completed' | 'stale' }> {
+/**
+ * One reply (docs/state-machines.md §4): takes in the person's messages, reads their photos,
+ * thinks while folding in anything they add, and saves the reply as one to three bubbles. Null
+ * when another attempt already owns the reply.
+ */
+export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promise<(TurnResult & { surface: 'chat' | 'workout' | 'intake'; status: 'completed' | 'stale' }) | null> {
   const startedAt = Date.now();
   const deadlineAt = startedAt + args.budgetMs;
-  const { attempt: _attempt, budgetMs: _budget, ...contextArgs } = args;
+  const run = { assistantMessageId: args.assistantMessageId, attempt: args.attempt };
+  const batch = await ctx.runMutation(internal.reedReplies.beginReply, { ...run, userMessageId: args.userMessageId });
+  if (!batch) return null;
+  const { attempt: _attempt, budgetMs: _budget, ...replyArgs } = args;
+  const contextArgs = { ...replyArgs, userMessageId: batch.messages.at(-1)!._id, batchMessageIds: batch.messages.map(message => message._id), historyFrom: batch.historyFrom };
   let context = await ctx.runQuery(internal.reed.loadAssistantContext, contextArgs);
   const surface = replySurface(context.userMessage);
-  const tracer = createTracer({ distinctId: context.profile._id, properties: { surface, thread_id: context.thread._id, assistant_message_id: args.assistantMessageId } });
+  const tracer = createTracer({ distinctId: context.profile._id, properties: { surface, thread_id: context.thread._id, assistant_message_id: args.assistantMessageId, batch_size: batch.messages.length } });
   try {
-    if (await readImages(ctx, context.userMessage._id, tracer, Math.min(deadlineAt - 120_000, startedAt + 90_000))) context = await ctx.runQuery(internal.reed.loadAssistantContext, contextArgs);
+    const imageDeadline = Math.min(deadlineAt - 120_000, startedAt + 90_000);
+    const read = await Promise.all(batch.messages.map(message => readImages(ctx, message._id, tracer, imageDeadline)));
+    if (read.some(Boolean)) context = await ctx.runQuery(internal.reed.loadAssistantContext, contextArgs);
 
     const extras = await ctx.runQuery(internal.reedEngineData.loadTurnExtras, { profileId: context.profile._id, now: context.clientNow });
     const memory = extras.memory;
@@ -199,10 +212,18 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
     };
     const refs = { assistantMessageId: context.assistantMessage._id, userMessageId: context.userMessage._id, threadId: context.thread._id };
     const models = loadCoachModels(context.profile._id);
+    const added = (rows: Array<{ content: string; createdAt: number }>) => rows.map(row => ({ content: row.content, at: row.createdAt }));
+    const turn: TurnPort = {
+      setActivity: activity => ctx.runMutation(internal.reedReplies.setReplyActivity, { ...run, activity }),
+      takeAdded: async () => added((await ctx.runMutation(internal.reedReplies.steerReply, { ...run, take: true, finish: false })).messages),
+      startWriting: async allowMore => added((await ctx.runMutation(internal.reedReplies.steerReply, { ...run, take: allowMore, finish: true })).messages),
+      sendHoldingLine: content => ctx.runMutation(internal.reedReplies.sendHoldingLine, { ...run, content }),
+    };
     const result = await runCoachTurn({
       surface,
       context: turnContext,
-      message: context.userMessage.content,
+      message: renderTheirMessages(added(batch.messages), turnContext.person.timeZone),
+      turn,
       ports: buildPorts(ctx, context.profile._id, context.clientNow, refs),
       models,
       tracer,
@@ -215,7 +236,8 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       attempt: args.attempt,
       threadId: refs.threadId,
       userMessageId: refs.userMessageId,
-      content: result.text,
+      content: result.bubbles?.[0] ?? result.text,
+      ...(result.bubbles && result.bubbles.length > 1 ? { moreBubbles: result.bubbles.slice(1) } : {}),
       completedAt: Date.now(),
       effects: toEffectsArg(result.effects),
       ...(result.presentation.reaction ? { reaction: result.presentation.reaction as never } : {}),

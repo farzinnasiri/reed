@@ -1,7 +1,8 @@
 import { analystSubagent, researcherSubagent } from '../agents/subagents';
 import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, WORKOUT_LIMITS, type Limits } from '../agents/thinker';
-import { cleanReply, enforceWordBudget, speak, WORD_BUDGET } from '../agents/voice';
-import type { EnginePorts, RecoveryListener } from '../core/ports';
+import { cleanReply, enforceWordBudget, speak, splitBubbles, WORD_BUDGET } from '../agents/voice';
+import { ReplyProgress } from './reply-progress';
+import type { EnginePorts, RecoveryListener, TurnPort } from '../core/ports';
 import type { TurnContext, TurnResult } from '../core/types';
 import { advanceActiveContext, isActiveContextEmpty, openSkillNames } from '../active-context';
 import { routeSkill } from '../agents/skill-route';
@@ -24,7 +25,7 @@ import { DEFAULT_MODEL } from '../models/roles';
 // something they handed Reed to take in. All three share the same core; they differ in budget,
 // situation and which tools they get.
 
-export type CoachModels = { thinker: ModelPair; analyst: ModelPair; researcher: ModelPair; voice: ModelPair };
+export type CoachModels = { thinker: ModelPair; analyst: ModelPair; researcher: ModelPair; voice: ModelPair; holding?: ModelPair };
 
 export type CoachSurface = 'chat' | 'workout' | 'intake';
 
@@ -43,6 +44,8 @@ type CoachTurnInput = {
   deadlineAt: number;
   /** Split mode (default) runs thinker (Terra) then voice (Neon); single runs voice directly with tools. */
   mode?: CoachMode;
+  /** The person watching the reply: progress labels, double texting, the holding line. */
+  turn?: TurnPort;
 };
 
 const SKILL_NAMES = new Set(REED_SKILLS.map(skill => skill.name));
@@ -76,10 +79,16 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   const startedAt = Date.now();
   const meter = new UsageMeter();
   const tracer = meteredTracer(input.tracer, meter);
-  return await coachTurn({ ...input, tracer }, startedAt, meter);
+  const progress = new ReplyProgress(input.turn, input.context.person.timeZone);
+  try {
+    return await coachTurn({ ...input, tracer }, startedAt, meter, progress);
+  } finally {
+    // A turn that throws must not leave a holding line on its way.
+    progress.cancelHolding();
+  }
 }
 
-async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageMeter): Promise<TurnResult> {
+async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageMeter, progress: ReplyProgress): Promise<TurnResult> {
   const { context, ports, surface } = input;
   const mode = input.mode ?? defaultCoachMode();
   const record = new TurnRecord();
@@ -97,6 +106,14 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   const routedDocs = REED_SKILLS.filter(skill => skill.name === routedSkill);
   const openSkills = new Set([...mounted, ...routedDocs.map(skill => skill.name)]);
   const lastMessage = withMoment(context, input.message, 'Their message', routedDocs);
+  progress.startHoldingTimer({ message: () => progress.withAdded(input.message), language: context.agreement.language, models: input.models.holding, tracer: input.tracer });
+  const steer = progress.steer();
+  // Everything the voice needs once thinking is over: their messages, and the holding line if one went out.
+  const afterThinking = async () => {
+    await progress.startWriting();
+    await progress.settleHolding();
+    return { message: progress.withAdded(input.message), holdingLine: progress.holdingLine };
+  };
 
   let text: string;
   let brief: string;
@@ -122,9 +139,12 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       onRecovery: input.onRecovery,
       onReadSkill,
       openSkills,
+      onToolStart: progress.onToolStart,
+      steer,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
+    const heard = await afterThinking();
     thoughtAt = Date.now();
     if (thought.timedOut) {
       brief = await timeoutBrief(record, input);
@@ -134,7 +154,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
         systemPrompt: voicePrompt({ surface, person, wordBudget }),
         history: context.recentMessages,
         timeZone: context.person.timeZone,
-        task: voiceTask({ moment: renderMoment(context), message: input.message, brief, attachments: record.describe() }),
+        task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
         models: input.models.voice,
         deadlineAt: input.deadlineAt,
         tracer: input.tracer,
@@ -168,9 +188,12 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       onRecovery: input.onRecovery,
       onReadSkill,
       openSkills,
+      onToolStart: progress.onToolStart,
+      steer,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
+    const heard = await afterThinking();
     brief = thought.timedOut ? await timeoutBrief(record, input) : thought.brief;
     thoughtAt = Date.now();
     text = await speak({
@@ -179,13 +202,18 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       systemPrompt: voicePrompt({ surface, person, wordBudget }),
       history: context.recentMessages,
       timeZone: context.person.timeZone,
-      task: voiceTask({ moment: renderMoment(context), message: input.message, brief, attachments: record.describe() }),
+      task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
       models: input.models.voice,
       deadlineAt: input.deadlineAt,
       tracer: input.tracer,
       onRecovery: input.onRecovery,
     });
   }
+
+  // A chat reply is one to three bubbles; elsewhere it is one message.
+  const parts = splitBubbles(text);
+  const bubbles = surface === 'chat' ? parts : [parts.join('\n\n')];
+  text = bubbles.join('\n\n');
 
   // Carry the conversation's scratchpad forward. Saved only when there is something to keep or
   // something to clear, so a quiet turn on an empty thread writes nothing.
@@ -198,7 +226,13 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   if (!isActiveContextEmpty(activeContext) || context.activeContext) record.effects.activeContext = activeContext;
 
   const finishedAt = Date.now();
-  const timings = { thinkingMs: thoughtAt - startedAt, voiceMs: finishedAt - thoughtAt, totalMs: finishedAt - startedAt, firstSignalMs: null, firstMessageMs: finishedAt - startedAt };
+  const timings = {
+    thinkingMs: thoughtAt - startedAt,
+    voiceMs: finishedAt - thoughtAt,
+    totalMs: finishedAt - startedAt,
+    firstSignalMs: progress.firstSignalAt === null ? null : progress.firstSignalAt - startedAt,
+    firstMessageMs: (progress.holdingSentAt ?? finishedAt) - startedAt,
+  };
   const presentation = record.presentation;
   const usage = meter.byRole();
   const all = totalUsage(meter.calls);
@@ -230,10 +264,13 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
     routed_skill: routedSkill,
+    bubbles: bubbles.length,
+    holding_line: Boolean(progress.holdingLine),
+    added_messages: progress.added.length,
     mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
-  return { text, presentation, effects: record.effects, brief, toolCalls, timedOut, timings };
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings };
 }
 
 /**

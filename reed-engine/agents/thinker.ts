@@ -2,7 +2,7 @@ import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messa
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { createSubAgentMiddleware, type SubAgent } from 'deepagents';
-import { createAgent, modelCallLimitMiddleware, toolCallLimitMiddleware } from 'langchain';
+import { createAgent, createMiddleware, modelCallLimitMiddleware, toolCallLimitMiddleware } from 'langchain';
 import type { RecoveryListener } from '../core/ports';
 import type { ConversationMessage } from '../core/types';
 import { createChatModel } from '../models/provider';
@@ -54,7 +54,22 @@ type ThinkArgs = {
   openSkills?: ReadonlySet<string>;
   /** Hears each tool call as it starts, for the honest "looking at..." label. */
   onToolStart?: (name: string, args: Record<string, unknown>) => void;
+  /** Double texting: what they added while the loop runs, as a message for it to read. */
+  steer?: Steer;
 };
+
+/**
+ * How a thinking loop hears messages added mid-turn. `take` is asked before each model call after
+ * the first; `finish` when the loop has its answer, and returns anything that arrived just before
+ * it was done (only while `allowMore`), in which case the loop picks up again.
+ */
+export type Steer = {
+  take(): Promise<string | null>;
+  finish(allowMore: boolean): Promise<string | null>;
+};
+
+/** Times a finished loop picks up again for messages that arrived at the very end. */
+const MAX_RESUMES = 2;
 
 type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
 
@@ -115,6 +130,7 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
     middleware: [
       ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery),
       toolGuardMiddleware(args.onToolStart),
+      ...(args.steer ? [steerMiddleware(args.steer)] : []),
       ...(subagents.length ? [subagentMiddleware(model, subagents)] : []),
     ],
   });
@@ -124,11 +140,14 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs));
   const toolCalls: string[] = [];
   try {
-    const result = await agent.invoke(
-      { messages: [...toLangChainHistory(args.history, args.timeZone), new HumanMessage(args.message)] },
-      { recursionLimit: args.limits.modelCalls * 4 + 10, signal: controller.signal, callbacks: args.tracer.callbacks(args.name) },
-    );
-    const messages = result.messages as BaseMessage[];
+    const options = { recursionLimit: args.limits.modelCalls * 4 + 10, signal: controller.signal, callbacks: args.tracer.callbacks(args.name) };
+    let messages = (await agent.invoke({ messages: [...toLangChainHistory(args.history, args.timeZone), new HumanMessage(args.message)] }, options)).messages as BaseMessage[];
+    // They wrote again just as the loop finished: read it and pick up where it left off.
+    for (let resumes = 0; args.steer; resumes += 1) {
+      const added = await args.steer.finish(resumes < MAX_RESUMES);
+      if (!added) break;
+      messages = (await agent.invoke({ messages: [...messages, new HumanMessage(added)] }, options)).messages as BaseMessage[];
+    }
     for (const message of messages) {
       if (AIMessage.isInstance(message)) for (const call of message.tool_calls ?? []) toolCalls.push(call.name);
     }
@@ -143,6 +162,20 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Before each model call but the first, folds in what they added since the loop started. */
+function steerMiddleware(steer: Steer) {
+  let calls = 0;
+  return createMiddleware({
+    name: 'ReedSteer',
+    beforeModel: async () => {
+      calls += 1;
+      if (calls === 1) return undefined;
+      const added = await steer.take().catch(() => null);
+      return added ? { messages: [new HumanMessage(added)] } : undefined;
+    },
+  });
 }
 
 export function subagentMiddleware(model: BaseChatModel, subagents: SubAgent[]) {

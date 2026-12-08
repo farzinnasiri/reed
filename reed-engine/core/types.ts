@@ -243,7 +243,14 @@ export type Presentation = {
 };
 
 export type TurnResult = {
+  /** The whole reply. For a chat reply, the bubbles joined by blank lines. */
   text: string;
+  /** The reply as the chat shows it: one to three bubbles. */
+  bubbles?: string[];
+  /** The holding line sent while the reply ran long, if one was. */
+  holdingLine?: string | null;
+  /** Messages they added while Reed was thinking, taken into this reply. */
+  added?: Array<{ content: string; at: number }>;
   presentation: Presentation;
   effects: TurnEffects;
   /** What the thinker handed the voice. Kept for tracing and tests. */

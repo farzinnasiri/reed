@@ -67,21 +67,32 @@ Stored on `plannedSessions.status`: `ready | started | completed | dismissed | e
 
 ## 4. Reed reply
 
-Stored on `reedMessages` for `role: assistant` and `source: system`: `pending | sent | failed`, plus optional `attempt` and `replyRecovery` (`retrying | backup`).
+Stored on `reedMessages` for `role: assistant` and `source: system`: `status` (`pending | sent | failed`), `attempt`, `replyRecovery` (`retrying | backup`), and while pending a `replyStage` (`reading | looking | writing`; absent = received) with `replyActivity` (the label the person sees). `answersFrom`/`answersThrough` are the createdAt range of the person's messages the reply answers; they stay on a failed reply so a retry answers the same messages. `holdingSentAt` marks the one holding line. The thread keeps `takenThrough` (the newest person message any reply has taken) and `historyFrom` (where the anchored history window starts). Code: `convex/reedReplies.ts`, `convex/reed.ts`, engine side `reed-engine/turns/reply-progress.ts`.
 
-Invariant: only `pending` accepts a completion for the matching `attempt`. A late result from an older attempt is discarded. User messages are inserted as `sent`.
+Invariants:
+- At most one `pending` reply per thread (`by_thread_id_and_status`). Sending never waits for Reed: a message sent while a reply is pending is taken into it, or answered by a follow-up.
+- A person message is answered by exactly one reply: replies take only messages after `takenThrough` and move it forward in the same mutation.
+- Only `pending` accepts a completion for the matching `attempt`; effects commit with the completion or not at all. A late result from an older attempt is discarded.
+- `writing` is one-way: after it, nothing is folded in and no holding line is sent.
+- A sent or failed reply moves its `createdAt` to where it ended, after its holding line and anything said meanwhile. Holding lines and later bubbles carry `replyOf`. `isThinkingPrelude` (old preludes) relies on real replies having an `attempt` and these rows having `replyOf`.
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
-| — | `pending` attempt 1 | New turn. Same `clientNonce` returns the existing user row and does not start another assistant | `startTurn` |
-| `pending` | `sent` | Same attempt, still pending. Effects commit in this mutation or not at all | `completeAssistantMessage` |
-| `pending` | `failed` | Same attempt, or the caller omitted `attempt` | `failAssistantMessage`, `expireAssistantReply` |
-| `failed` | `pending` next attempt | Clears comparison, widgets, and recovery | `retryAssistantMessage` |
+| — | `pending` received, attempt 1 | New message and no pending reply in the thread. The run starts after `BURST_WINDOW_MS` (1.5 s). Same `clientNonce` returns the existing user row. A pending reply older than every budget is failed first | `startTurn` |
+| — | (none) | A reply is already pending: the message waits for it (returns `assistantMessageId: null`) | `startTurn` |
+| received | `reading` | Same attempt. Takes the contiguous same-surface messages after `takenThrough` (up to 12), sets `answersFrom/Through`, `takenThrough` and `historyFrom`. Nothing to take: `failed` | `beginReply` |
+| `reading`/`looking` | `looking` | Same attempt, not writing. A tool started; label from `activityLabel` | `setReplyActivity` |
+| `reading`/`looking` | same | Same attempt, not writing. Takes newer same-surface messages without photos into the reply (`answersThrough`, `takenThrough`) | `steerReply` (take) |
+| `reading`/`looking` | `writing` | Same attempt, and nothing new to take (or the engine stopped taking, after two pick-ups) | `steerReply` (finish) |
+| `reading`/`looking` | same, plus a sent holding line row | Same attempt, not writing, no holding line yet, 1–160 chars. Sent after ~8 s by the engine | `sendHoldingLine` |
+| `pending` | `sent` | Same attempt. First bubble on the reply row, bubbles 2–3 inserted at `completedAt + i` with `replyOf`; card, chips and UI on the last bubble. Then a follow-up reply for anything after `takenThrough` | `completeAssistantMessage` |
+| `pending` | `failed` | Same attempt, or the caller omitted `attempt`. Keeps `answersFrom/Through`; then the same follow-up check | `failAssistantMessage`, `expireAssistantReply`, `pendingReply` (dead) |
+| `failed` | `pending` next attempt | No other reply pending in the thread. Answers `answersFrom..answersThrough` again plus anything untaken; moves `createdAt` to now | `retryAssistantMessage` |
 | `pending` | `pending` | Recovery phase only. Does not check `attempt` | `markAssistantRecovery` |
 
-Expiry is scheduled at `budget + 90s` (`chat` 240s, `workout` 100s, `intake` 480s). That is the pattern the delivery machines are missing. `markAssistantRecovery` can stamp `replyRecovery` onto a newer pending attempt if the old action is still alive. It does not change `status`.
+Expiry is scheduled at `burst + budget + 90s` (`chat` 240s, `workout` 100s, `intake` 480s). `markAssistantRecovery` can stamp `replyRecovery` onto a newer pending attempt if the old action is still alive. It does not change `status`.
 
-Comparison replies (`pending | sent | failed` per model) live on the same row. `finish` and `expire` check the attempt and the candidate's own status. They are allowed to land after the primary reply is already `sent`. That is intentional.
+The history window: `beginReply` keeps `historyFrom` until more than 30 rows lie between it and the batch, then moves it to the 20th newest. The prompt's history therefore starts the same way for several turns in a row and its prefix caches. Replies scheduled before batches existed pass their `userMessageId`, and failed rows from then have no `answersFrom`; both fall back to that one message.
 
 ## 5. Engine job
 
