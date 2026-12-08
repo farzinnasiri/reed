@@ -6,6 +6,7 @@ import { v } from 'convex/values';
 import { sessionActionFields } from './reedSessionActionValues';
 import { plannedExerciseValidator, plannedStatusValidator, targetSetValidator } from './plannedSessionValues';
 import { reedWidgetValidator } from './reedWidgets';
+import { activeContextValidator } from './reedEngineValues';
 import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
 import { speakingBudgetsTable, speakingCandidatesTable } from './speakingGateValues';
 import {
@@ -267,6 +268,9 @@ export default defineSchema({
     currentChapterId: v.optional(v.id('reedChapters')),
     activeSummaryId: v.optional(v.id('reedMemorySummaries')),
     compactedThroughMessageId: v.optional(v.id('reedMessages')),
+    // What the conversation is in the middle of: topic, mounted skills, settled points, open
+    // questions. Written with each reply; the engine lets it decay and resets it after 48h.
+    activeContext: v.optional(activeContextValidator),
   })
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_updated_at', ['profileId', 'updatedAt']),

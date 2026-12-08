@@ -195,3 +195,42 @@ test('when thinking runs out of time, half-made proposals are dropped and the qu
   const voiceTask = textOf(voice.seen[0].at(-1)!.content);
   assert.match(voiceTask, /background/);
 });
+
+test('a skill read in one turn stays mounted in the next turn\'s last message, and the system prompt does not change', async () => {
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const run = (turnContext: TurnContext, thinker: ScriptedModel) => runCoachTurn({
+    surface: 'chat', context: turnContext, message: 'Knee again.', ports: ports(),
+    models: { thinker: pair(thinker), analyst: pair(thinker), researcher: pair(thinker), voice: pair(new ScriptedModel([new AIMessage('Got it.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+  });
+
+  const quiet = await run(context, new ScriptedModel([new AIMessage('Say hi.')]));
+  assert.equal(quiet.effects.activeContext, undefined, 'nothing to keep on a thread with no context');
+
+  const first = new ScriptedModel([
+    call('read_skill', { name: 'pain-and-niggles' }),
+    call('update_context', { topic: 'Sore left knee', established: ['Hurts on stairs'], openQuestions: ['Any swelling?'] }),
+    new AIMessage('Ask about swelling.'),
+  ]);
+  const one = await run(context, first);
+  assert.ok(first.boundTools[0].includes('update_context'));
+  assert.deepEqual(one.effects.activeContext, { topic: 'Sore left knee', mountedSkills: [{ name: 'pain-and-niggles', turnsLeft: 3 }], established: ['Hurts on stairs'], openQuestions: ['Any swelling?'], updatedAt: context.now });
+
+  const second = new ScriptedModel([new AIMessage('No swelling: keep going.')]);
+  const two = await run({ ...context, now: context.now + 60_000, activeContext: one.effects.activeContext }, second);
+  assert.equal(textOf(second.seen[0][0].content), textOf(first.seen[0][0].content), 'the cached system prompt is the same');
+  const last = textOf(second.seen[0].at(-1)!.content);
+  assert.match(last, /^# Active conversation context\n/);
+  assert.match(last, /## Skill already open: pain-and-niggles/);
+  assert.ok(last.indexOf('# Active conversation context') < last.indexOf('# Right now'));
+  assert.equal(two.effects.activeContext?.mountedSkills[0].turnsLeft, 2);
+
+  const timedOut = await runCoachTurn({
+    surface: 'chat', context: { ...context, activeContext: one.effects.activeContext }, message: 'Different thing.', ports: ports(),
+    models: { thinker: pair(new ScriptedModel([call('update_context', { topicChanged: true, topic: 'Ski trip' }), 'hang'])), analyst: pair(new ScriptedModel(['hang'])), researcher: pair(new ScriptedModel(['hang'])), voice: pair(new ScriptedModel([new AIMessage('On it.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 40_500,
+  });
+  assert.equal(timedOut.timedOut, true);
+  assert.equal(timedOut.effects.activeContextUpdate, undefined, 'an abandoned turn does not rewrite the scratchpad');
+  assert.equal(timedOut.effects.activeContext?.topic, 'Sore left knee');
+});

@@ -33,6 +33,7 @@ const CORE_WORK_RULES = [
   '- Open at most 1–2 skills with `read_skill` only when a skill will genuinely change your call.',
   '- Keep memory current with `remember` and `forget` (add `until` for temporary states like trips or colds; use `past: true` for healed injuries or finished phases). Never overwrite notes they edited unless they tell you something new.',
   '- Use `recall` when older history, healed injuries, or earlier conversations might matter.',
+  '- For a topic that runs over several messages, keep your scratchpad with `update_context` (what is settled, what to ask next); pass `topicChanged: true` when the subject shifts.',
   '- Missing data is not zero movement. If a sport lives only in notes or chat, say you cannot count unlogged sessions. Never over-generalise from a sample: if a tool only shows recent sets, say "your recent sessions", not "every session".',
   '- When logs cannot show what is limiting a skill or movement, say plainly what you cannot see and ask for the cheapest evidence (a short side video, a photo, or a quick test) instead of bluffing.',
   '- Attach a card, generated UI, reply chips, or a reaction only when it clearly helps. Propose plans or workout swaps only when they ask or agree.',

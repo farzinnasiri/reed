@@ -1,3 +1,5 @@
+import { renderActiveContext } from '../active-context';
+import { REED_SKILLS } from '../agents/skills';
 import type { MemoryNote, PersonMemory, TurnContext } from '../core/types';
 import { agreementSection } from './agreement';
 
@@ -145,9 +147,14 @@ export function renderMoment(context: TurnContext) {
   return lines.join('\n');
 }
 
-/** The last message of a turn: the moment, then what they said (or the task, when nobody spoke). */
+/**
+ * The last message of a turn: the conversation's active context (when there is one), the moment,
+ * then what they said (or the task, when nobody spoke). The active context and its mounted skills
+ * go here rather than in the system prompt, so the cached prefix stays the same across turns.
+ */
 export function withMoment(context: TurnContext, message: string, label = 'Their message') {
-  return `${renderMoment(context)}\n\n# ${label}\n${message}`;
+  const active = renderActiveContext(context.activeContext, REED_SKILLS, context.now);
+  return `${active ? `${active}\n\n` : ''}${renderMoment(context)}\n\n# ${label}\n${message}`;
 }
 
 function continuity(context: TurnContext) {

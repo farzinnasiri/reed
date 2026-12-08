@@ -5,7 +5,8 @@ import { REED_SKILL_FILES } from '../assets.generated';
 // Coaching procedures in the Agent Skills format (reed-skills/*/SKILL.md). The prompt
 // lists each skill's name and description; the full procedure is read only when one fits.
 
-type Skill = { name: string; description: string; content: string };
+export type SkillDoc = { name: string; description: string; content: string };
+type Skill = SkillDoc;
 
 export function loadSkills(files: Record<string, string> = REED_SKILL_FILES): Skill[] {
   return Object.entries(files)
@@ -18,6 +19,9 @@ export function loadSkills(files: Record<string, string> = REED_SKILL_FILES): Sk
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The skills shipped with the engine. */
+export const REED_SKILLS = loadSkills();
+
 export function skillsIndex(skills: Skill[]) {
   if (!skills.length) return '';
   return [
@@ -27,9 +31,11 @@ export function skillsIndex(skills: Skill[]) {
   ].join('\n');
 }
 
-export function readSkillTool(skills: Skill[]) {
+/** `onRead` hears each skill actually opened, so the turn can keep it mounted for the next few. */
+export function readSkillTool(skills: Skill[], onRead?: (name: string) => void) {
   return tool(({ name }) => {
     const skill = skills.find(item => item.name === name);
+    if (skill) onRead?.(skill.name);
     return skill ? skill.content : `No skill "${name}". Available: ${skills.map(item => item.name).join(', ')}.`;
   }, {
     name: 'read_skill',

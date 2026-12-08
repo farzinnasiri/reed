@@ -1,7 +1,8 @@
 import { internal } from '../convex/_generated/api';
 import { classifyReentry } from '../convex/reed';
 import type { DataRequest } from '../convex/reedEngineData';
-import type { ConversationMessage, EnginePorts, TurnContext } from '../reed-engine';
+import type { ConversationMessage, EnginePorts, TurnContext, TurnEffects } from '../reed-engine';
+import { isActiveContextEmpty } from '../reed-engine/active-context';
 import type { PersonaBackend } from './backend';
 import type { EvalCase } from './types';
 
@@ -79,8 +80,12 @@ export async function evalContext(backend: PersonaBackend, evalCase: Pick<EvalCa
   };
 }
 
-/** The context for the next message in a scripted conversation: the exchange so far is now history. */
-export function continueContext(context: TurnContext, exchange: ConversationMessage[], now: number): TurnContext {
+/**
+ * The context for the next message in a scripted conversation: the exchange so far is now history,
+ * and the active context the last turn left is carried over as the thread would keep it.
+ */
+export function continueContext(context: TurnContext, exchange: ConversationMessage[], now: number, effects?: Pick<TurnEffects, 'activeContext'>): TurnContext {
   const recentMessages = [...context.recentMessages, ...exchange];
-  return { ...context, now, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot' };
+  const activeContext = effects?.activeContext ? (isActiveContextEmpty(effects.activeContext) ? null : effects.activeContext) : context.activeContext;
+  return { ...context, now, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot', activeContext };
 }

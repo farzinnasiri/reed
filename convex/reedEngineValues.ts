@@ -18,6 +18,15 @@ export const noteDraftValidator = v.object({
   until: v.optional(v.string()),
 });
 
+/** The conversation's scratchpad (reed-engine/active-context.ts), kept on the thread between turns. */
+export const activeContextValidator = v.object({
+  topic: v.union(v.string(), v.null()),
+  mountedSkills: v.array(v.object({ name: v.string(), turnsLeft: v.number() })),
+  established: v.array(v.string()),
+  openQuestions: v.array(v.string()),
+  updatedAt: v.number(),
+});
+
 export const jobKind = v.union(v.literal('analysis'), v.literal('research'));
 
 export const turnEffectsValidator = v.object({
@@ -30,6 +39,8 @@ export const turnEffectsValidator = v.object({
   jobs: v.array(v.object({ kind: jobKind, title: v.string(), brief: v.string() })),
   // Activities they told Reed about (wakeboarding Saturday), saved as evidence with the reply.
   activities: v.optional(v.array(activityDraftValidator)),
+  // The scratchpad after this turn. Absent: leave the thread's as it is; empty: clear it.
+  activeContext: v.optional(activeContextValidator),
 });
 
 export type TurnEffects = Infer<typeof turnEffectsValidator>;

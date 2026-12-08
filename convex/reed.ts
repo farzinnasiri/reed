@@ -13,6 +13,7 @@ import { requireViewerProfile } from './profiles';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { sanitizeReedPresentation } from './reedWidgets';
 import { describeReedUi, sanitizeReedUi } from '../reed-engine/ui/types';
+import { isActiveContextEmpty } from '../reed-engine/active-context';
 import { applyTurnEffects } from './reedEngineWrites';
 import { turnEffectsValidator } from './reedEngineValues';
 import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
@@ -608,6 +609,7 @@ export const completeAssistantMessage = internalMutation({
     await ctx.db.patch(args.threadId, {
       updatedAt: args.completedAt,
       lastMessageAt: args.completedAt,
+      ...(args.effects.activeContext ? { activeContext: isActiveContextEmpty(args.effects.activeContext) ? undefined : args.effects.activeContext } : {}),
     });
 
     if (args.reaction && ownUser) {

@@ -3,6 +3,8 @@ import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, WORKOUT_LIMITS, t
 import { cleanReply, enforceWordBudget, speak, WORD_BUDGET } from '../agents/voice';
 import type { EnginePorts, RecoveryListener } from '../core/ports';
 import type { TurnContext, TurnResult } from '../core/types';
+import { advanceActiveContext, isActiveContextEmpty } from '../active-context';
+import { REED_SKILLS } from '../agents/skills';
 import type { ModelPair } from '../models/resilience';
 import { renderMoment, renderPerson, withMoment } from '../prompts/context';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
@@ -10,7 +12,7 @@ import { singleCoachPrompt, thinkerPrompt, voicePrompt, voiceTask } from '../pro
 import type { EngineTracer } from '../tracing/tracer';
 import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
-import { memoryTools } from '../tools/memory';
+import { contextTool, memoryTools } from '../tools/memory';
 import { photoTools } from '../tools/photos';
 import { TurnRecord, presentationTools } from '../tools/presentation';
 import { webSearchAvailable, webSearchTool } from '../tools/research';
@@ -58,6 +60,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   const tools = [
     ...dataTools(ports.data),
     ...memoryTools(record, ports.memory),
+    contextTool(record),
     ...presentationTools(record, context, { reactionAllowed: input.reactionAllowed && surface !== 'intake' }),
     bodyweightTool(record),
     activityTool(record),
@@ -70,6 +73,8 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   const wordBudget = surface === 'chat' ? Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]) : WORD_BUDGET[surface];
   const thinkingDeadline = input.deadlineAt - VOICE_RESERVE_MS;
   const subagents = inWorkout ? [] : [analystSubagent(ports.data, input.models.analyst, thinkingDeadline), researcherSubagent(input.models.researcher, thinkingDeadline)];
+  const readSkills: string[] = [];
+  const onReadSkill = (name: string) => readSkills.push(name);
 
   let text: string;
   let brief: string;
@@ -92,6 +97,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
       deadlineAt: thinkingDeadline,
       tracer: input.tracer,
       onRecovery: input.onRecovery,
+      onReadSkill,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -135,6 +141,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
       deadlineAt: thinkingDeadline,
       tracer: input.tracer,
       onRecovery: input.onRecovery,
+      onReadSkill,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -153,6 +160,16 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     });
   }
 
+  // Carry the conversation's scratchpad forward. Saved only when there is something to keep or
+  // something to clear, so a quiet turn on an empty thread writes nothing.
+  const activeContext = advanceActiveContext(context.activeContext, {
+    readSkills,
+    update: record.effects.activeContextUpdate,
+    validSkillNames: new Set(REED_SKILLS.map(skill => skill.name)),
+    now: context.now,
+  });
+  if (!isActiveContextEmpty(activeContext) || context.activeContext) record.effects.activeContext = activeContext;
+
   const presentation = record.presentation;
   input.tracer.capture('reed_engine_turn', {
     mode,
@@ -166,6 +183,8 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
+    mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
+    topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
   return { text, presentation, effects: record.effects, brief, toolCalls, timedOut };
 }

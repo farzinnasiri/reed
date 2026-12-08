@@ -40,7 +40,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
       if (previous) {
         const repliedAt = previous.now + previous.latencyMs;
         now = repliedAt + NEXT_MESSAGE_AFTER_MS;
-        context = continueContext(context, [{ role: 'user', content: previous.message, at: previous.now }, { role: 'assistant', content: previous.reply, at: repliedAt }], now);
+        context = continueContext(context, [{ role: 'user', content: previous.message, at: previous.now }, { role: 'assistant', content: previous.reply, at: repliedAt }], now, previous.effects);
       }
       const tracer = createEvalTracer(`${evalCase.id}-${index + 1}`);
       const started = Date.now();

@@ -75,3 +75,34 @@ export function memoryTools(record: TurnRecord, memory?: MemoryPort) {
 
   return [remember, forget, ...recall];
 }
+
+/** The conversation's scratchpad. Only replies to the person carry it forward, so only they get it. */
+export function contextTool(record: TurnRecord) {
+  return tool(({ topic, topicChanged, established, openQuestions, dropSkills }) => {
+    const current = record.effects.activeContextUpdate ?? {};
+    record.effects.activeContextUpdate = {
+      ...current,
+      ...(topic !== undefined ? { topic } : {}),
+      ...(topicChanged || current.topicChanged ? { topicChanged: true } : {}),
+      ...(established ? { established } : {}),
+      ...(openQuestions ? { openQuestions } : {}),
+      ...(dropSkills ? { dropSkills: [...new Set([...(current.dropSkills ?? []), ...dropSkills])] } : {}),
+    };
+    return 'Your scratchpad will be updated with your reply.';
+  }, {
+    name: 'update_context',
+    description: [
+      'Your scratchpad for a topic that runs over several messages (planning a trip block, working through a niggle): the topic, what is settled, what you still need to ask.',
+      'You see it at the top of each turn until the topic changes. Each list you pass replaces the current one; leave a field out to keep it.',
+      'When the subject shifts, pass topicChanged: true (with the new topic, if any) to clear it and the skills mounted for the old topic.',
+      'Not memory: save lasting facts with remember. Skip it for one-off questions.',
+    ].join(' '),
+    schema: z.object({
+      topic: z.string().max(200).nullable().optional().describe('What you and they are working through, in a few words; null clears it'),
+      topicChanged: z.boolean().optional().describe('True when the conversation moved to a different subject'),
+      established: z.array(z.string().max(400)).max(12).optional().describe('Short bullets of what is settled so far (at most 6 kept)'),
+      openQuestions: z.array(z.string().max(400)).max(6).optional().describe('What you still need to ask or check (at most 3 kept)'),
+      dropSkills: z.array(z.string()).max(6).optional().describe('Mounted skills that no longer fit'),
+    }),
+  });
+}

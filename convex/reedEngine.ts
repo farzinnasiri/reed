@@ -188,6 +188,7 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       momentum: extras.momentum,
       agreement: extras.agreement,
       workoutContext: context.messageContext,
+      activeContext: context.thread.activeContext ?? null,
       images: context.imageObservations.map(image => ({ index: image.sortOrder, id: `photo-${image.attachmentId}`, ...(image.imageKind ? { kind: image.imageKind as never } : {}), narrative: image.narrative, ok: image.status === 'analyzed' })),
       widgetChoices: { sessions: context.widgetChoices.sessions.map(session => ({ sessionId: session.sessionId, endedAt: session.endedAt })), presets: context.widgetChoices.presets },
     };
@@ -234,6 +235,7 @@ export function toEffectsArg(effects: TurnEffects) {
     ...(effects.workoutSwap ? { workoutSwap: effects.workoutSwap } : {}),
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
     ...(effects.activities?.length ? { activities: effects.activities.map(({ durationMinutes, ...activity }) => ({ ...activity, ...(durationMinutes ? { durationMinutes } : {}) })) } : {}),
+    ...(effects.activeContext ? { activeContext: effects.activeContext } : {}),
   };
 }
 

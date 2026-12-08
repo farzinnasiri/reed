@@ -8,7 +8,7 @@ import type { ConversationMessage } from '../core/types';
 import { createChatModel } from '../models/provider';
 import { DEFAULT_RETRY, resilienceMiddleware, type ModelPair } from '../models/resilience';
 import type { EngineTracer } from '../tracing/tracer';
-import { loadSkills, readSkillTool, skillsIndex } from './skills';
+import { REED_SKILLS, readSkillTool, skillsIndex } from './skills';
 
 // The thinking loop: an agent with Reed's tools and skills, and specialists it can delegate to
 // through Deep Agents' `task` tool. It gathers what it needs, records what it wants to change,
@@ -47,20 +47,20 @@ type ThinkArgs = {
   deadlineAt: number;
   tracer: EngineTracer;
   onRecovery?: RecoveryListener;
+  /** Hears each skill the loop opens with read_skill. */
+  onReadSkill?: (name: string) => void;
 };
 
 type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
 
-const SKILLS = loadSkills();
-
 /** The tools every thinking loop gets besides its own: reading skills. */
-export function thinkingTools<T extends StructuredToolInterface>(tools: T[]): Array<T | ReturnType<typeof readSkillTool>> {
-  return SKILLS.length ? [...tools, readSkillTool(SKILLS)] : tools;
+export function thinkingTools<T extends StructuredToolInterface>(tools: T[], onReadSkill?: (name: string) => void): Array<T | ReturnType<typeof readSkillTool>> {
+  return REED_SKILLS.length ? [...tools, readSkillTool(REED_SKILLS, onReadSkill)] : tools;
 }
 
 /** Stable parts first, so the cached prefix is as long as possible. */
 function composeSystemPrompt(systemPrompt: string, person = '') {
-  return [systemPrompt, skillsIndex(SKILLS), person].filter(Boolean).join('\n\n');
+  return [systemPrompt, skillsIndex(REED_SKILLS), person].filter(Boolean).join('\n\n');
 }
 
 /** Middleware that bounds one agent run: retries and backup, model calls, tool calls. */
@@ -105,7 +105,7 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   const agent = createAgent({
     name: args.name,
     model,
-    tools: thinkingTools(args.tools),
+    tools: thinkingTools(args.tools, args.onReadSkill),
     systemPrompt: composeSystemPrompt(args.systemPrompt, args.person),
     middleware: [
       ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery),

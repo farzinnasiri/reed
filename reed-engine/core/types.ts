@@ -1,6 +1,10 @@
 // Plain data shapes the engine works with. No Convex, LangChain or React types here, so every
 // client of the engine (Convex, scripts, tests, a future MCP server) can use them.
 
+import type { ActiveContext, ActiveContextUpdate } from '../active-context';
+
+export type { ActiveContext, ActiveContextUpdate, MountedSkill } from '../active-context';
+
 type Role = 'user' | 'assistant';
 
 export type ConversationMessage = {
@@ -85,6 +89,10 @@ export type TurnEffects = {
   jobs: JobDraft[];
   /** Activities they told Reed about, saved as correctable evidence with the reply. */
   activities?: ActivityDraft[];
+  /** What the thinker wrote with update_context this turn. Folded into `activeContext`. */
+  activeContextUpdate?: ActiveContextUpdate;
+  /** The conversation's scratchpad after this turn, saved on the thread with the reply. Absent: leave it as it was; empty: clear it. */
+  activeContext?: ActiveContext;
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
@@ -175,6 +183,8 @@ export type TurnContext = {
   /** Mid-workout detail (current exercise and set), when the message came from a session. */
   workoutContext: string | null;
   images: ImageObservation[];
+  /** What this conversation is in the middle of: topic, mounted skills, settled points, open questions. */
+  activeContext?: ActiveContext | null;
   /** Ids Reed may reference in widgets. */
   widgetChoices: { sessions: Array<{ sessionId: string; endedAt: number }>; presets: Array<{ key: string; label: string }> };
 };
