@@ -9,6 +9,7 @@ import { createChatModel } from '../models/provider';
 import { DEFAULT_RETRY, resilienceMiddleware, type ModelPair } from '../models/resilience';
 import type { EngineTracer } from '../tracing/tracer';
 import { REED_SKILLS, readSkillTool, skillsIndex } from './skills';
+import { toolGuardMiddleware } from './tool-guard';
 
 // The thinking loop: an agent with Reed's tools and skills, and specialists it can delegate to
 // through Deep Agents' `task` tool. It gathers what it needs, records what it wants to change,
@@ -49,13 +50,17 @@ type ThinkArgs = {
   onRecovery?: RecoveryListener;
   /** Hears each skill the loop opens with read_skill. */
   onReadSkill?: (name: string) => void;
+  /** Skills already in the last message, so read_skill doesn't send them twice. */
+  openSkills?: ReadonlySet<string>;
+  /** Hears each tool call as it starts, for the honest "looking at..." label. */
+  onToolStart?: (name: string, args: Record<string, unknown>) => void;
 };
 
 type ThinkResult = { brief: string; toolCalls: string[]; timedOut: boolean };
 
 /** The tools every thinking loop gets besides its own: reading skills. */
-export function thinkingTools<T extends StructuredToolInterface>(tools: T[], onReadSkill?: (name: string) => void): Array<T | ReturnType<typeof readSkillTool>> {
-  return REED_SKILLS.length ? [...tools, readSkillTool(REED_SKILLS, onReadSkill)] : tools;
+export function thinkingTools<T extends StructuredToolInterface>(tools: T[], onReadSkill?: (name: string) => void, openSkills?: ReadonlySet<string>): Array<T | ReturnType<typeof readSkillTool>> {
+  return REED_SKILLS.length ? [...tools, readSkillTool(REED_SKILLS, onReadSkill, openSkills)] : tools;
 }
 
 /** Stable parts first, so the cached prefix is as long as possible. */
@@ -105,10 +110,11 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   const agent = createAgent({
     name: args.name,
     model,
-    tools: thinkingTools(args.tools, args.onReadSkill),
+    tools: thinkingTools(args.tools, args.onReadSkill, args.openSkills),
     systemPrompt: composeSystemPrompt(args.systemPrompt, args.person),
     middleware: [
       ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery),
+      toolGuardMiddleware(args.onToolStart),
       ...(subagents.length ? [subagentMiddleware(model, subagents)] : []),
     ],
   });

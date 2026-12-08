@@ -6,6 +6,7 @@ import type { ChatResult } from '@langchain/core/outputs';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { runCoachTurn, type CoachMode, type CoachSurface } from '../reed-engine/turns/coach-turn';
 import { textOf } from '../reed-engine/agents/thinker';
+import { REPEATED_READ } from '../reed-engine/agents/tool-guard';
 import { noopTracer } from '../reed-engine/tracing/tracer';
 import type { EnginePorts, TurnContext } from '../reed-engine';
 import { renderPerson } from '../reed-engine/prompts/context';
@@ -133,7 +134,10 @@ test('a split chat turn (default) uses thinker tools and hands a brief to the vo
   assert.match(system, /2026-10-12 \(Monday\): Talked about his knee/);
   assert.doesNotMatch(system, /Right now|Last trained yesterday/);
   assert.ok(system.indexOf('# Skills') < system.indexOf('# The person'), 'skills before the person');
-  assert.match(last, /^# Right now\nIt is Tuesday, 13 October 2026 at 18:00 for them, evening\./);
+  // "My knee hurts" plainly calls for the pain skill, so it is open before the moment.
+  assert.match(last, /^## Skill opened for this message: pain-and-niggles\n/);
+  assert.match(last, /\n# Right now\nIt is Tuesday, 13 October 2026 at 18:00 for them, evening\./);
+  assert.ok(last.indexOf('# Pain and niggles') < last.indexOf('# Right now'), 'skill before the moment');
   assert.match(last, /Last trained yesterday\./);
   assert.match(last, /# Their message\nMy knee hurts/);
   assert.doesNotMatch(textOf(voice.seen[0][0].content), /Saved the knee note/);
@@ -364,4 +368,38 @@ test('the person section carries their commitments, and an empty list leaves the
   assert.equal(renderPerson({ ...context, memory: { ...context.memory, commitments: [] } }), renderPerson(context));
   // Counted by their local day, so later the same day the prompt is unchanged.
   assert.equal(renderPerson({ ...context, now: context.now + 3_600_000, memory: { ...context.memory, commitments: [active()] } }), withCommitment);
+});
+
+test('an exact repeat of a read in one turn gets a pointer, not the same output again', async () => {
+  const thinker = new ScriptedModel([
+    call('exercise_history', { exercise: 'Back Squat', from: '2026-08-01', to: '2026-10-13' }),
+    call('exercise_history', { to: '2026-10-13', from: '2026-08-01', exercise: 'Back Squat' }),
+    call('exercise_history', { exercise: 'Bench Press', from: '2026-08-01', to: '2026-10-13' }),
+    new AIMessage('Brief.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('Done.')]);
+  const reads: string[] = [];
+  const base = ports();
+  const counting: EnginePorts = { ...base, data: { ...base.data, exerciseHistory: async (args: { exercise: string }) => { reads.push(args.exercise); return { sets: [] }; } } as never };
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  await runCoachTurn({ surface: 'chat', context, message: 'How is my squat?', ports: counting, models: { thinker: pair(thinker), analyst: pair(thinker), researcher: pair(thinker), voice: pair(voice) }, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+  assert.deepEqual(reads, ['Back Squat', 'Bench Press']);
+  const toolReplies = thinker.seen.at(-1)!.filter(message => message.getType() === 'tool').map(message => textOf(message.content));
+  assert.equal(toolReplies.length, 3);
+  assert.equal(toolReplies[1], REPEATED_READ);
+});
+
+test('a skill already open is not sent again by read_skill, and a message with no clear topic opens none', async () => {
+  const thinker = new ScriptedModel([call('read_skill', { name: 'pain-and-niggles' }), new AIMessage('Brief.')]);
+  const voice = new ScriptedModel([new AIMessage('Ok.')]);
+  const result = await turn('chat', thinker, voice);
+  const reply = thinker.seen.at(-1)!.filter(message => message.getType() === 'tool').map(message => textOf(message.content));
+  assert.match(reply[0], /already open/);
+  // Reading it still counts as using it, so it stays mounted for the next turns.
+  assert.deepEqual(result.effects.activeContext?.mountedSkills.map(skill => skill.name), ['pain-and-niggles']);
+
+  const plain = new ScriptedModel([new AIMessage('Brief.')]);
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  await runCoachTurn({ surface: 'chat', context, message: 'Morning! Slept well.', ports: ports(), models: { thinker: pair(plain), analyst: pair(plain), researcher: pair(plain), voice: pair(new ScriptedModel([new AIMessage('Morning.')])) }, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+  assert.doesNotMatch(textOf(plain.seen[0].at(-1)!.content), /Skill opened for this message/);
 });

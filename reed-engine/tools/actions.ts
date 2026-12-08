@@ -10,7 +10,7 @@ import type { TurnRecord } from './presentation';
 export function planTools(data: TrainingDataPort, actions: ActionsPort, record: TurnRecord) {
   const options = tool(() => safely(() => data.planningOptions()), {
     name: 'planning_options',
-    description: 'Exercises you may use in a plan (filtered by the person\'s equipment and constraints) and their current ready plans. Call before propose_plan.',
+    description: 'Exercises you may plan with (filtered by their equipment and constraints) and their ready plans. Call before propose_plan.',
     schema: z.object({}),
   });
 
@@ -21,7 +21,7 @@ export function planTools(data: TrainingDataPort, actions: ActionsPort, record: 
     return `Proposed (${result.summary}). The plan card appears under your reply.`;
   }), {
     name: 'propose_plan',
-    description: 'Create or revise a workout plan when the person asks for one or accepts your offer. Use only exerciseCatalogId values from planning_options. To revise, pass the existing plannedSessionId and expectedRevision and the full exercise list.',
+    description: 'Create or revise a workout plan when they ask or accept your offer, with exerciseCatalogId values from planning_options. To revise, pass plannedSessionId, expectedRevision and the full exercise list.',
     schema: z.object({
       title: z.string().min(2).max(60),
       plannedSessionId: z.string().optional(),
@@ -30,9 +30,9 @@ export function planTools(data: TrainingDataPort, actions: ActionsPort, record: 
         exerciseCatalogId: z.string(),
         setCount: z.number().int().min(1).max(8),
         restSeconds: z.number().int().min(0).max(240),
-        targetMetrics: z.array(z.record(z.string(), z.number())).optional().describe('Only when the person asked to change targets; one complete metrics object per set'),
+        targetMetrics: z.array(z.record(z.string(), z.number())).optional().describe('Only when they asked to change targets; one metrics object per set'),
       })).min(1).max(12),
-      scheduledForAt: z.number().nullable().optional().describe('UTC milliseconds, only when the person asked for a day or time'),
+      scheduledForAt: z.number().nullable().optional().describe('UTC ms, only when they asked for a day or time'),
     }),
   });
 
@@ -78,11 +78,11 @@ export function backgroundTools(actions: ActionsPort, record: TurnRecord) {
     return 'It starts as soon as your reply is sent, and you will post the result in the chat when it is done.';
   }), {
     name: 'start_background_job',
-    description: 'Hand off a long piece of work and reply now: a deep look through months of history (analysis) or looking something up you do not know well (research). The result is posted to the chat later, usually within a few minutes. Tell the person you will get back to them.',
+    description: 'Hand off long work and reply now: a deep look through months of history (analysis) or something you do not know well (research). The result is posted to the chat within minutes; tell them you will get back to them.',
     schema: z.object({
       kind: z.enum(['analysis', 'research']),
-      title: z.string().max(80).describe('What it is, in a few words'),
-      brief: z.string().max(1500).describe('Exactly what to find out and why, with the relevant context, since the job does not see this conversation'),
+      title: z.string().max(80),
+      brief: z.string().max(1500).describe('What to find out and why, with context: the job does not see this conversation'),
     }),
   })];
 }
@@ -96,11 +96,11 @@ export function bodyweightTool(record: TurnRecord) {
     return 'Will be logged with your reply.';
   }, {
     name: 'record_bodyweight',
-    description: 'Log a bodyweight reading the person gave you: typed, or clearly readable on a photo of a scale or app. Only when the number and unit are unambiguous; ask if not.',
+    description: 'Log a bodyweight reading they gave you, typed or clearly readable on a photo. Only when number and unit are unambiguous.',
     schema: z.object({
       kg: z.number().describe('The number as shown'),
       unit: z.enum(['kg', 'lb']),
-      on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Local day of the reading, if not today'),
+      on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('If not today'),
     }),
   });
 }
@@ -134,15 +134,15 @@ export function activityTool(record: TurnRecord) {
     return 'Will be recorded with your reply. A card lets them correct it.';
   }, {
     name: 'record_activity',
-    description: 'Record something they did outside the workout logger that they told you about (wakeboarding, salsa, BJJ, climbing, snowboarding, a hike, handstand practice) so it counts as an active day and as load. Only when they say they did it, not when they plan to. Workouts they logged in the app are already recorded.',
+    description: 'Record something they did outside the workout logger and told you about (wakeboarding, salsa, BJJ, a hike) so it counts as an active day and load. Only when they did it, not when they plan to.',
     schema: z.object({
-      title: z.string().min(2).max(60).describe('Short label in their words, e.g. "Wakeboarding", "Salsa festival"'),
-      activityType: z.string().min(2).max(40).describe('One lowercase word for the practice, e.g. "wakeboarding", "salsa", "bjj", "climbing", "snowboarding", "handstand"'),
-      observedDate: isoDay.describe('Local day it happened, YYYY-MM-DD'),
-      durationMinutes: z.number().int().min(1).max(1440).optional().describe('Only if they said or it is clear'),
-      perceivedLoad: z.enum(['light', 'moderate', 'hard']).describe('How hard it was, from what they said; your best inference otherwise'),
-      bodyRegions: z.array(z.string().max(30)).max(8).describe('What it worked, snake_case, e.g. ["forearms", "upper_back", "calves"]'),
-      summary: z.string().min(3).max(300).describe('One or two sentences on what happened, about them'),
+      title: z.string().min(2).max(60).describe('In their words, e.g. "Salsa festival"'),
+      activityType: z.string().min(2).max(40).describe('One lowercase word, e.g. "wakeboarding", "bjj"'),
+      observedDate: isoDay,
+      durationMinutes: z.number().int().min(1).max(1440).optional().describe('Only if said or clear'),
+      perceivedLoad: z.enum(['light', 'moderate', 'hard']),
+      bodyRegions: z.array(z.string().max(30)).max(8).describe('snake_case, e.g. ["forearms", "upper_back"]'),
+      summary: z.string().min(3).max(300).describe('One or two sentences about what happened'),
     }),
   });
 }

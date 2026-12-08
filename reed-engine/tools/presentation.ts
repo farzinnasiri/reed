@@ -114,11 +114,11 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'Attached the workout summary card.';
   }, {
     name: 'show_widget',
-    description: 'Attach an app card under your reply: a past workout summary, a weigh-in entry, quick-log presets, or a link to their Map when the reply is about their journeys or focus. These open manual flows; they do not log anything.',
+    description: 'Attach an app card under your reply (opens a manual flow, logs nothing): a past workout summary, a weigh-in entry, quick-log presets, or their Map when the reply is about journeys or focus.',
     schema: z.object({
       kind: z.enum(['session_summary', 'weigh_in', 'quick_log', 'map']),
-      sessionId: z.string().optional().describe('For session_summary: one of the recent ended session ids from the context'),
-      presetKeys: z.array(z.string()).optional().describe('For quick_log: preset keys from the context'),
+      sessionId: z.string().optional().describe('session_summary: a recent ended session id from the context'),
+      presetKeys: z.array(z.string()).optional().describe('quick_log: preset keys from the context'),
     }),
   });
 
@@ -129,17 +129,17 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'A probe card will appear under your reply. Say in a sentence what you cannot see and why this settles it; do not repeat the card.';
   }, {
     name: 'ask_probe',
-    description: 'When their logs cannot settle what is limiting a skill or movement, ask for the cheapest evidence that would change your recommendation, as a card under your reply: camera_markup (a photo they mark up), quick_test (a timed hold, max reps, or one number), choices (2-5 taps), screenshot_import (a screenshot from another app), map_link (have them check their Map). One per reply; it replaces any other card.',
+    description: 'Ask, as a card under your reply, for the cheapest evidence that would change your recommendation when logs cannot settle it. One per reply; replaces any other card.',
     schema: z.object({
       kind: z.enum(['camera_markup', 'quick_test', 'choices', 'screenshot_import', 'map_link']),
-      prompt: z.string().min(3).max(180).describe('The short question or instruction on the card, in your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),
-      why: z.string().max(200).optional().describe('One line on why this settles it'),
-      options: z.array(z.string().min(1).max(48)).min(2).max(5).optional().describe('For choices: 2-5 short options in their words'),
+      prompt: z.string().min(3).max(180).describe('The card\'s instruction in your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),
+      why: z.string().max(200).optional(),
+      options: z.array(z.string().min(1).max(48)).min(2).max(5).optional().describe('choices: 2-5 options in their words'),
       testSpec: z.object({
         mode: z.enum(['timed_hold', 'max_reps', 'number']),
-        label: z.string().min(2).max(48).describe('What they test, e.g. "Hollow body hold"'),
-        unit: z.string().max(16).optional().describe('For number or max_reps: the unit, e.g. "reps", "kg", "cm"'),
-      }).optional().describe('For quick_test'),
+        label: z.string().min(2).max(48).describe('e.g. "Hollow body hold"'),
+        unit: z.string().max(16).optional().describe('e.g. "reps", "kg"'),
+      }).optional().describe('quick_test only'),
     }),
   });
 
@@ -150,7 +150,7 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return `Suggested replies set: ${clean.join(' | ')}`;
   }, {
     name: 'suggest_replies',
-    description: 'Offer 1-3 short replies the person is likely to send next, each under 24 characters, written in their voice. Skip when there is no obvious next message.',
+    description: 'Offer 1-3 replies they are likely to send next, under 24 characters each, in their voice. Skip when there is no obvious next message.',
     schema: z.object({ replies: z.array(z.string()) }),
   });
 
@@ -162,7 +162,7 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'Reaction set.';
   }, {
     name: 'react',
-    description: `React to the person's current message with one emoji, the way a friend would on a real moment: an achievement, a joke, a setback. Most messages need none. One of ${MESSAGE_REACTIONS.join(' ')}.`,
+    description: `React to their message with one emoji on a real moment (an achievement, a joke, a setback). Most need none. One of ${MESSAGE_REACTIONS.join(' ')}.`,
     schema: z.object({ emoji: z.string() }),
   });
 
@@ -173,11 +173,11 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'A suggestion card will appear under your reply.';
   }, {
     name: 'suggest_coaching_change',
-    description: 'Suggest a change to how they asked to be coached (push 0-3 gentle to relentless, language clean/casual/swearing, depth 0-2, warmth 0-2, checkIns 0-2) when their messages clearly show they want something different. Never change it yourself; they accept it.',
+    description: 'Suggest a change to how they asked to be coached (push 0-3, language clean/casual/swearing, depth 0-2, warmth 0-2, checkIns 0-2) when their messages clearly show they want something different. They accept it.',
     schema: z.object({
       setting: z.enum(['push', 'language', 'depth', 'warmth', 'checkIns']),
       value: z.union([z.number().int(), z.string()]),
-      why: z.string().max(160).describe('One sentence, in your voice, saying what you noticed'),
+      why: z.string().max(160).describe('What you noticed, one sentence in your voice'),
     }),
   });
 
@@ -242,20 +242,20 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
     return 'A commitment card will appear under your reply. Say in a sentence why this one and this size; do not repeat the card.';
   }, {
     name: 'propose_commitment',
-    description: `Propose one bounded commitment or challenge as a card they accept with a tap: a finish line, a small dose, dates (at most ${MAX_COMMITMENT_DAYS} days) and reserve skips. Only once they want it and you have the shape (see the commitments-and-challenges skill). At most ${MAX_ACTIVE_COMMITMENTS} run at once. One card per reply; it replaces any other card.`,
+    description: `Propose one bounded commitment or challenge as a card they accept with a tap: finish line, small dose, dates (at most ${MAX_COMMITMENT_DAYS} days, inclusive), reserve skips (default 2). Only once they want it and you have the shape (commitments-and-challenges skill). At most ${MAX_ACTIVE_COMMITMENTS} run at once. Replaces any other card. woop* fields are their WOOP in their words.`,
     schema: z.object({
-      title: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.title).describe('Short name, e.g. "Handstand block"'),
-      finishLine: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.finishLine).describe('What done looks like, in their words, e.g. "8 handstand sessions before the trip"'),
-      dose: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.dose).describe('The small repeatable unit, e.g. "10 minutes of wall holds"'),
-      startsOn: z.string().describe('Local day it starts, YYYY-MM-DD'),
-      endsOn: z.string().describe('Local day it ends, YYYY-MM-DD, inclusive'),
-      targetCount: z.number().int().min(1).max(MAX_TARGET_COUNT).optional().describe('How many doses mark the finish line, when it is a count'),
-      reserveSkips: z.number().int().min(0).max(MAX_RESERVE_SKIPS).optional().describe('Planned days off that keep it whole; default 2'),
-      woopWish: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('What they want, in their words'),
-      woopOutcome: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('What it would feel like or give them'),
-      woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('The inner or practical obstacle they named'),
+      title: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.title).describe('e.g. "Handstand block"'),
+      finishLine: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.finishLine).describe('e.g. "8 handstand sessions before the trip"'),
+      dose: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.dose).describe('e.g. "10 minutes of wall holds"'),
+      startsOn: z.string(),
+      endsOn: z.string(),
+      targetCount: z.number().int().min(1).max(MAX_TARGET_COUNT).optional().describe('Doses that mark the finish line, when it is a count'),
+      reserveSkips: z.number().int().min(0).max(MAX_RESERVE_SKIPS).optional(),
+      woopWish: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
+      woopOutcome: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
+      woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
       woopIfThen: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('"If [obstacle], then I [action]"'),
-      leverUsed: z.enum(COMMITMENT_LEVERS as [CommitmentLever, ...CommitmentLever[]]).optional().describe('The framing you used to pitch it, so you learn what moves them'),
+      leverUsed: z.enum(COMMITMENT_LEVERS as [CommitmentLever, ...CommitmentLever[]]).optional().describe('The framing you pitched it with'),
     }),
   });
 }

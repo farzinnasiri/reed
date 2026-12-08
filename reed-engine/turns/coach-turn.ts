@@ -3,7 +3,8 @@ import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, WORKOUT_LIMITS, t
 import { cleanReply, enforceWordBudget, speak, WORD_BUDGET } from '../agents/voice';
 import type { EnginePorts, RecoveryListener } from '../core/ports';
 import type { TurnContext, TurnResult } from '../core/types';
-import { advanceActiveContext, isActiveContextEmpty } from '../active-context';
+import { advanceActiveContext, isActiveContextEmpty, openSkillNames } from '../active-context';
+import { routeSkill } from '../agents/skill-route';
 import { REED_SKILLS } from '../agents/skills';
 import type { ModelPair } from '../models/resilience';
 import { renderMoment, renderPerson, withMoment } from '../prompts/context';
@@ -44,6 +45,7 @@ type CoachTurnInput = {
   mode?: CoachMode;
 };
 
+const SKILL_NAMES = new Set(REED_SKILLS.map(skill => skill.name));
 const LIMITS: Record<CoachSurface, Limits> = { chat: CHAT_LIMITS, workout: WORKOUT_LIMITS, intake: INTAKE_LIMITS };
 /** Time kept back from thinking for the voice to write the message. */
 const VOICE_RESERVE_MS = 40_000;
@@ -89,6 +91,12 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   const subagents = inWorkout ? [] : [analystSubagent(ports.data, input.models.analyst, thinkingDeadline), researcherSubagent(input.models.researcher, thinkingDeadline)];
   const readSkills: string[] = [];
   const onReadSkill = (name: string) => readSkills.push(name);
+  // Open the skill their words plainly call for, saving the round that would only read it.
+  const mounted = openSkillNames(context.activeContext, context.now);
+  const routedSkill = surface === 'intake' ? null : routeSkill(input.message, SKILL_NAMES, mounted);
+  const routedDocs = REED_SKILLS.filter(skill => skill.name === routedSkill);
+  const openSkills = new Set([...mounted, ...routedDocs.map(skill => skill.name)]);
+  const lastMessage = withMoment(context, input.message, 'Their message', routedDocs);
 
   let text: string;
   let brief: string;
@@ -104,7 +112,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       person,
       history: context.recentMessages,
       timeZone: context.person.timeZone,
-      message: withMoment(context, input.message),
+      message: lastMessage,
       tools,
       subagents,
       models: input.models.voice,
@@ -113,6 +121,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       tracer: input.tracer,
       onRecovery: input.onRecovery,
       onReadSkill,
+      openSkills,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -149,7 +158,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       person,
       history: context.recentMessages,
       timeZone: context.person.timeZone,
-      message: withMoment(context, input.message),
+      message: lastMessage,
       tools,
       subagents,
       models: input.models.thinker,
@@ -158,6 +167,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       tracer: input.tracer,
       onRecovery: input.onRecovery,
       onReadSkill,
+      openSkills,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -219,6 +229,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
+    routed_skill: routedSkill,
     mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });

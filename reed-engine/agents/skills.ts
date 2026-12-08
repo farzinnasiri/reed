@@ -31,11 +31,16 @@ export function skillsIndex(skills: Skill[]) {
   ].join('\n');
 }
 
-/** `onRead` hears each skill actually opened, so the turn can keep it mounted for the next few. */
-export function readSkillTool(skills: Skill[], onRead?: (name: string) => void) {
+/**
+ * `onRead` hears each skill actually opened, so the turn can keep it mounted for the next few.
+ * A skill already open in the last message is not sent again: re-reading it is a whole skill's
+ * tokens on every later round of the turn.
+ */
+export function readSkillTool(skills: Skill[], onRead?: (name: string) => void, alreadyOpen: ReadonlySet<string> = new Set()) {
   return tool(({ name }) => {
     const skill = skills.find(item => item.name === name);
     if (skill) onRead?.(skill.name);
+    if (skill && alreadyOpen.has(skill.name)) return `"${skill.name}" is already open in your instructions above; use it from there.`;
     return skill ? skill.content : `No skill "${name}". Available: ${skills.map(item => item.name).join(', ')}.`;
   }, {
     name: 'read_skill',

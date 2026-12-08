@@ -94,6 +94,12 @@ export function advanceActiveContext(
   return { topic, mountedSkills, established, openQuestions, updatedAt: now };
 }
 
+/** The skills already open in the thinker's last message (mounted and not stale). */
+export function openSkillNames(activeContext: ActiveContext | null | undefined, now: number): Set<string> {
+  if (!activeContext || isStale(activeContext, now)) return new Set();
+  return new Set(activeContext.mountedSkills.map(skill => skill.name));
+}
+
 /** The context as the thinker reads it, just before the moment. Empty when there is nothing to carry. */
 export function renderActiveContext(activeContext: ActiveContext | null | undefined, skills: readonly SkillDoc[], now: number): string {
   if (!activeContext || isStale(activeContext, now) || isActiveContextEmpty(activeContext)) return '';

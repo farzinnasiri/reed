@@ -1,5 +1,5 @@
 import { renderActiveContext } from '../active-context';
-import { REED_SKILLS } from '../agents/skills';
+import { REED_SKILLS, type SkillDoc } from '../agents/skills';
 import { formatCommitmentsForPrompt } from '../commitments';
 import type { MemoryNote, PersonMemory, TurnContext } from '../core/types';
 import { agreementSection } from './agreement';
@@ -158,9 +158,10 @@ export function renderMoment(context: TurnContext) {
  * then what they said (or the task, when nobody spoke). The active context and its mounted skills
  * go here rather than in the system prompt, so the cached prefix stays the same across turns.
  */
-export function withMoment(context: TurnContext, message: string, label = 'Their message') {
+export function withMoment(context: TurnContext, message: string, label = 'Their message', opened: readonly SkillDoc[] = []) {
   const active = renderActiveContext(context.activeContext, REED_SKILLS, context.now);
-  return `${active ? `${active}\n\n` : ''}${renderMoment(context)}\n\n# ${label}\n${message}`;
+  const routed = opened.map(doc => `## Skill opened for this message: ${doc.name}\nTheir words point to this one, so it is open already; no need to call read_skill for it.\n\n${doc.content.trim()}`);
+  return [active, ...routed, renderMoment(context), `# ${label}\n${message}`].filter(Boolean).join('\n\n');
 }
 
 function continuity(context: TurnContext) {

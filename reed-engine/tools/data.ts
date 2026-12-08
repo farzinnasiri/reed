@@ -6,8 +6,11 @@ import { calculate } from './calculate';
 // Read-only access to the person's training data. The model never writes queries; it picks
 // a tool and a date range, and the port returns bounded, already-formatted JSON.
 
-const MAX_TOOL_OUTPUT = 14_000;
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD in the person\'s local calendar');
+// Every round of a turn resends what earlier tools returned, so a large output is paid for again
+// and again. Pages and narrower ranges are cheaper than one huge answer.
+const MAX_TOOL_OUTPUT = 10_000;
+// The thinker's instructions say once that dates are YYYY-MM-DD in their local calendar.
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const range = { from: isoDate, to: isoDate };
 
 function toolOutput(value: unknown) {
@@ -32,12 +35,12 @@ export function dataTools(data: TrainingDataPort) {
   return [
     tool(input => safely(() => data.summarize(input)), {
       name: 'training_summary',
-      description: 'Overview of a period: sessions, logged sets, main exercises, work focus and session notes. Start here for "how did my week/month go".',
+      description: 'Overview of a period: sessions, sets, main exercises, focus and session notes. Start here for "how did my week go".',
       schema: z.object(range),
     }),
     tool(input => safely(() => data.listSessions({ range: { from: input.from, to: input.to }, limit: input.limit ?? 20, cursor: input.cursor })), {
       name: 'list_sessions',
-      description: 'Ended workouts in a period, newest first: start time, duration, exercises, set counts and notes. Paged with cursor.',
+      description: 'Ended workouts in a period, newest first: time, duration, exercises, set counts, notes. Paged.',
       schema: z.object({ ...range, limit: z.number().int().min(1).max(50).optional(), cursor: z.string().nullable().optional() }),
     }),
     tool(input => safely(() => data.getSession(input.sessionId)), {
@@ -47,10 +50,10 @@ export function dataTools(data: TrainingDataPort) {
     }),
     tool(input => safely(() => data.listSets({ range: { from: input.from, to: input.to }, exercise: input.exercise, includeWarmups: input.includeWarmups ?? false, limit: input.limit ?? 100, cursor: input.cursor })), {
       name: 'list_sets',
-      description: 'Raw logged sets, one row per set, oldest first, optionally for one exercise. A page can hold fewer rows than the limit; keep paging while nextCursor is not null. Use for your own analysis when the fixed analyses do not answer the question. Paged with cursor.',
+      description: 'Raw logged sets, oldest first, optionally for one exercise, for your own analysis when analyze_training does not answer it. Keep paging while nextCursor is not null.',
       schema: z.object({
         ...range,
-        exercise: z.string().optional().describe('Exercise name to filter by'),
+        exercise: z.string().optional(),
         includeWarmups: z.boolean().optional(),
         limit: z.number().int().min(1).max(300).optional(),
         cursor: z.string().nullable().optional(),
@@ -59,23 +62,20 @@ export function dataTools(data: TrainingDataPort) {
     tool(input => safely(() => data.analyze({ metric: input.metric, range: { from: input.from, to: input.to }, exercise: input.exercise })), {
       name: 'analyze_training',
       description: [
-        'Deterministic analyses computed in code over a period. Very long periods are read from the most recent data back; the result says when it stopped.',
-        'weekly_load: sessions, sets, hard sets and minutes per week;',
-        'session_times: when sessions start (hour of day, weekday) and how regular that is;',
-        'intensity_by_set_order: within each exercise, how load and effort change from its first to its last sets (e.g. starting heavy then fading);',
-        'exercise_frequency: how often each exercise appears;',
-        'consistency: active days per week, gaps and streaks;',
-        'personal_records: best performances and when they happened.',
+        'Analyses computed in code over a period (long periods are read newest first; the result says where it stopped).',
+        'weekly_load: sessions, sets, hard sets, minutes per week. session_times: when sessions start and how regular.',
+        'intensity_by_set_order: how load and effort change from first to last sets of each exercise.',
+        'exercise_frequency. consistency: active days per week, gaps, streaks. personal_records: bests and when.',
       ].join(' '),
       schema: z.object({
         metric: z.enum(['weekly_load', 'session_times', 'intensity_by_set_order', 'exercise_frequency', 'consistency', 'personal_records']),
         ...range,
-        exercise: z.string().optional().describe('Limit to one exercise where it makes sense'),
+        exercise: z.string().optional(),
       }),
     }),
     tool(input => safely(() => data.exerciseHistory({ exercise: input.exercise, range: { from: input.from, to: input.to } })), {
       name: 'exercise_history',
-      description: 'How one exercise has gone over a period: exposures, best set, heaviest load, recent sets.',
+      description: 'One exercise over a period: exposures, best set, heaviest load, recent sets.',
       schema: z.object({ exercise: z.string(), ...range }),
     }),
     tool(input => safely(() => data.bodyweight(input)), {
@@ -85,7 +85,7 @@ export function dataTools(data: TrainingDataPort) {
     }),
     tool(input => safely(() => data.goals(input.status ?? 'active')), {
       name: 'training_goals',
-      description: 'What the person is working toward, counted from their logs: the number each journey tracks and commitments that count themselves, with progress.',
+      description: 'What they are working toward, counted from their logs: journey numbers and self-counting commitments, with progress.',
       schema: z.object({ status: z.enum(['all', 'active', 'completed', 'missed', 'archived']).optional() }),
     }),
     tool(input => safely(() => data.searchExercises(input.query, input.limit ?? 8)), {
@@ -101,7 +101,7 @@ export function dataTools(data: TrainingDataPort) {
       }
     }, {
       name: 'calculate',
-      description: 'Exact arithmetic. Supports + - * / ^ %, parentheses and sum, avg, median, min, max, stdev, round(x, digits), pct(part, total), e1rm(load, reps). Use it for any number you will state.',
+      description: 'Exact arithmetic for any number you will state: + - * / ^ %, parentheses, sum, avg, median, min, max, stdev, round(x, digits), pct(part, total), e1rm(load, reps).',
       schema: z.object({ expression: z.string() }),
     }),
   ];
