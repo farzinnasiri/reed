@@ -51,7 +51,7 @@ Read [README.md](README.md) for the working flow and [docs/ios-testing.md](docs/
 2. All real app content is auth-gated. Unauthenticated users see only auth or config shells.
 3. Expo is the only client, including the static web export on Vercel. Use `EXPO_PUBLIC_*` variables; `NEXT_PUBLIC_*` values configure nothing.
 4. Android is the primary target; every screen must work at phone width.
-5. Tokens (colour, type, radius, spacing) live in `design/system.ts` and are documented in `DESIGN.md`; add a token there first. Surfaces are solid and dark: no glass, blur, shadows or light theme.
+5. Tokens (colour, type, radius, spacing) live in `design/system.ts` and are documented in `DESIGN.md`; add a token there first. Content surfaces are solid and dark; floating chrome may use subtle dark liquid glass via `GlassSurface` (`components/ui/glass-surface.tsx`, `expo-glass-effect`) with a calm dark fallback. No blur, shadows or light theme.
 6. Motion lives in `design/motion.ts`, haptics in `design/haptics.ts`, sounds in `design/sounds.ts`. No per-screen springs or easing, raw `LayoutAnimation`, direct `expo-haptics` or sound calls in UI. Voice recording keeps its own `expo-audio` path.
 7. Less chrome: no eyebrow + big title + subtitle formula, no pills or cards around every row. Containers only when they mean something.
 8. One visible scene per level in `SignedInShell` and `WorkoutSurface`; no hand-rolled overlapping full-screen transitions.
@@ -63,9 +63,11 @@ Read [README.md](README.md) for the working flow and [docs/ios-testing.md](docs/
 ## Traps (things that look wrong or will bite you)
 
 ### Bottom sheets (gorhom)
-- A config with `duration` is treated as timing and ignores springs: `components/ui/reed-sheet.tsx` passes a plain damping/stiffness spring (`SHEET_SPRING`).
-- Calling modal `dismiss()` again after `onDismiss` leaves it stuck in DISMISSING and later `present()` renders nothing. `ReedSheet` guards repeat dismissals; the permission presenter also queues a cancel that arrives before the opening detent settles.
+- A config with `duration` is treated as timing and ignores springs: `components/ui/reed-sheet.tsx` passes a plain damping/stiffness spring (`SHEET_SPRING`, `SHEET_EXIT_SPRING`).
+- Open/close state lives in `components/ui/reed-sheet-lifecycle.ts` (tested in `tests/glass-and-sheets.test.ts`). It exists because of three gorhom behaviours: `dismiss()` after `onDismiss` leaves the modal stuck in DISMISSING (a later `present()` renders nothing); `present()` waits a frame, so a close in that frame is silently dropped and the sheet opens anyway; and `dismiss()` is a forced close that ignores a reopen and then reports `onDismiss`. `ReedSheet` therefore closes with `close()` (interruptible), holds an early close until the sheet shows, and replays a reopen instead of reporting a dismissal. Never call gorhom's `dismiss`/`close` directly; go through the ref or `open`. The scrim uses the same path (`pressBehavior="none"` plus a press layer). The permission presenter still queues its own early cancel; leave it.
 - A closing animation can finish after the sheet reopened: check the current open state before unmounting in that callback.
+- Start sheet content with `ReedSheetHeader`/`ReedSheetCloseButton` (`components/ui/reed-sheet-header.tsx`). Tests that mock `@/components/ui/reed-sheet` must mock `reed-sheet-header` too (see `tests/speech-notes.test.ts`).
+- `expo-glass-effect` is a native module: a development client built before it was added has no `ExpoGlassEffect`, and importing it on iOS throws at load. `GlassSurface` requires it lazily on iOS inside a try; never import it at the top of a file. A rebuilt dev client is needed to see real glass.
 - Its list hook crashes on web with more than two style entries: flatten content-container styles. Its web `BottomSheetView` is absolutely positioned; fixed sheets need an explicit viewport-derived height.
 - `BottomSheetTextInput` throws on web blur: use `ReedSheetTextInput` (a test enforces it). Use `bareInputStyle` from `components/ui/focus.ts` for bare inputs (`outlineWidth: 0` does nothing on web).
 - A sheet must not change height while open (re-layout mid-animation looks broken). Use one height and fade content, or several resting heights laid out at the tallest.

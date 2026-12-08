@@ -5,6 +5,7 @@ import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
+import { ReedSheetCloseButton, ReedSheetHeader } from '@/components/ui/reed-sheet-header';
 import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
@@ -87,28 +88,30 @@ function NotesBody({ initialNotes, sessionId, isSaving, onClose, onSave }: Omit<
   }
 
   return (
-    <View style={{ gap: theme.spacing.md, paddingTop: theme.spacing.xs }}>
-      <View style={styles.header}>
-        <ReedText style={styles.title} variant="title">Session notes</ReedText>
-        {isDictationSupported() ? <ReedIconButton
-          accessibilityLabel={isListening ? 'Stop note dictation' : 'Start note dictation'}
-          disabled={isSaving || (!isListening && !speechState.canStart)}
-          onPress={handleVoicePress}
-          variant="ghost"
-        >
-          <View style={styles.voiceButtonContent}>
-            <Ionicons
-              color={String(isListening ? theme.colors.accentInk : theme.colors.inkSecondary)}
-              name={isListening ? 'stop' : 'mic-outline'}
-              size={22}
-            />
-            {isListening ? <VoiceButtonMeter level={speechState.voiceLevel} /> : null}
-          </View>
-        </ReedIconButton> : null}
-        <ReedIconButton accessibilityLabel="Close session notes" onPress={() => { void stopVoice().then(onClose); }} variant="ghost">
-          <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
-        </ReedIconButton>
-      </View>
+    <View style={{ gap: theme.spacing.md }}>
+      <ReedSheetHeader
+        title="Session notes"
+        trailing={(
+          <>
+            {isDictationSupported() ? <ReedIconButton
+              accessibilityLabel={isListening ? 'Stop note dictation' : 'Start note dictation'}
+              disabled={isSaving || (!isListening && !speechState.canStart)}
+              onPress={handleVoicePress}
+              variant="ghost"
+            >
+              <View style={styles.voiceButtonContent}>
+                <Ionicons
+                  color={String(isListening ? theme.colors.accentInk : theme.colors.inkSecondary)}
+                  name={isListening ? 'stop' : 'mic-outline'}
+                  size={22}
+                />
+                {isListening ? <VoiceButtonMeter level={speechState.voiceLevel} /> : null}
+              </View>
+            </ReedIconButton> : null}
+            <ReedSheetCloseButton accessibilityLabel="Close session notes" onPress={() => { void stopVoice().then(onClose); }} />
+          </>
+        )}
+      />
 
       <View style={[styles.inputShell, { backgroundColor: theme.colors.surfaceRaised }]}>
         <ReedSheetTextInput
@@ -161,14 +164,6 @@ function VoiceButtonMeter({ level }: { level: number }) {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 4,
-  },
-  title: {
-    flex: 1,
-  },
   counter: {
     bottom: 10,
     position: 'absolute',

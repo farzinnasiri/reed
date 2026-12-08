@@ -15,7 +15,8 @@ import { reedMotion, reedSprings } from '@/design/motion';
 import { criticalSpring } from '@/design/sheet-spring';
 import { useReedTheme } from '@/design/provider';
 import { useStageRecedeProgress } from '@/design/stage-recede';
-import { reedSessionMetrics } from '@/design/system';
+import { reedSessionMetrics, reedSheetMetrics } from '@/design/system';
+import { createSheetLifecycle, type SheetLifecycle } from './reed-sheet-lifecycle';
 
 type ReedSheetProps = {
   children: ReactNode;
@@ -50,6 +51,9 @@ type ReedSheetProps = {
 // `reedSprings.sheet` (450ms, dampingRatio 1) as plain physics: gorhom treats any config that has
 // `duration` as a timing animation, so the duration-based token cannot be passed to it.
 const SHEET_SPRING = criticalSpring(reedSprings.sheet.duration);
+// A close we start (close button, scrim, Back, `open` going false) is the system answering a tap:
+// a little quicker than the arrival. A drag keeps gorhom's own release, which carries the finger.
+const SHEET_EXIT_SPRING = criticalSpring(reedSprings.sheetExit.duration);
 
 // Reduce Motion: place the sheet immediately, then fade it. Dismiss waits for the fade before
 // unmounting the modal, so gorhom cannot turn it into a slide or an abrupt disappearance.
@@ -62,7 +66,11 @@ const SHEET_REDUCED_MOTION = {
  * The bottom sheet: `sheet` colour, 36 top radius, grabber, scrim, spring, keyboard handling,
  * dynamic height and the Android back button (Escape on web). Present it with `ref.current?.present()`; it needs
  * `BottomSheetModalProvider` above it. If a `StageRecedeProvider` is mounted, opening the sheet
- * recedes the stage.
+ * recedes the stage. Start its content with `ReedSheetHeader` (`./reed-sheet-header`).
+ *
+ * Opening and closing go through `createSheetLifecycle` (see `./reed-sheet-lifecycle`): repeat
+ * closes are ignored, a close asked for before the sheet appears waits for it, and reopening while
+ * it closes brings it back up instead of reporting a dismissal.
  */
 export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollable = false, conversation = false, heightFraction, onBack, onSnapIndexChange, position, snapIndex }: ReedSheetProps) {
   const { theme } = useReedTheme();
@@ -80,10 +88,9 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
   const sheetRef = useRef<BottomSheetModal | null>(null);
   const restingIndex = useRef(snapIndex ?? 0);
   const handleRef = useRef<BottomSheetModal | null>(null);
-  const wasPresented = useRef(false);
-  // A visible-prop cleanup often follows gorhom's onDismiss. Dismissing again at that point
-  // leaves its internal status as DISMISSING, so a later present never renders the portal.
-  const phaseRef = useRef<'closed' | 'open' | 'closing'>('closed');
+  // Read by the lifecycle driver, which is created once.
+  const reduceMotionRef = useRef(reduceMotion);
+  useEffect(() => { reduceMotionRef.current = reduceMotion; }, [reduceMotion]);
 
   useAnimatedReaction(
     () => ({ index: animatedIndex.value, opacity: opacity.value }),
@@ -94,28 +101,45 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
     },
   );
   const fadeStyle = useAnimatedStyle(() => ({ opacity: reduceMotion ? opacity.value : 1 }));
-  const finishDismiss = useCallback(() => sheetRef.current?.dismiss(SHEET_REDUCED_MOTION), []);
-  const dismissSheet = useCallback((configs?: Parameters<BottomSheetModal['dismiss']>[0]) => {
-    if (phaseRef.current !== 'open') return;
-    phaseRef.current = 'closing';
-    if (!reduceMotion) {
-      sheetRef.current?.dismiss(configs);
-      return;
-    }
-    opacity.value = withTiming(0, { duration: reedMotion.durations.standard, reduceMotion: ReduceMotion.Never }, finished => {
-      if (finished) scheduleOnRN(finishDismiss);
+  // Created on first use (an effect or a handler, never render) and kept for the sheet's life.
+  const lifecycleRef = useRef<SheetLifecycle | null>(null);
+  const lifecycle = useCallback((): SheetLifecycle => {
+    if (lifecycleRef.current) return lifecycleRef.current;
+    // The fade can finish in the frame a reopen arrives; only a sheet still closing drops out.
+    const finishFade = () => {
+      if (created.phase === 'closing') sheetRef.current?.close(SHEET_REDUCED_MOTION);
+    };
+    const created = createSheetLifecycle({
+      present: () => {
+        if (reduceMotionRef.current && animatedIndex.value >= 0) {
+          // Reopened during the Reduce Motion fade: gorhom never left its height, so fade back.
+          opacity.value = withTiming(1, { duration: reedMotion.durations.standard, reduceMotion: ReduceMotion.Never });
+          created.shown();
+          return;
+        }
+        opacity.value = reduceMotionRef.current ? 0 : 1;
+        sheetRef.current?.present();
+      },
+      close: () => {
+        if (!reduceMotionRef.current) {
+          sheetRef.current?.close(SHEET_EXIT_SPRING);
+          return;
+        }
+        opacity.value = withTiming(0, { duration: reedMotion.durations.standard, reduceMotion: ReduceMotion.Never }, finished => {
+          if (finished) scheduleOnRN(finishFade);
+        });
+      },
     });
-  }, [finishDismiss, opacity, reduceMotion]);
+    lifecycleRef.current = created;
+    return created;
+  }, [animatedIndex, opacity]);
+  const dismissSheet = useCallback(() => lifecycle().dismiss(), [lifecycle]);
 
   useEffect(() => {
     if (open === undefined) return;
-    if (open) {
-      wasPresented.current = true;
-      handleRef.current?.present();
-    } else if (wasPresented.current) {
-      handleRef.current?.dismiss();
-    }
-  }, [open]);
+    if (open) lifecycle().present();
+    else lifecycle().dismiss();
+  }, [lifecycle, open]);
 
   // Move to the requested height. The sheet reports where it came to rest, so a request for the
   // height it is already at (or just dragged to) does nothing.
@@ -155,14 +179,11 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
   const setRefs = useCallback(
     (instance: BottomSheetModal | null) => {
       sheetRef.current = instance;
+      // Callers present and dismiss through the lifecycle, never gorhom directly.
       const handle: BottomSheetModal | null = instance ? {
         ...instance,
-        dismiss: dismissSheet,
-        present: (...args: Parameters<BottomSheetModal['present']>) => {
-          phaseRef.current = 'open';
-          opacity.value = reduceMotion ? 0 : 1;
-          instance.present(...args);
-        },
+        dismiss: () => lifecycle().dismiss(),
+        present: () => lifecycle().present(),
       } : null;
       handleRef.current = handle;
       if (typeof ref === 'function') {
@@ -171,25 +192,31 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
         ref.current = handle;
       }
     },
-    [dismissSheet, opacity, reduceMotion, ref],
+    [lifecycle, ref],
   );
 
+  // The scrim closes through the lifecycle too (gorhom's own press-to-close would bypass it).
+  const closeButton = useCallback(
+    () => <Pressable accessibilityRole="button" accessibilityLabel="Close sheet" onPress={dismissSheet} style={StyleSheet.absoluteFill} />,
+    [dismissSheet],
+  );
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => reduceMotion ? (
-      <Animated.View style={[props.style, { backgroundColor: theme.colors.scrim }, fadeStyle]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close sheet" onPress={() => dismissSheet()} style={StyleSheet.absoluteFill} />
-      </Animated.View>
+      <Animated.View style={[props.style, { backgroundColor: theme.colors.scrim }, fadeStyle]}>{closeButton()}</Animated.View>
     ) : (
       <BottomSheetBackdrop
         {...props}
+        accessible={false}
         appearsOnIndex={0}
         disappearsOnIndex={-1}
         opacity={1}
-        pressBehavior="close"
+        pressBehavior="none"
         style={[props.style, { backgroundColor: theme.colors.scrim }]}
-      />
+      >
+        {closeButton()}
+      </BottomSheetBackdrop>
     ),
-    [dismissSheet, fadeStyle, reduceMotion, theme.colors.scrim],
+    [closeButton, fadeStyle, reduceMotion, theme.colors.scrim],
   );
 
   const contentStyle = {
@@ -217,18 +244,24 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
       handleIndicatorStyle={{
         backgroundColor: theme.colors.surfaceHigh,
         borderRadius: theme.radii.pill,
-        height: 5,
-        width: 38,
+        height: reedSheetMetrics.grabberHeight,
+        width: reedSheetMetrics.grabberWidth,
       }}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       onAnimate={(_from, to) => {
         setIsOpen(to >= 0);
-        if (to < 0) onClosing?.();
+        if (to >= 0) {
+          lifecycle().shown();
+        } else {
+          lifecycle().hiding();
+          onClosing?.();
+        }
       }}
       onChange={index => {
         setIsOpen(index >= 0);
         if (index >= 0) {
+          lifecycle().shown();
           restingIndex.current = index;
           onSnapIndexChange?.(index);
         }
@@ -237,8 +270,10 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
           : 0;
       }}
       onDismiss={() => {
-        phaseRef.current = 'closed';
-        onDismiss?.();
+        // Reopened after gorhom was already past the point of coming back: show it again (once
+        // gorhom has unmounted) rather than telling the parent it closed.
+        if (lifecycle().dismissed() === 'reopen') requestAnimationFrame(() => lifecycle().present());
+        else onDismiss?.();
       }}
       ref={setRefs}
       style={fadeStyle}

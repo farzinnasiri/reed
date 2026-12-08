@@ -1,34 +1,47 @@
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { useEffect, useState, type ComponentType } from 'react';
+import { AccessibilityInfo, Platform, StyleSheet, type ViewProps } from 'react-native';
 import { reedMotion } from '@/design/motion';
 import { withColorAlpha } from '@/design/system';
 
+type WorkoutGlassViewComponent = ComponentType<ViewProps & {
+  colorScheme?: 'auto' | 'light' | 'dark';
+  glassEffectStyle?: 'clear' | 'regular' | 'none' | { style: 'clear' | 'regular' | 'none'; animate?: boolean; animationDuration?: number };
+  tintColor?: string;
+}>;
+
 /**
- * Liquid Glass for the floating workout chrome only (the session strip). iOS 26+ draws a dark-tinted glass
- * pill; everywhere else (web, Android, older iOS, iOS 26 betas without the API) the strip keeps its solid
- * fill. Cards, set rows and the recap stay solid, so numbers read cleanly mid-workout.
+ * Liquid Glass for the floating workout chrome only (the session strip). Loaded lazily so a dev
+ * client built before `expo-glass-effect` was added falls back to the solid fill without crashing.
  */
-const glassSupported = (() => {
-  if (Platform.OS !== 'ios') return false;
+function loadWorkoutGlassView(): WorkoutGlassViewComponent | null {
+  if (Platform.OS !== 'ios') return null;
   try {
-    return isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+    const nativeModules = (globalThis as { expo?: { modules?: Record<string, unknown> } }).expo?.modules;
+    if (!nativeModules?.ExpoGlassEffect) return null;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const glass = require('expo-glass-effect') as typeof import('expo-glass-effect');
+    return glass.isLiquidGlassAvailable() && glass.isGlassEffectAPIAvailable()
+      ? glass.GlassView as unknown as WorkoutGlassViewComponent
+      : null;
   } catch {
-    return false;
+    return null;
   }
-})();
+}
+
+const NativeGlassView = loadWorkoutGlassView();
 
 /** Glass is on where the device supports it, and off while Reduce Transparency is on. */
 export function useWorkoutChromeGlass() {
+  const available = NativeGlassView !== null;
   const [reduceTransparency, setReduceTransparency] = useState(false);
   useEffect(() => {
-    if (!glassSupported) return;
+    if (!available) return;
     let mounted = true;
-    void AccessibilityInfo.isReduceTransparencyEnabled().then(value => { if (mounted) setReduceTransparency(value); });
+    void AccessibilityInfo.isReduceTransparencyEnabled().then(value => { if (mounted) setReduceTransparency(value); }).catch(() => {});
     const subscription = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setReduceTransparency);
     return () => { mounted = false; subscription.remove(); };
-  }, []);
-  return glassSupported && !reduceTransparency;
+  }, [available]);
+  return available && !reduceTransparency;
 }
 
 // The solid fill shows through this much, so the glass stays dark and the strip's text keeps its contrast.
@@ -48,8 +61,9 @@ export function WorkoutChromeGlass({
   hidden?: boolean;
   radius: number;
 }) {
+  if (!NativeGlassView) return null;
   return (
-    <GlassView
+    <NativeGlassView
       colorScheme="dark"
       glassEffectStyle={{
         style: hidden ? 'none' : 'regular',

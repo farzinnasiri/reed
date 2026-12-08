@@ -15,6 +15,7 @@ test('session notes clear their recovered draft only after an explicit successfu
     'react-native': { Platform: { OS: 'ios' }, StyleSheet: { create: (value: unknown) => value }, View: container },
     '@/components/ui/focus': { bareInputStyle: {}, blurActiveElementOnWeb() {} },
     '@/components/ui/reed-sheet': { ReedSheet: container },
+    '@/components/ui/reed-sheet-header': { ReedSheetHeader: ({ title }: { title: ReactNode }) => createElement('div', null, title), ReedSheetCloseButton: () => null },
     '@/components/ui/reed-text': { ReedText: container },
     '@/components/ui/reed-icon-button': { ReedIconButton: () => null },
     '@/components/ui/reed-sheet-input': { ReedSheetTextInput: ({ onChangeText }: { onChangeText: (text: string) => void }) => { change = onChangeText; return null; } },

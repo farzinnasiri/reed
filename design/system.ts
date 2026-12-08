@@ -55,6 +55,9 @@ export const reedProfileMetrics = { maxWidth: 640, detailFraction: .88, avatar: 
 // session's hero. `drawn`: the one size it is drawn at, then scaled down to wherever it is.
 export const reedSessionMetrics = { panelPeekFraction: .56, panelPeekMin: 280, panelPeekBase: 180, panelGlanceBody: 190, panelFullBase: 400, panelExerciseRow: 64, panelSetRow: 44, dock: 88, exerciseDock: 128, compactExerciseDock: 96, compactHeight: 740, recap: 96, drawn: 96, hit: 44, sheetMascot: 56, sheetFraction: 0.88, handle: 24 } as const;
 
+// Every ReedSheet: grabber, the header row and its close button (a 32px glass circle in a 44px target).
+export const reedSheetMetrics = { grabberWidth: 38, grabberHeight: 5, headerMinHeight: 44, close: 32, closeIcon: 18, hit: 44 } as const;
+
 export const reedWorkoutReviewMetrics = {
   artwork: 64, swipeAction: 88, wheelRow: 44, wheelRows: 5,
 } as const;
@@ -129,6 +132,10 @@ const reedColors = {
   line: 'rgba(255, 240, 220, 0.07)',
   lineStrong: 'rgba(255, 240, 220, 0.14)',
   scrim: 'rgba(6, 5, 4, 0.5)',
+  // Floating chrome only (`GlassSurface`). The tint keeps iOS Liquid Glass warm and dark instead of
+  // stock bright glass; the border is the hairline its solid fallback draws on Android and web.
+  glassTint: 'rgba(26, 24, 22, 0.6)',
+  glassBorder: 'rgba(255, 240, 220, 0.1)',
 } as const satisfies Record<string, ColorValue>;
 
 export const reedFonts = {

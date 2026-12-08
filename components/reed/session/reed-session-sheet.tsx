@@ -4,7 +4,7 @@ import { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReedSheet } from "@/components/ui/reed-sheet";
-import { ReedIconButton } from "@/components/ui/reed-icon-button";
+import { ReedSheetCloseButton } from "@/components/ui/reed-sheet-header";
 import { ReedText } from "@/components/ui/reed-text";
 import { QuickLogSheet } from "@/components/home/quick-log-sheet";
 import { appViewRoutes, workoutRouteForIntent } from "@/components/home/app-routes";
@@ -66,13 +66,10 @@ export function ReedSessionSheet({
   const sheet = useRef<BottomSheetModal>(null);
   const active = usePresenceActivity();
   const { drive: driveMascot, sheetPosition } = useSessionMascotBridge();
-  useEffect(() => {
-    if (open) sheet.current?.present();
-    else sheet.current?.dismiss();
-  }, [open]);
   return (
     <ReedSheet
       ref={sheet}
+      open={open}
       conversation
       position={sheetPosition}
       onClosing={onClosing}
@@ -304,13 +301,7 @@ function SessionConversation({
           {presence.hint ? (
             <View style={{ flex: 1, minWidth: 0 }}><PendingStatus text={presence.hint} /></View>
           ) : null}
-          <ReedIconButton
-            accessibilityLabel="Close Reed"
-            onPress={close}
-            shape="pill"
-          >
-            <ReedText tone="secondary">×</ReedText>
-          </ReedIconButton>
+          <ReedSheetCloseButton accessibilityLabel="Close Reed" onPress={close} />
         </View>
         {context?.whisper ? (
           <ReedText

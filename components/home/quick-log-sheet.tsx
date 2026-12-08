@@ -5,11 +5,10 @@ import { analytics } from '@/lib/analytics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
+import { ReedSheetCloseButton, ReedSheetHeader, useSheetFooterInset } from '@/components/ui/reed-sheet-header';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedInput } from '@/components/ui/reed-input';
 import { ReedText } from '@/components/ui/reed-text';
@@ -55,7 +54,7 @@ const quickValuesByPreset: Record<string, { distance?: number[]; duration?: numb
 
 export function QuickLogSheet({ onClose, presetKey = null, visible }: QuickLogSheetProps) {
   const { theme } = useReedTheme();
-  const insets = useSafeAreaInsets();
+  const footerInset = useSheetFooterInset();
   const [cachedPresets, setCachedPresets] = useState<QuickLogPreset[] | null>(null);
   const [shouldFetchPresets, setShouldFetchPresets] = useState(false);
   const fetchedPresets = useQuery(api.quickLogs.listPresets, visible && shouldFetchPresets ? {} : 'skip');
@@ -196,17 +195,12 @@ export function QuickLogSheet({ onClose, presetKey = null, visible }: QuickLogSh
   return (
     <ReedSheet heightFraction={SHEET_FRACTION} onDismiss={onClose} open={visible}>
       <View style={styles.sheet}>
-        <View style={[styles.sheetHeader, { paddingHorizontal: theme.spacing.gutter }]}>
-          <View style={styles.titleBlock}>
-            <ReedText variant="title">Quick log</ReedText>
-            <ReedText tone="muted" variant="caption">
-              Capture one activity. No workout session created.
-            </ReedText>
-          </View>
-          <ReedIconButton accessibilityLabel="Close quick log" onPress={onClose} variant="ghost">
-            <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
-          </ReedIconButton>
-        </View>
+        <ReedSheetHeader
+          inset
+          subtitle="Capture one activity. No workout session created."
+          title="Quick log"
+          trailing={<ReedSheetCloseButton accessibilityLabel="Close quick log" onPress={onClose} />}
+        />
 
         {selectedPreset ? (
           <>
@@ -298,7 +292,7 @@ export function QuickLogSheet({ onClose, presetKey = null, visible }: QuickLogSh
               ) : null}
             </BottomSheetScrollView>
 
-            <View style={[styles.formFooter, { paddingBottom: insets.bottom + theme.spacing.md, paddingHorizontal: theme.spacing.gutter }]}>
+            <View style={[styles.formFooter, { paddingBottom: footerInset, paddingHorizontal: theme.spacing.gutter }]}>
               {errorMessage ? <ReedText accessibilityLiveRegion="polite" tone="danger" variant="caption">{errorMessage}</ReedText> : null}
               <ReedButton hapticTap disabled={!canSave || isSaving} label={isSaving ? 'Saving...' : 'Save'} onPress={() => void handleSave()} />
             </View>
@@ -310,7 +304,7 @@ export function QuickLogSheet({ onClose, presetKey = null, visible }: QuickLogSh
           </View>
         ) : (
           <BottomSheetScrollView
-            contentContainerStyle={[styles.presetScrollContent, { paddingBottom: insets.bottom + theme.spacing.md, paddingHorizontal: theme.spacing.gutter }]}
+            contentContainerStyle={[styles.presetScrollContent, { paddingBottom: footerInset, paddingHorizontal: theme.spacing.gutter }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             style={styles.scroll}
@@ -446,17 +440,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 12,
     minHeight: 0,
-  },
-  sheetHeader: {
-    alignItems: 'flex-start',
-    flexDirection: 'row',
-    gap: 16,
-    justifyContent: 'space-between',
-  },
-  titleBlock: {
-    flex: 1,
-    gap: 4,
-    paddingTop: 4,
   },
   loadingRow: {
     alignItems: 'center',

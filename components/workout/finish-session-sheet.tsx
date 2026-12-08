@@ -5,6 +5,7 @@ import { WorkoutPhoto } from './workout-photo';
 import { StyleSheet, View } from 'react-native';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
+import { ReedSheetHeader } from '@/components/ui/reed-sheet-header';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
@@ -64,16 +65,14 @@ function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWo
 
   return (
     <View style={styles.root}>
-      <View style={styles.copy}>
-        <ReedText variant="title">{isEmpty ? 'Close session?' : 'Finish workout?'}</ReedText>
-        <ReedText tone="muted">
-          {isEmpty
-            ? fromPlan
-              ? 'Nothing was logged. This plan goes back to your queue.'
-              : 'No exercises logged. Nothing will be saved.'
-            : `${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'} · ${elapsed}`}
-        </ReedText>
-      </View>
+      <ReedSheetHeader
+        title={isEmpty ? 'Close session?' : 'Finish workout?'}
+        subtitle={isEmpty
+          ? fromPlan
+            ? 'Nothing was logged. This plan goes back to your queue.'
+            : 'No exercises logged. Nothing will be saved.'
+          : `${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'} · ${elapsed}`}
+      />
 
       {!isEmpty ? <WorkoutPhoto sessionId={sessionId} disabled={isWorking} onBusyChange={setPhotoBusy} /> : null}
 
@@ -97,8 +96,7 @@ function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWo
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 12, paddingTop: 4 },
-  copy: { gap: 4, paddingBottom: 4 },
+  root: { gap: 12 },
   note: { alignItems: 'center', borderRadius: reedRadii.md, flexDirection: 'row', gap: 12, padding: 14 },
   noteCopy: { flex: 1 },
 });

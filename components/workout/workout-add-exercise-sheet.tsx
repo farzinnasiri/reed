@@ -2,12 +2,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { memo, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Id } from '@/convex/_generated/dataModel';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
+import { ReedSheetCloseButton, ReedSheetHeader, useSheetFooterInset } from '@/components/ui/reed-sheet-header';
 import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { ReedText } from '@/components/ui/reed-text';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -39,7 +39,7 @@ export function AddExerciseSheet({
   onToggleFavorite,
 }: AddExerciseSheetProps) {
   const { theme } = useReedTheme();
-  const insets = useSafeAreaInsets();
+  const footerInset = useSheetFooterInset();
   const {
     activeFilterCount,
     activeFilterSection,
@@ -177,12 +177,16 @@ export function AddExerciseSheet({
       <View style={styles.sheet}>
         {isFilterSheetOpen ? (
           <>
-            <View style={[styles.sheetHeader, { paddingHorizontal: gutter }]}>
-              <ReedIconButton accessibilityLabel="Back to exercises" onPress={closeFilterSheet} variant="ghost">
-                <Ionicons color={String(theme.colors.inkSecondary)} name="chevron-back" size={22} />
-              </ReedIconButton>
-              <ReedText style={styles.sheetTitle} variant="headline">Filters</ReedText>
-            </View>
+            <ReedSheetHeader
+              inset
+              leading={(
+                <ReedIconButton accessibilityLabel="Back to exercises" onPress={closeFilterSheet} variant="ghost">
+                  <Ionicons color={String(theme.colors.inkSecondary)} name="chevron-back" size={22} />
+                </ReedIconButton>
+              )}
+              title="Filters"
+              titleVariant="headline"
+            />
 
             <View style={{ paddingHorizontal: gutter }}>
               <SegmentedControl<AddExerciseFilterSectionKey>
@@ -234,7 +238,7 @@ export function AddExerciseSheet({
               ) : null}
             </BottomSheetScrollView>
 
-            <View style={[styles.footer, { paddingBottom: insets.bottom + theme.spacing.md, paddingHorizontal: gutter }]}>
+            <View style={[styles.footer, { paddingBottom: footerInset, paddingHorizontal: gutter }]}>
               <ReedText numberOfLines={2} tone="muted" variant="caption">
                 {buildFilterSummary({
                   focusOptions: effectiveData?.focusAreaOptions ?? [],
@@ -265,20 +269,23 @@ export function AddExerciseSheet({
           </>
         ) : (
           <>
-            <View style={[styles.sheetHeader, { paddingHorizontal: gutter }]}>
-              <ReedText style={styles.sheetTitle} variant="title">Add exercise</ReedText>
-              {selectedCount > 0 ? (
-                <ReedButton
-                  disabled={isWorking}
-                  label={isWorking ? 'Adding…' : `Add ${selectedCount}`}
-                  onPress={handleAddBulk}
-                  variant="soft"
-                />
-              ) : null}
-              <ReedIconButton accessibilityLabel="Close add exercise" onPress={onClose} variant="ghost">
-                <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
-              </ReedIconButton>
-            </View>
+            <ReedSheetHeader
+              inset
+              title="Add exercise"
+              trailing={(
+                <>
+                  {selectedCount > 0 ? (
+                    <ReedButton
+                      disabled={isWorking}
+                      label={isWorking ? 'Adding…' : `Add ${selectedCount}`}
+                      onPress={handleAddBulk}
+                      variant="soft"
+                    />
+                  ) : null}
+                  <ReedSheetCloseButton accessibilityLabel="Close add exercise" onPress={onClose} />
+                </>
+              )}
+            />
 
             {hasSearchContext ? (
               <BottomSheetFlatList
@@ -344,7 +351,7 @@ export function AddExerciseSheet({
               </BottomSheetScrollView>
             )}
 
-            <View style={[styles.dock, { paddingBottom: insets.bottom + theme.spacing.sm, paddingHorizontal: gutter }]}>
+            <View style={[styles.dock, { paddingBottom: footerInset, paddingHorizontal: gutter }]}>
               <View style={styles.filterSummaryRow}>
                 <ReedText numberOfLines={1} style={styles.filterSummaryLine} tone="muted" variant="caption">{filterSummary}</ReedText>
                 <ReedButton

@@ -10,7 +10,6 @@ import { router } from 'expo-router';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { draftFromOnboarding } from '@/components/onboarding/persistence';
@@ -18,6 +17,7 @@ import type { Draft } from '@/components/onboarding/draft';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
+import { ReedSheetCloseButton, useSheetFooterInset } from '@/components/ui/reed-sheet-header';
 import { ReedText } from '@/components/ui/reed-text';
 import { ReedToggle } from '@/components/ui/reed-toggle';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -56,7 +56,7 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
   const { displayName } = useAppShell();
   const { signOut } = useClerk();
   const { user } = useUser();
-  const insets = useSafeAreaInsets();
+  const footerInset = useSheetFooterInset();
   const sheetRef = useRef<BottomSheetModal>(null);
   const pendingActionRef = useRef<(() => void) | null>(null);
   const data = useQuery(api.profiles.viewerTrainingProfile, {});
@@ -148,7 +148,7 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
       <BottomSheetScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" onLayout={event => setBodyHeight(Math.max(0, event.nativeEvent.layout.height - theme.spacing.md * 2))} contentContainerStyle={{ paddingHorizontal: theme.spacing.gutter, paddingTop: theme.spacing.md, paddingBottom: theme.spacing.md }}>
         {content}
       </BottomSheetScrollView>
-      {footer ? <View style={{ paddingTop: theme.spacing.sm, paddingHorizontal: theme.spacing.gutter, paddingBottom: insets.bottom + theme.spacing.md }}>{footer}</View> : null}
+      {footer ? <View style={{ paddingTop: theme.spacing.sm, paddingHorizontal: theme.spacing.gutter, paddingBottom: footerInset }}>{footer}</View> : null}
     </Animated.View>;
   }
   const overview = <View style={{ gap: theme.spacing.sm }}>
@@ -223,7 +223,7 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
           {editor ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel editing" disabled={isWorking} onPress={goBack} style={({ pressed }) => [{ minHeight: metrics.hit, justifyContent: 'center', paddingRight: theme.spacing.xs }, getTapScaleStyle(pressed)]}><ReedText tone="secondary" variant="body">Cancel</ReedText></Pressable> : <ReedIconButton accessibilityLabel="Back to profile" variant="ghost" disabled={isWorking} onPress={goBack}><Ionicons name="chevron-back" color={String(theme.colors.inkSecondary)} size={22} /></ReedIconButton>}
           <ReedText numberOfLines={1} variant="headline" style={{ flex: 1 }}>{editor ? profileEditorTitle(editor.id) : titles[section as ProfileSection]}</ReedText>
         </>}
-        <ReedIconButton accessibilityLabel="Close profile" variant="ghost" disabled={isWorking} onPress={() => sheetRef.current?.dismiss()}><Ionicons name="close" color={String(theme.colors.inkSecondary)} size={22} /></ReedIconButton>
+        <ReedSheetCloseButton accessibilityLabel="Close profile" disabled={isWorking} onPress={() => sheetRef.current?.dismiss()} />
       </Animated.View>
       {editor ? <ProfileEditor key={editor.id} editor={editor.id} initialDraft={editor.draft} bodyHeight={bodyHeight} onSave={save} render={pane} />
         : pane(<>

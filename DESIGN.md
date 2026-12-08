@@ -1,6 +1,6 @@
 ---
 name: Reed (Companion)
-description: A coach in the room. One home screen (the Pulse, the thread, the dock), Reed as a living presence, warm dark surfaces, no glass. Serious, calm, physical. Never cute.
+description: A coach in the room. One home screen (the Pulse, the thread, the dock), Reed as a living presence, warm dark surfaces, glass only on floating chrome. Serious, calm, physical. Never cute.
 colors:
   canvas: "#121110"
   surface: "#1c1a18"
@@ -22,6 +22,8 @@ colors:
   line: "rgba(255, 240, 220, 0.07)"
   line-strong: "rgba(255, 240, 220, 0.14)"
   scrim: "rgba(6, 5, 4, 0.5)"
+  glass-tint: "rgba(26, 24, 22, 0.6)"
+  glass-border: "rgba(255, 240, 220, 0.1)"
 typography:
   display:
     fontFamily: Figtree
@@ -165,7 +167,7 @@ Reed is a coach that is in the room with you. The interface is one home screen w
 - **The dock** (bottom): always the same. The session button and the composer.
 
 **What changed from v1:**
-- **No glassmorphism.** Surfaces are solid and warm. Blur, glass fills, highlights and backdrop diffusion are retired.
+- **No glassmorphism.** Content surfaces are solid and warm. Blur, glass fills, highlights and backdrop diffusion on content are retired. Floating chrome may use subtle dark Liquid Glass through `GlassSurface` (see Elevation & Depth).
 - **Dark only.** There is no light theme and no appearance setting.
 - **Figtree replaces Outfit.** Weights stay between 400 and 600; v1's 800 and 900 weights are gone.
 - **Uppercase tracked labels are gone.** Hierarchy comes from size, weight and space.
@@ -174,7 +176,7 @@ Reed is a coach that is in the room with you. The interface is one home screen w
 
 **Personality:** calm, warm, adult. The companion feel comes from warmth and presence, not from playfulness. Reed is never cute, never cheerleading and never guilt-tripping (see `DESIGN-PRINCIPLES.md` §13).
 
-**Platform:** Android first, iOS parity, web for QA. Every rule here must work on all three without blur.
+**Platform:** Android first, iOS parity, web for QA. Every rule here must work on all three without blur; Liquid Glass is an iOS 26 enhancement with a solid fallback, never a requirement.
 
 ## Colors
 
@@ -222,6 +224,8 @@ All three pass WCAG AA for body text on every surface. Do not introduce a dimmer
 - `line` `rgba(255,240,220,0.07)`: hairline dividers inside cards and sheets.
 - `line-strong` `rgba(255,240,220,0.14)`: dividers that must read (Pulse separators, outlined "More" tiles).
 - `scrim` `rgba(6,5,4,0.5)`: behind the expanded Pulse and sheets.
+- `glass-tint` `rgba(26,24,22,0.6)`: the tint on iOS Liquid Glass chrome, so it reads warm and dark instead of stock bright glass.
+- `glass-border` `rgba(255,240,220,0.1)`: the hairline on glass chrome's solid fallback (Android, web, older iOS, Reduce Transparency).
 
 ## Typography
 
@@ -267,7 +271,14 @@ The spacing scale is unchanged (`4 → 8 → 12 → 16 → 20 → 28 → 36 → 
 
 ## Elevation & Depth
 
-v2 has **no glass and no shadows on surfaces**. Depth comes from the surface ladder (`canvas → surface → surface-raised → surface-high`) and from the scrim.
+v2 has **no glass and no shadows on content surfaces**. Depth comes from the surface ladder (`canvas → surface → surface-raised → surface-high`) and from the scrim.
+
+**Content surfaces are solid and dark; floating chrome may use subtle dark Liquid Glass via `GlassSurface` (`expo-glass-effect`) with a calm dark fallback.** `components/ui/glass-surface.tsx` is the only way to draw it:
+
+- **Where:** small floating chrome that sits over something else: nav pills, floating docks, a sheet's close button, floating controls. Never a card, a widget, a sheet body, a list, an input, or anything holding text people read at length.
+- **iOS 26+:** `GlassView`, `regular` style, `colorScheme="dark"`, tinted `glass-tint`. Glass pieces that sit close together go in one `GlassGroup` so they merge.
+- **Everywhere else** (Android, web, iOS before 26, a dev client without the native module, Reduce Transparency): a solid `surface-raised` fill with a `glass-border` hairline. No blur, no translucency.
+- Text and icons on glass stay `ink` / `ink-secondary`; if a label would need a stronger colour to read, the element is content, not chrome.
 
 - A thing is raised only if you can act on it or it is a distinct object (a widget, a chip, the composer). Do not box plain text.
 - No card inside a card. Inside a card, use `surface-raised` for small controls and `line` dividers for rows.
@@ -404,9 +415,12 @@ Common anatomy: `card` on `surface`, radius 26, padding 16/18/18. Optional **ori
 - **Segmented control:** track `canvas` (inside a card) radius 18, padding 4, thumb `surface-high`, 32px segments, `caption` labels; active is `ink` 600, inactive `ink-muted`.
 - **Toggle:** 46 × 28, `accent` on, `surface-high` off, white thumb.
 - **Settings row:** 52px min, `body`, value in `ink-muted` on the right, chevron 15px muted. Group them in `surface` blocks with radius 24 and `line` dividers.
-- **Sheet:** `sheet` colour, radius 36 top corners, grabber, content padded by `gutter`. Every bottom sheet is `ReedSheet` (`components/ui/reed-sheet.tsx`); a test fails on a hand-built `Modal`. Drive it with `open`, or present it from a ref when opening is an event. Rules:
+- **Sheet:** `sheet` colour, radius 36 top corners, grabber (`reedSheetMetrics`, 38 × 5 `surface-high`), content padded by `gutter`. Every bottom sheet is `ReedSheet` (`components/ui/reed-sheet.tsx`); a test fails on a hand-built `Modal`. Drive it with `open`, or present it from a ref when opening is an event. Rules:
+  - **Header.** A sheet starts with `ReedSheetHeader` (`components/ui/reed-sheet-header.tsx`): optional back, the title (`title`, or `headline` for a step inside the sheet) with an optional one-line `ink-secondary` subtitle, then the sheet's actions and `ReedSheetCloseButton` last. The row is at least 44 tall. Fixed-height sheets pass `inset` for the gutter. What comes below the header is the sheet's own.
+  - **Close button** is the sheet's one piece of glass: a 32px `GlassSurface` circle with an 18px close icon inside a 44px target. The sheet body stays solid.
+  - **Bottom inset.** The last row or footer sits on the safe area plus `md` (`useSheetFooterInset`); content-sized sheets get it from `ReedSheet`.
   - **One height per sheet.** A sheet that swaps its content (menu → section, list → form, browse → filters, preset → entry) keeps one height and fades the content in; it never resizes while open. A sheet with several resting heights (session insights) lays its content out at the tallest and slides over it (`heightFraction` array + `snapIndex`).
-  - **Motion** is `reedSprings.sheet` as plain critically damped physics (stiffness (2π/0.45)², no bounce); never give gorhom a `duration`. The stage recedes behind it, and Reed (in the session dock) fades out with it.
+  - **Motion** is `reedSprings.sheet` as plain critically damped physics (stiffness (2π/0.45)², no bounce); never give gorhom a `duration`. A close we start (close button, scrim, Back, `open` going false) uses the quicker `sheetExit`; a drag keeps gorhom's release, which carries the finger's velocity. Closing is interruptible: opening again mid-close turns the sheet around. The stage recedes behind it, and Reed (in the session dock) fades out with it.
   - **Text inputs** inside a sheet are `ReedSheetTextInput`: gorhom's own input throws on web when it loses focus.
   - **Back** is Android's back button and Escape on web: it steps back through a sheet's views (`onBack`) before it closes.
   - Rows and tiles inside a sheet are `surface-raised`, not `surface` (the sheet is nearly `surface`); chips are 36–40px pills, selected `accent-soft` with `accent-ink`; no borders.
@@ -483,6 +497,7 @@ All motion goes through `design/motion.ts`. v2 adds two spring tokens and a chor
 | `reedSprings.gentle` | existing | Existing non-conversation entrances. |
 | `reedSprings.morph` (new) | `{ duration: 550, dampingRatio: 0.92 }` | Pulse expand/collapse, mascot glide, stage recede. |
 | `reedSprings.sheet` (new) | `{ duration: 450, dampingRatio: 1 }` | Bottom sheets. |
+| `reedSprings.sheetExit` (new) | `{ duration: 360, dampingRatio: 1 }` | A sheet closed by a tap (close, scrim, Back). |
 
 Timings: `micro` 100, `standard` 180, `mode` 240 are unchanged. The ambient tokens are retired.
 
@@ -581,7 +596,7 @@ The Sessions navigation cues follow [NN/G's guidance on recognizable clickable e
 - Test on Android first, then iOS, then web.
 
 **Don't:**
-- Don't use blur, glass, translucent fills or shadows on surfaces.
+- Don't use blur, glass, translucent fills or shadows on content surfaces. Glass on floating chrome goes through `GlassSurface` only.
 - Don't put avatars on Reed's messages.
 - Don't add pages or tabs. New things are sheets, widgets or Pulse sections.
 - Don't remove an existing capability (stats, quick actions, settings, editors) while restyling it. Move it; don't drop it.

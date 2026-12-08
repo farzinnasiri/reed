@@ -7,14 +7,6 @@ export const styles = StyleSheet.create({
     gap: 12,
     minHeight: 0,
   },
-  sheetHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  sheetTitle: {
-    flex: 1,
-  },
   scroll: {
     flex: 1,
     minHeight: 0,

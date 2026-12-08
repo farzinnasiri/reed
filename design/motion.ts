@@ -21,6 +21,8 @@ export const reedSprings = {
   morph: { dampingRatio: 0.92, duration: 550 } satisfies WithSpringConfig,
   /** Bottom sheets — duration-based, critically damped (no bounce). */
   sheet: { dampingRatio: 1, duration: 450 } satisfies WithSpringConfig,
+  /** A sheet closed by a tap (close button, scrim, Back): the system answering, so quicker than it arrived. */
+  sheetExit: { dampingRatio: 1, duration: 360 } satisfies WithSpringConfig,
   /** Presence reactions and composer feedback. */
   pop: { dampingRatio: 0.62, duration: 380 } satisfies WithSpringConfig,
   /** A composer draft or suggestion becoming its committed message. */

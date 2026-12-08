@@ -1,16 +1,12 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, type ViewProps } from 'react-native';
 import { useReedTheme } from '@/design/provider';
-import { withColorAlpha } from '@/design/system';
 
 type GlassViewComponent = ComponentType<ViewProps & {
   colorScheme?: 'auto' | 'light' | 'dark';
   glassEffectStyle?: 'clear' | 'regular' | 'none';
   tintColor?: string;
 }>;
-
-// Tinted toward `surface` so the glass reads as Reed's dark chrome, not a bright system material.
-const GLASS_TINT_ALPHA = 0.55;
 
 /**
  * iOS Liquid Glass, when the installed binary has it. Null on web, Android, Node tests, older iOS
@@ -66,7 +62,7 @@ export function FloatingGlassBackdrop({ radius }: { radius: number }) {
     <NativeGlassView
       colorScheme="dark"
       glassEffectStyle="regular"
-      tintColor={withColorAlpha(String(theme.colors.surface), GLASS_TINT_ALPHA)}
+      tintColor={String(theme.colors.glassTint)}
       style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden', pointerEvents: 'none' }]}
     />
   );
