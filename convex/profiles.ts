@@ -450,6 +450,8 @@ async function deleteReedEngineRows(ctx: MutationCtx, profileId: Id<'profiles'>)
     () => ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     () => ctx.db.query('journeys').withIndex('by_profile_id_and_slug', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     () => ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+    // What Reed asked them to show or test, and how they answered.
+    () => ctx.db.query('reedProbes').withIndex('by_profile_id_and_created_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
   ];
   for (const read of consolidated) {
     while (true) {

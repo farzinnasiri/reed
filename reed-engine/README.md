@@ -44,7 +44,7 @@ Two models on purpose (default `REED_ENGINE_MODE=split`): the one that reasons b
 | `core/` | Plain types and the **ports** the engine talks through (training data, memory, actions). |
 | `models/` | Model creation per provider, the role → model map, and resilience (retries with exponential backoff and jitter, then a backup model, before the person sees an error). |
 | `tracing/` | PostHog LLM tracing. One tracer per unit of work; every model and tool call lands under one trace. |
-| `tools/` | What the thinker can do. Data tools are read-only and bounded. Memory, proposal, bodyweight, activity and job tools only record into the turn (`TurnRecord`); proposals are checked by the host first and still need the person's tap. |
+| `tools/` | What the thinker can do. Data tools are read-only and bounded. Memory, proposal, bodyweight, activity, probe and job tools only record into the turn (`TurnRecord`); proposals are checked by the host first and still need the person's tap. |
 | `analysis/` | Deterministic analyses (weekly load, session times, set-order intensity, consistency). Numbers are computed in code, never estimated by a model. |
 | `ui/` | Generated UI. The model writes OpenUI Lang; `catalog.ts` parses and validates it into the `ReedUi` tree in `types.ts`, which the app renders with its own components. |
 | `prompts/` | Thin prompts per part (thinker, voice) and the rendered context. Behaviour should come from the character, not from rules added here. |

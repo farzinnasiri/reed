@@ -17,7 +17,7 @@ import { useReedTheme } from '@/design/provider';
 import { StageRecedeProvider, useStageRecedeStyle } from '@/design/stage-recede';
 import { withColorAlpha } from '@/design/system';
 import { useAppShell } from '@/components/home/app-shell-context';
-import { workoutRouteForIntent } from '@/components/home/app-routes';
+import { appViewRoutes, workoutRouteForIntent } from '@/components/home/app-routes';
 import { Pulse } from '@/components/home/pulse/pulse';
 import { PULSE_STRIP_HEIGHT } from '@/components/home/pulse/pulse-strip';
 import { QuickLogSheet } from '@/components/home/quick-log-sheet';
@@ -374,8 +374,12 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
       openWorkout,
       sendReply: text => sendSuggestionRef.current(text),
       openCoaching: (setting, value) => { setYouRequest({ section: 'coaching', highlight: { setting: setting as 'push', value } }); setIsYouOpen(true); },
+      openMap: () => router.push(appViewRoutes.map),
+      // Probes open the same photo markup flow as the composer; the photo goes with their next message.
+      openCamera: () => void attachFromCamera(),
+      openPhotoLibrary: () => void attachFromLibrary(),
     }),
-    [openLinkedSession, openQuickLog, openWorkout],
+    [attachFromCamera, attachFromLibrary, openLinkedSession, openQuickLog, openWorkout],
   );
 
   const threadStyle = useAnimatedStyle(() => ({ opacity: chatProgress.value }));

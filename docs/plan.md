@@ -81,13 +81,11 @@ Refused: streaks, points and badges, readiness scores, persistent multi-week pro
 
 Measure: weekly belief audit by the owner (at least 80% right), proactive messages answered or rated useful (at least 50%), zero invented numbers in evals.
 
-### M2: Reed asks
+### M2: Reed asks — **Landed (2026-12-08)**
 
-The bet: asking for the right evidence beats passive tracking.
-
-1. **A fixed widget catalogue** the model chooses from (it never writes UI): camera with markup (the image editor exists), short video, quick test (timed hang, max reps, hold), choices, quick log, commitment card, the Map, screenshot import. Each has a schema, a text fallback, and a result that lands as evidence. Completed widgets collapse to a receipt.
-2. **"I don't know" behaviour**: when confidence is low, name what's missing and offer the cheapest probe that would change the recommendation.
-3. **Active context**: skills and history slices mounted by relevance, kept for a few turns, dropped on topic change; a per-conversation scratchpad of what Reed established and still needs to ask.
+1. **Fixed widget catalogue & receipt collapse** (`convex/reedProbes.ts`, `convex/reedWidgets.ts`, `reed-engine/tools/presentation.ts`, `components/reed/widgets/probe-card.tsx`): `ask_probe` tool with typed schemas for `camera_markup` (opens camera/library + existing `ReedImageEditor`), `quick_test` (built-in stopwatch for timed holds, numeric input for max reps/numbers), `choices`, `screenshot_import`, and `map_link`, plus `show_widget('map')`. Removed `show_ui` and `reedUiPrompt()` from live turns (~940 input tokens saved per turn; `GeneratedUi` remains for historical messages). Completed/dismissed probes collapse to a one-line receipt and write `kind: 'probe'` rows to `evidence`.
+2. **"I don't know" behaviour** (`reed-engine/prompts/roles.ts`, `reed-skills/finding-the-bottleneck/SKILL.md`): when logs cannot settle what limits a skill or movement, Reed names what is missing and attaches the cheapest probe via `ask_probe`.
+3. **Active context** (`reed-engine/active-context.ts`, `reedThreads.activeContext`, `update_context` tool): skills read via `read_skill` stay mounted for 3 turns (max 3), drop on topic change or after 48h silence, and render alongside settled points/open questions before `# Right now` without breaking system-prompt prefix caching. Carried across multi-turn evals.
 
 Measure: probe completion rate (at least 60%), how often a probe changed the recommendation, whether the stalled handstand moves within six weeks.
 

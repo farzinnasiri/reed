@@ -60,6 +60,25 @@ export async function insertActivityEvidence(ctx: MutationCtx, profileId: Id<'pr
   });
 }
 
+/** What the person answered to a probe Reed asked (a hold time, a choice). Not load: no regions, no effort. */
+export async function insertProbeEvidence(ctx: MutationCtx, profileId: Id<'profiles'>, answer: { title: string; summary: string; sourceMessageId?: Id<'reedMessages'>; now: number }) {
+  const title = clean(answer.title, 60) || 'Probe';
+  return await ctx.db.insert('evidence', {
+    profileId,
+    kind: 'probe',
+    title,
+    summary: clean(answer.summary, 300) || title,
+    observedAt: answer.now,
+    bodyRegions: [],
+    source: 'chat',
+    confidence: 'stated',
+    ...(answer.sourceMessageId ? { sourceMessageId: answer.sourceMessageId } : {}),
+    status: 'active',
+    createdAt: answer.now,
+    updatedAt: answer.now,
+  });
+}
+
 /** Activities that count (recorded or corrected, not removed) in a window, oldest first. */
 export async function loadActivityEvidence(ctx: QueryCtx, profileId: Id<'profiles'>, startAt: number, endAt: number, limit = 200) {
   const read = (status: 'active' | 'corrected') => ctx.db
@@ -80,7 +99,8 @@ function showEvidence(row: Doc<'evidence'>) {
     activityType: row.activityType ?? null,
     observedAt: row.observedAt,
     durationMinutes: row.durationMinutes ?? null,
-    perceivedLoad: row.perceivedLoad,
+    // Only activities reach the cards, and they always carry a load.
+    perceivedLoad: row.perceivedLoad ?? 'moderate',
     bodyRegions: row.bodyRegions,
     source: row.source,
     status: row.status,
@@ -115,7 +135,7 @@ export const getByIds = query({
     const unique = [...new Set(args.evidenceIds)].slice(0, MAX_BY_IDS);
     const rows = await Promise.all(unique.map(id => ctx.db.get(id)));
     return rows
-      .filter((row): row is Doc<'evidence'> => row !== null && row.profileId === profile._id)
+      .filter((row): row is Doc<'evidence'> => row !== null && row.profileId === profile._id && row.kind === 'activity')
       .map(showEvidence);
   },
 });

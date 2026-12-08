@@ -16,7 +16,6 @@ import { contextTool, memoryTools } from '../tools/memory';
 import { photoTools } from '../tools/photos';
 import { TurnRecord, presentationTools } from '../tools/presentation';
 import { webSearchAvailable, webSearchTool } from '../tools/research';
-import { reedUiPrompt } from '../ui/catalog';
 import { DEFAULT_MODEL } from '../models/roles';
 
 // A reply to something the person sent: a chat message, a message from inside a workout, or
@@ -82,7 +81,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   let timedOut: boolean;
 
   if (mode === 'single') {
-    const systemPrompt = singleCoachPrompt({ surface, uiPrompt: reedUiPrompt(), wordBudget });
+    const systemPrompt = singleCoachPrompt({ surface, uiPrompt: null, wordBudget });
     const thought = await think({
       name: `reed.${surface}.voice`,
       systemPrompt,
@@ -129,7 +128,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   } else {
     const thought = await think({
       name: `reed.${surface}.thinker`,
-      systemPrompt: thinkerPrompt({ surface, uiPrompt: reedUiPrompt() }),
+      systemPrompt: thinkerPrompt({ surface, uiPrompt: null }),
       person,
       history: context.recentMessages,
       timeZone: context.person.timeZone,
@@ -177,7 +176,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     tool_calls: toolCalls.length,
     tools: toolCalls.join(','),
     timed_out: timedOut,
-    has_ui: Boolean(presentation.ui),
+    probe: record.effects.probe?.kind ?? null,
     widget: presentation.widget?.kind ?? null,
     notes: record.effects.notes.length,
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,
@@ -226,13 +225,15 @@ export async function runBackgroundJob(input: {
   const tools = [
     ...dataTools(ports.data),
     ...memoryTools(record, ports.memory),
-    ...presentationTools(record, context, { reactionAllowed: false }).filter(tool => tool.name !== 'react'),
+    ...presentationTools(record, context, { reactionAllowed: false })
+      // A job's result has no turn to answer a probe in, nor a reaction to make.
+      .filter(tool => tool.name !== 'react' && tool.name !== 'ask_probe'),
     ...(job.kind === 'research' && webSearchAvailable() ? [webSearchTool(process.env.REED_WEB_SEARCH_MODEL ?? DEFAULT_MODEL, thinkingDeadline)] : []),
   ];
   const person = renderPerson(context);
   const thought = await think({
     name: `reed.job.${job.kind}.thinker`,
-    systemPrompt: thinkerPrompt({ surface: 'background_job', uiPrompt: reedUiPrompt() }),
+    systemPrompt: thinkerPrompt({ surface: 'background_job', uiPrompt: null }),
     person,
     history: context.recentMessages,
     timeZone: context.person.timeZone,

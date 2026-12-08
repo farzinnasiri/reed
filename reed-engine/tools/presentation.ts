@@ -1,9 +1,7 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod/v4';
 import { MESSAGE_REACTIONS, parseMessageReaction } from '../../domains/reed/reactions';
-import type { Presentation, ReedWidget, TurnContext, TurnEffects } from '../core/types';
-import { parseReedUi } from '../ui/catalog';
-import { describeReedUi } from '../ui/types';
+import type { Presentation, ProbeDraft, ReedWidget, TurnContext, TurnEffects } from '../core/types';
 
 // What a turn produces besides the words: what is attached to the reply, and what it wants to
 // change. Tools record here during the turn; the host saves it together with the reply.
@@ -14,13 +12,16 @@ export class TurnRecord {
   readonly effects: TurnEffects = { notes: [], retire: [], jobs: [] };
 
   setWidget(widget: ReedWidget, note: string) {
+    // One card per reply: a card that replaces a probe takes its place.
+    delete this.effects.probe;
     this.state.widget = widget;
     this.notes.push(note);
   }
 
-  setUi(ui: unknown, note: string) {
-    this.state.ui = ui;
-    this.notes.push(note);
+  /** A probe card. The probe itself is created when the reply is saved. */
+  setProbe(probe: ProbeDraft, note: string) {
+    this.setWidget({ kind: 'probe' }, note);
+    this.effects.probe = probe;
   }
 
   setReplies(replies: string[]) {
@@ -36,6 +37,7 @@ export class TurnRecord {
     delete this.state.widget;
     delete this.effects.plan;
     delete this.effects.workoutSwap;
+    delete this.effects.probe;
     this.effects[kind] = value;
     this.notes.push(note);
   }
@@ -49,7 +51,7 @@ export class TurnRecord {
     return this.notes;
   }
 
-  /** What survives a turn that ran out of time: notes, but no half-made cards, proposals, activity records or scratchpad edits. */
+  /** What survives a turn that ran out of time: notes, but no half-made cards, proposals, probes, activity records or scratchpad edits. */
   abandon() {
     this.state = {};
     this.notes = [];
@@ -57,6 +59,7 @@ export class TurnRecord {
     delete this.effects.workoutSwap;
     delete this.effects.activities;
     delete this.effects.activeContextUpdate;
+    delete this.effects.probe;
   }
 }
 
@@ -78,6 +81,10 @@ export function sanitizeReplies(value: string[]) {
 
 export function presentationTools(record: TurnRecord, context: Pick<TurnContext, 'widgetChoices'>, options: { reactionAllowed: boolean }) {
   const showWidget = tool(async input => {
+    if (input.kind === 'map') {
+      record.setWidget({ kind: 'map' }, 'A link to their Map (journeys, focus and what you believe about each).');
+      return 'Attached a link to their Map.';
+    }
     if (input.kind === 'weigh_in') {
       record.setWidget({ kind: 'weigh_in' }, 'A weigh-in card (opens the weight entry).');
       return 'Attached a weigh-in card.';
@@ -95,23 +102,33 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'Attached the workout summary card.';
   }, {
     name: 'show_widget',
-    description: 'Attach an app card under your reply: a past workout summary, a weigh-in entry, or quick-log presets. These open manual flows; they do not log anything.',
+    description: 'Attach an app card under your reply: a past workout summary, a weigh-in entry, quick-log presets, or a link to their Map when the reply is about their journeys or focus. These open manual flows; they do not log anything.',
     schema: z.object({
-      kind: z.enum(['session_summary', 'weigh_in', 'quick_log']),
+      kind: z.enum(['session_summary', 'weigh_in', 'quick_log', 'map']),
       sessionId: z.string().optional().describe('For session_summary: one of the recent ended session ids from the context'),
       presetKeys: z.array(z.string()).optional().describe('For quick_log: preset keys from the context'),
     }),
   });
 
-  const showUi = tool(async ({ program }) => {
-    const parsed = parseReedUi(program);
-    if (!parsed.ok) return `Not attached. Fix these and try again:\n- ${parsed.errors.join('\n- ')}`;
-    record.setUi(parsed.ui, `An interface: ${describeReedUi(parsed.ui)}.`);
-    return 'Attached. It will appear under your reply.';
+  const askProbe = tool(input => {
+    const probe = toProbeDraft(input);
+    if (typeof probe === 'string') return `Not attached: ${probe}`;
+    record.setProbe(probe, `A card asking them: "${probe.prompt}" (${PROBE_NOTES[probe.kind]}). It has a skip, so they are never stuck.`);
+    return 'A probe card will appear under your reply. Say in a sentence what you cannot see and why this settles it; do not repeat the card.';
   }, {
-    name: 'show_ui',
-    description: 'Attach a small interface written in OpenUI Lang (see the Reed UI section): choices to tap, a slider, key numbers, a small chart, steps or a callout. Use it when it saves the person typing or makes numbers clearer.',
-    schema: z.object({ program: z.string().describe('OpenUI Lang program starting with root = Stack([...])') }),
+    name: 'ask_probe',
+    description: 'When their logs cannot settle what is limiting a skill or movement, ask for the cheapest evidence that would change your recommendation, as a card under your reply: camera_markup (a photo they mark up), quick_test (a timed hold, max reps, or one number), choices (2-5 taps), screenshot_import (a screenshot from another app), map_link (have them check their Map). One per reply; it replaces any other card.',
+    schema: z.object({
+      kind: z.enum(['camera_markup', 'quick_test', 'choices', 'screenshot_import', 'map_link']),
+      prompt: z.string().min(3).max(180).describe('The short question or instruction on the card, in your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),
+      why: z.string().max(200).optional().describe('One line on why this settles it'),
+      options: z.array(z.string().min(1).max(48)).min(2).max(5).optional().describe('For choices: 2-5 short options in their words'),
+      testSpec: z.object({
+        mode: z.enum(['timed_hold', 'max_reps', 'number']),
+        label: z.string().min(2).max(48).describe('What they test, e.g. "Hollow body hold"'),
+        unit: z.string().max(16).optional().describe('For number or max_reps: the unit, e.g. "reps", "kg", "cm"'),
+      }).optional().describe('For quick_test'),
+    }),
   });
 
   const suggestReplies = tool(async ({ replies }) => {
@@ -152,5 +169,32 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     }),
   });
 
-  return [showWidget, showUi, suggestReplies, react, suggestCoaching];
+  return [showWidget, askProbe, suggestReplies, react, suggestCoaching];
+}
+
+const PROBE_NOTES: Record<ProbeDraft['kind'], string> = {
+  camera_markup: 'they take or choose a photo and mark it up',
+  quick_test: 'a quick test they record on the card',
+  choices: 'options they tap',
+  screenshot_import: 'they share a screenshot',
+  map_link: 'a link to their Map',
+};
+
+type ProbeInput = { kind: ProbeDraft['kind']; prompt: string; why?: string; options?: string[]; testSpec?: ProbeDraft['testSpec'] };
+
+/** The probe as saved, or what is missing. Only the fields its kind uses are kept. */
+export function toProbeDraft(input: ProbeInput): ProbeDraft | string {
+  const prompt = input.prompt.trim();
+  const why = input.why?.trim();
+  const base: ProbeDraft = { kind: input.kind, prompt, ...(why ? { why } : {}) };
+  if (input.kind === 'choices') {
+    const options = [...new Set((input.options ?? []).map(option => option.trim()).filter(Boolean))];
+    return options.length >= 2 ? { ...base, options: options.slice(0, 5) } : 'choices needs 2-5 options.';
+  }
+  if (input.kind === 'quick_test') {
+    if (!input.testSpec) return 'quick_test needs a testSpec (mode and label).';
+    const { mode, label, unit } = input.testSpec;
+    return { ...base, testSpec: { mode, label: label.trim(), ...(mode !== 'timed_hold' && unit?.trim() ? { unit: unit.trim() } : {}) } };
+  }
+  return base;
 }

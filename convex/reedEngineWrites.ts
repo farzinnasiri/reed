@@ -10,6 +10,7 @@ import { prepareSessionAction, saveSessionAction } from './reedSessionActions';
 import { saveReconciliation } from './reedCoachingMemory';
 import { beliefAsNote, beliefKey, confirmOrEditByPerson, expireShortLivedBeliefs, mergeBeliefs, removeByPerson, retireBeliefByKey, writeBelief } from './beliefs';
 import { insertActivityEvidence } from './evidence';
+import { insertProbeForReply } from './reedProbes';
 import { applyReflectionJourneys } from './journeys';
 import { applyReflectionSummary } from './personModels';
 import { loadPersonModel } from './memoryConsolidation';
@@ -43,6 +44,8 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
     const id = await insertActivityEvidence(ctx, refs.profileId, activity, { sourceMessageId: refs.user?._id, now: Date.now() });
     if (id) evidenceIds.push(id);
   }
+  // A probe is a card on the reply that asks; with no reply there is nothing to answer it on.
+  const probeId = effects.probe && refs.assistant ? await insertProbeForReply(ctx, refs.profileId, effects.probe, { sourceMessageId: refs.assistant._id, now: Date.now() }) : null;
 
   let widget: { kind: 'plan'; plannedSessionId: string } | { kind: 'session_change'; actionId: string } | undefined;
   let proposalError: string | undefined;
@@ -58,7 +61,7 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
   }
 
   for (const job of effects.jobs.slice(0, 1)) await startJob(ctx, refs.profileId, refs.threadId, job);
-  return { widget, proposalError, evidenceIds };
+  return { widget, proposalError, evidenceIds, probeId };
 }
 
 async function recordBodyweight(ctx: MutationCtx, profileId: Id<'profiles'>, reading: { kg: number; on?: string }) {
@@ -163,7 +166,7 @@ export const completeJob = internalMutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job || job.status !== 'running') return null;
-    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined });
+    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined, probe: undefined });
     const message = await insertBackgroundMessage(ctx, {
       profileId: job.profileId,
       content: args.content,

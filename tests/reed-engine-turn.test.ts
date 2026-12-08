@@ -114,8 +114,10 @@ test('a split chat turn (default) uses thinker tools and hands a brief to the vo
   assert.equal(result.presentation.widget, undefined);
 
   const tools = thinker.boundTools[0];
-  for (const name of ['remember', 'forget', 'read_skill', 'propose_plan', 'start_background_job', 'show_ui', 'task', 'record_activity']) assert.ok(tools.includes(name), `chat has ${name}`);
-  for (const name of [...FILESYSTEM_AND_GENERIC, 'propose_workout_swap']) assert.ok(!tools.includes(name), `chat lacks ${name}`);
+  for (const name of ['remember', 'forget', 'read_skill', 'propose_plan', 'start_background_job', 'ask_probe', 'task', 'record_activity']) assert.ok(tools.includes(name), `chat has ${name}`);
+  // Reed chooses from a fixed catalogue; it never writes UI.
+  for (const name of [...FILESYSTEM_AND_GENERIC, 'propose_workout_swap', 'show_ui']) assert.ok(!tools.includes(name), `chat lacks ${name}`);
+  assert.doesNotMatch(system0(thinker), /# Reed UI|OpenUI/);
   const firstPrompt = thinker.seen[0].map(message => textOf(message.content)).join('\n');
   assert.match(firstPrompt, /— Tuesday 13 October —\n\[08:00\] Morning\./);
   assert.match(firstPrompt, /\[08:01\] Morning\. \[you showed: choices: Good \/ Tired\]/);
@@ -134,6 +136,43 @@ test('a split chat turn (default) uses thinker tools and hands a brief to the vo
   assert.match(last, /# Their message\nMy knee hurts/);
   assert.doesNotMatch(textOf(voice.seen[0][0].content), /Saved the knee note/);
   assert.match(textOf(voice.seen[0].at(-1)!.content), /# The brief from your thinking\nSaved the knee note/);
+});
+
+const system0 = (model: ScriptedModel) => textOf(model.seen[0][0].content);
+
+test('when the logs cannot settle it, Reed asks for one probe; it is saved with the reply as a card', async () => {
+  const thinker = new ScriptedModel([
+    call('ask_probe', { kind: 'quick_test', prompt: 'Hold a hollow body as long as you can.', why: 'Tells core from shoulders.', testSpec: { mode: 'timed_hold', label: 'Hollow hold', unit: 'kg' } }),
+    new AIMessage('Asked for a hollow hold.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('I can\'t see your line from sets. Time a hollow hold for me.')]);
+  const result = await turn('chat', thinker, voice);
+  assert.deepEqual(result.effects.probe, { kind: 'quick_test', prompt: 'Hold a hollow body as long as you can.', why: 'Tells core from shoulders.', testSpec: { mode: 'timed_hold', label: 'Hollow hold' } });
+  assert.deepEqual(result.presentation.widget, { kind: 'probe' });
+  assert.match(textOf(voice.seen[0].at(-1)!.content), /A card asking them: "Hold a hollow body/);
+  assert.match(system0(thinker), /ask_probe/);
+});
+
+test('a probe without what its kind needs is refused, and a later card replaces it', async () => {
+  const thinker = new ScriptedModel([
+    call('ask_probe', { kind: 'choices', prompt: 'Where does it fail?', options: ['Wrists'] }),
+    call('ask_probe', { kind: 'choices', prompt: 'Where does it fail?', options: ['Wrists', 'Shoulders', 'wrists '] }),
+    call('show_widget', { kind: 'map' }),
+    new AIMessage('Linked the Map.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('Here is your Map.')]);
+  const result = await turn('chat', thinker, voice);
+  assert.equal(result.effects.probe, undefined, 'one card per reply: the Map link replaced the probe');
+  assert.deepEqual(result.presentation.widget, { kind: 'map' });
+});
+
+test('a probe is dropped when thinking runs out of time', async () => {
+  const thinker = new ScriptedModel([call('ask_probe', { kind: 'camera_markup', prompt: 'Side-on photo of your handstand.' }), 'hang']);
+  const voice = new ScriptedModel([new AIMessage('On it.')]);
+  const result = await turn('chat', thinker, voice, Date.now() + 40_500);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.effects.probe, undefined);
+  assert.equal(result.presentation.widget, undefined);
 });
 
 test('single-agent mode runs the voice model directly with tools when explicitly requested', async () => {

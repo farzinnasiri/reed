@@ -7,7 +7,7 @@ import { ReedSheet } from "@/components/ui/reed-sheet";
 import { ReedIconButton } from "@/components/ui/reed-icon-button";
 import { ReedText } from "@/components/ui/reed-text";
 import { QuickLogSheet } from "@/components/home/quick-log-sheet";
-import { workoutRouteForIntent } from "@/components/home/app-routes";
+import { appViewRoutes, workoutRouteForIntent } from "@/components/home/app-routes";
 import { useReedTheme } from "@/design/provider";
 import * as haptics from "@/design/haptics";
 import { reedMotion } from "@/design/motion";
@@ -229,6 +229,7 @@ function SessionConversation({
     attachments.clearAttachments();
     return true;
   }
+  const { attachFromCamera, attachFromLibrary } = attachments;
   const sendRef = useRef(send);
   useLayoutEffect(() => {
     sendRef.current = send;
@@ -242,6 +243,12 @@ function SessionConversation({
         close();
         router.navigate(workoutRouteForIntent({ kind: "session", sessionId }));
       },
+      openMap: () => {
+        close();
+        router.push(appViewRoutes.map);
+      },
+      openCamera: () => void attachFromCamera(),
+      openPhotoLibrary: () => void attachFromLibrary(),
       onSessionChangeApplied: (_sessionId: string, exerciseId: string) => {
         presence.mascot.react("happy");
         onApplied(exerciseId);
@@ -251,7 +258,7 @@ function SessionConversation({
         );
       },
     }),
-    [close, onApplied, presence.mascot],
+    [attachFromCamera, attachFromLibrary, close, onApplied, presence.mascot],
   );
   return (
     <ReedWidgetActionsProvider value={widgetActions}>

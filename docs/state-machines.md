@@ -237,7 +237,21 @@ One `personModels` row per migrated profile. Reflection replaces `summary` (and 
 | `active` or `corrected` | `corrected` | Owner; a new day must not be in the future | `updateEvidence` |
 | `active` or `corrected` | `removed` | Owner | `removeEvidence` |
 
-`active` and `corrected` both count as active days and load (consistency, weekly load, momentum, summaries). `removed` is terminal and counts for nothing. A reply's `activity_evidence` card lists only evidence saved in that same mutation; with none saved, the card is dropped.
+| — | `active` (kind `probe`) | The person answered an open probe | `answerProbe` via `insertProbeEvidence` |
+
+`active` and `corrected` activity evidence (kind `activity`) counts as active days and load (consistency, weekly load, momentum, summaries); `probe` evidence never does. `removed` is terminal and counts for nothing. A reply's `activity_evidence` card lists only evidence saved in that same mutation; with none saved, the card is dropped.
+
+### Probes
+
+`reedProbes.status`: `open | answered | dismissed`. A probe is evidence Reed asked for (`ask_probe`: `camera_markup`, `quick_test`, `choices`, `screenshot_import`, `map_link`).
+
+| From | To | Guard | Where |
+| --- | --- | --- | --- |
+| — | `open` | Saved in the mutation that completes the reply that asks (one per reply, keyed by `sourceMessageId`). `choices` needs 2-5 options, `quick_test` a spec. Not from background jobs or a timed-out turn | `applyTurnEffects` via `insertProbeForReply` |
+| `open` | `answered` | Owner. Writes `probe` evidence and keeps its id and the answer as `responseSummary` | `answerProbe` |
+| `open` | `dismissed` | Owner (Skip, or "Answer in chat"); `responseSummary` is the reason | `dismissProbe` |
+
+`answered` and `dismissed` are terminal; the card collapses to a receipt. A reply's `probe` card points only at the probe saved with it; with none saved, the card is dropped. An answer the card sends also goes to Reed as the person's next message, so the next turn sees it.
 
 ## 11. Chapters and threads
 

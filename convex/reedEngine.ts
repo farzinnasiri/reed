@@ -236,6 +236,21 @@ export function toEffectsArg(effects: TurnEffects) {
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
     ...(effects.activities?.length ? { activities: effects.activities.map(({ durationMinutes, ...activity }) => ({ ...activity, ...(durationMinutes ? { durationMinutes } : {}) })) } : {}),
     ...(effects.activeContext ? { activeContext: effects.activeContext } : {}),
+    ...(effects.probe ? {
+      probe: {
+        kind: effects.probe.kind,
+        prompt: effects.probe.prompt,
+        ...(effects.probe.why ? { why: effects.probe.why } : {}),
+        ...(effects.probe.options?.length ? { options: effects.probe.options } : {}),
+        ...(effects.probe.testSpec ? {
+          testSpec: {
+            mode: effects.probe.testSpec.mode,
+            label: effects.probe.testSpec.label,
+            ...(effects.probe.testSpec.unit ? { unit: effects.probe.testSpec.unit } : {}),
+          },
+        } : {}),
+      },
+    } : {}),
   };
 }
 

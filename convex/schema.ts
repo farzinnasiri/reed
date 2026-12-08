@@ -20,6 +20,8 @@ import {
   evidenceStatus,
   journeyStatus,
   perceivedLoad,
+  probeKind,
+  probeTestSpec,
 } from './memoryModelValues';
 import { noteKind } from './reedEngineValues';
 import {
@@ -476,7 +478,8 @@ export default defineSchema({
     activityType: v.optional(v.string()),
     observedAt: v.number(),
     durationMinutes: v.optional(v.number()),
-    perceivedLoad,
+    // Activities always carry it; a probe answer has no load.
+    perceivedLoad: v.optional(perceivedLoad),
     bodyRegions: v.array(v.string()),
     source: evidenceSource,
     confidence: evidenceConfidence,
@@ -490,6 +493,26 @@ export default defineSchema({
   })
     .index('by_profile_id_and_observed_at', ['profileId', 'observedAt'])
     .index('by_profile_id_and_status_and_observed_at', ['profileId', 'status', 'observedAt'])
+    .index('by_source_message_id', ['sourceMessageId']),
+  // Probes: evidence Reed asked for when logs couldn't settle something (a photo to mark up, a
+  // quick test, a choice). Created with the reply that asks; answered or dismissed once
+  // (docs/state-machines.md). An answer lands as `probe` evidence.
+  reedProbes: defineTable({
+    profileId: v.id('profiles'),
+    sourceMessageId: v.optional(v.id('reedMessages')),
+    kind: probeKind,
+    prompt: v.string(),
+    why: v.optional(v.string()),
+    options: v.optional(v.array(v.string())),
+    testSpec: v.optional(probeTestSpec),
+    status: v.union(v.literal('open'), v.literal('answered'), v.literal('dismissed')),
+    responseSummary: v.optional(v.string()),
+    evidenceId: v.optional(v.id('evidence')),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_source_message_id', ['sourceMessageId']),
   // Beliefs: what Reed thinks about the person, with confidence. One row per key. Replaces
   // reedMemoryNotes; the person's edits and removals always win over Reed's inferences.

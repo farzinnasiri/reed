@@ -1,5 +1,5 @@
 import { v, type Infer } from 'convex/values';
-import { activityDraftValidator } from './memoryModelValues';
+import { activityDraftValidator, probeDraftValidator } from './memoryModelValues';
 
 // Validators for what the engine hands back to Convex. Kept apart from the functions that use
 // them so modules can share them without importing each other.
@@ -41,6 +41,8 @@ export const turnEffectsValidator = v.object({
   activities: v.optional(v.array(activityDraftValidator)),
   // The scratchpad after this turn. Absent: leave the thread's as it is; empty: clear it.
   activeContext: v.optional(activeContextValidator),
+  // Evidence Reed asked for (a photo to mark up, a quick test), saved as a card on the reply.
+  probe: v.optional(probeDraftValidator),
 });
 
 export type TurnEffects = Infer<typeof turnEffectsValidator>;

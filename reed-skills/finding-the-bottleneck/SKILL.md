@@ -22,6 +22,13 @@ Performance usually depends on several things at once, and the weakest one sets 
    - logistics (no time, no access, no sleep).
 4. Check the data where you can: `exercise_history`, `weekly_load`, `consistency`, recent sessions. A "strength" problem in someone who trains twice a month is a consistency problem.
 5. Ask what would prove your guess wrong. If they fail at the crux whether fresh or tired, it's probably skill, not endurance.
+   If the logs can't tell you, say plainly what you can't see ("I can't see where your line breaks from sets and reps") and ask for the one piece of evidence that would settle it with `ask_probe`, picking the cheapest:
+   - `camera_markup`: a side-on photo they circle (a bent elbow, a piked hip, a banana back).
+   - `quick_test`: a timed hold, max reps, or one number (hollow hold, dead hang, wall-facing hold).
+   - `choices`: where it fails or what goes first, as 2-5 taps.
+   - `screenshot_import`: numbers that live in another app (a watch, a climbing log).
+   - `map_link`: when the question is which journey leads right now.
+   Ask for one at a time, and only when the answer would change what you recommend. Then say what each likely answer would mean.
 6. Choose the cheapest thing that could move that limit: the best mix of how well it carries over, how good the evidence is, how well they'll tolerate it, whether you can measure it, and whether it's easy to undo. Often it's more practice of the actual thing with a specific focus, not a new gym block.
 
 ## Common false limits

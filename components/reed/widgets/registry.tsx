@@ -15,6 +15,8 @@ import { SessionChangeCard } from './session-change-card';
 import { SessionSummaryCard } from './session-summary-card';
 import { WeighInCard } from './weigh-in-card';
 import { ActivityEvidenceCard } from './activity-evidence-card';
+import { ProbeCard } from './probe-card';
+import { ReedButton } from '@/components/ui/reed-button';
 import { GeneratedUi } from './generated-ui';
 import type { ReedUi } from '@/reed-engine/ui/types';
 import { ExpandableWidget, type WidgetDisclosure } from './expandable-widget';
@@ -32,6 +34,12 @@ export type ReedWidgetActions = {
   sendReply?: (text: string) => boolean;
   /** Opens How Reed coaches you, with the suggested setting highlighted. */
   openCoaching?: (setting: string, value: string | number) => void;
+  /** Opens The Map (journeys and focus). */
+  openMap?: () => void;
+  /** Opens the camera into the photo markup editor; the photo goes with their next message. */
+  openCamera?: () => void;
+  /** Opens the photo library into the photo markup editor. */
+  openPhotoLibrary?: () => void;
 };
 
 const ReedWidgetActionsContext = createContext<ReedWidgetActions | null>(null);
@@ -67,6 +75,10 @@ export function ReedWidgetView({ related = null, widget, disclosure }: { related
       return <CoachingSuggestionCard onOpen={actions.openCoaching} setting={widget.setting} value={widget.value} why={widget.why} />;
     case 'activity_evidence':
       return <ActivityEvidenceCard evidenceIds={widget.evidenceIds} />;
+    case 'probe':
+      return <ProbeCard actions={actions} probeId={widget.probeId} />;
+    case 'map':
+      return actions.openMap ? <MapLinkCard onOpen={actions.openMap} /> : null;
     default:
       return null;
   }
@@ -82,6 +94,21 @@ function WeighInWidget({ disclosure }: { disclosure?: WidgetDisclosure }) {
   if (!pulse) return null;
 
   return <WeighInCard lastKg={pulse.bodyweight?.latestKg ?? null} lastLoggedAt={pulse.bodyweight?.loggedAt ?? null} disclosure={disclosure} />;
+}
+
+/** A one-tap way into The Map when Reed is talking about their journeys or focus. */
+function MapLinkCard({ onOpen }: { onOpen: () => void }) {
+  const { theme } = useReedTheme();
+  return (
+    <WidgetCard>
+      <View style={{ gap: theme.spacing.sm }}>
+        <ReedText tone="secondary" variant="body">Your journeys, what leads right now, and what I believe about each.</ReedText>
+        <View style={{ flexDirection: 'row' }}>
+          <ReedButton hapticTap label="Open your Map" onPress={onOpen} variant="soft" />
+        </View>
+      </View>
+    </WidgetCard>
+  );
 }
 
 /** Reed suggesting a change to how he coaches them. One tap applies it; consent-gated steps open Settings. */

@@ -73,6 +73,24 @@ export type ActivityDraft = {
   summary: string;
 };
 
+export type ProbeKind = 'camera_markup' | 'quick_test' | 'choices' | 'screenshot_import' | 'map_link';
+
+/**
+ * Evidence Reed asks for when the logs can't settle something: the cheapest probe that would
+ * change the recommendation. Saved with the reply as a card; the answer lands as evidence.
+ */
+export type ProbeDraft = {
+  kind: ProbeKind;
+  /** The short question or instruction on the card. */
+  prompt: string;
+  /** One line on why this settles it. */
+  why?: string;
+  /** For `choices`: 2-5 short options. */
+  options?: string[];
+  /** For `quick_test`. */
+  testSpec?: { mode: 'timed_hold' | 'max_reps' | 'number'; label: string; unit?: string };
+};
+
 /**
  * Everything a turn wants to change, besides the message itself. Tools only record these; the
  * host saves them together with the reply, so a turn that fails or is replaced changes nothing.
@@ -93,6 +111,8 @@ export type TurnEffects = {
   activeContextUpdate?: ActiveContextUpdate;
   /** The conversation's scratchpad after this turn, saved on the thread with the reply. Absent: leave it as it was; empty: clear it. */
   activeContext?: ActiveContext;
+  /** Evidence Reed asked for this turn, saved as a card on the reply. */
+  probe?: ProbeDraft;
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
@@ -197,7 +217,11 @@ export type ReedWidget =
   | { kind: 'session_change'; actionId: string }
   | { kind: 'coaching'; setting: CoachingSetting; value: string | number; why: string }
   /** The activities recorded this turn; the host adds their evidence ids when it saves them. */
-  | { kind: 'activity_evidence' };
+  | { kind: 'activity_evidence' }
+  /** The probe asked this turn; the host adds its id when it saves it. */
+  | { kind: 'probe' }
+  /** A one-tap link to The Map. */
+  | { kind: 'map' };
 
 type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
 

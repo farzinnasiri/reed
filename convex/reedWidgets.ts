@@ -11,6 +11,10 @@ export const reedWidgetValidator = v.union(
   v.object({ kind: v.literal('coaching'), setting: v.union(v.literal('push'), v.literal('language'), v.literal('depth'), v.literal('warmth'), v.literal('checkIns')), value: v.union(v.string(), v.number()), why: v.string() }),
   // Activities Reed recorded from the conversation, shown so the person can correct them.
   v.object({ kind: v.literal('activity_evidence'), evidenceIds: v.array(v.id('evidence')) }),
+  // Evidence Reed asked for (convex/reedProbes.ts); the card collapses to a receipt once settled.
+  v.object({ kind: v.literal('probe'), probeId: v.id('reedProbes') }),
+  // A link to The Map, when the reply is about their journeys or focus.
+  v.object({ kind: v.literal('map') }),
 );
 export type ReedWidget = Infer<typeof reedWidgetValidator>;
 
@@ -27,6 +31,8 @@ const widgetOutputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('quick_log'), presetKeys: z.array(z.string()).min(1) }),
   z.object({ kind: z.literal('coaching'), setting: z.enum(['push', 'language', 'depth', 'warmth', 'checkIns']), value: z.union([z.string().max(20), z.number()]), why: z.string().max(200) }),
   z.object({ kind: z.literal('activity_evidence'), evidenceIds: z.array(z.string().min(1)).min(1).max(MAX_ACTIVITY_CARDS) }),
+  z.object({ kind: z.literal('probe'), probeId: z.string().min(1) }),
+  z.object({ kind: z.literal('map') }),
 ]);
 export type WidgetFacts = {
   action?: { _id: string; profileId: string } | null;
@@ -36,6 +42,8 @@ export type WidgetFacts = {
   enabledPresetKeys: readonly string[];
   /** Evidence saved with this reply; an activity card may only point at these. */
   evidenceIds?: readonly string[];
+  /** The probe saved with this reply; a probe card may only point at it. */
+  probeId?: string | null;
 };
 
 export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidget | undefined {
@@ -63,6 +71,9 @@ export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidg
     const saved = new Set(facts.evidenceIds ?? []);
     return widget.evidenceIds.every(id => saved.has(id))
       ? { kind: 'activity_evidence', evidenceIds: [...new Set(widget.evidenceIds)] as Array<Id<'evidence'>> } : undefined;
+  }
+  if (widget.kind === 'probe') {
+    return facts.probeId && widget.probeId === facts.probeId ? { kind: 'probe', probeId: facts.probeId as Id<'reedProbes'> } : undefined;
   }
   if (widget.kind !== 'session_summary') return widget;
   const session = facts.session;

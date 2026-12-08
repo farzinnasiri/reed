@@ -5,12 +5,24 @@ import type { NoteKind } from './reedEngineValues';
 // are moving to"): evidence, beliefs, journeys and the person. Kept apart from the functions so
 // the schema and several modules can share them without importing each other.
 
-export const evidenceKind = v.union(v.literal('activity'), v.literal('observation'), v.literal('measurement'), v.literal('photo'), v.literal('import'));
+export const evidenceKind = v.union(v.literal('activity'), v.literal('observation'), v.literal('measurement'), v.literal('photo'), v.literal('import'), v.literal('probe'));
 export const perceivedLoad = v.union(v.literal('light'), v.literal('moderate'), v.literal('hard'));
 export const evidenceSource = v.union(v.literal('chat'), v.literal('quick_log'), v.literal('session'), v.literal('photo'), v.literal('import'));
 export const evidenceConfidence = v.union(v.literal('stated'), v.literal('inferred'), v.literal('measured'));
 export const evidenceStatus = v.union(v.literal('active'), v.literal('corrected'), v.literal('removed'));
 export type PerceivedLoad = Infer<typeof perceivedLoad>;
+
+export const probeKind = v.union(v.literal('camera_markup'), v.literal('quick_test'), v.literal('choices'), v.literal('screenshot_import'), v.literal('map_link'));
+export const probeTestSpec = v.object({ mode: v.union(v.literal('timed_hold'), v.literal('max_reps'), v.literal('number')), label: v.string(), unit: v.optional(v.string()) });
+/** A probe Reed asked for during a turn, saved with the reply (convex/reedProbes.ts). */
+export const probeDraftValidator = v.object({
+  kind: probeKind,
+  prompt: v.string(),
+  why: v.optional(v.string()),
+  options: v.optional(v.array(v.string())),
+  testSpec: v.optional(probeTestSpec),
+});
+export type ProbeDraft = Infer<typeof probeDraftValidator>;
 
 export const beliefScope = v.union(v.literal('person'), v.literal('journey'), v.literal('training'), v.literal('health'), v.literal('lever'));
 export const beliefConfidence = v.union(v.literal('guessing'), v.literal('fairly_sure'), v.literal('confident'));
