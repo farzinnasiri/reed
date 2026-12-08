@@ -45,7 +45,12 @@ export const reedMotion = {
   history: { threshold: 64, resistance: 0.55, activationY: 8, failX: 24, skeletonDelayMs: 300 },
   messageActions: { holdMs: 300, slideActivation: 8, enterScale: 0.96, copyFeedbackMs: 1200 },
   messageEntry: { durationMs: 260, userDelayMs: 80, userY: 44, userX: 8, userScale: 0.97, replyY: 14 },
-  reply: { sentenceMs: 180, sentenceStaggerMs: 90, sentenceY: 4, widgetY: 12, widgetScale: 0.96, widgetSettleMs: 420, reducedMs: 200 },
+  reply: {
+    sentenceMs: 180, sentenceStaggerMs: 90, sentenceY: 4, widgetY: 12, widgetScale: 0.96, widgetSettleMs: 420, reducedMs: 200,
+    // The pause before a reply's second or third bubble: roughly the time to type it, capped so a
+    // three-bubble reply never holds the last one back by more than about three seconds.
+    bubblePause: { baseMs: 450, perWordMs: 35, minMs: 700, maxMs: 1600 },
+  },
   composer: {
     editingMs: 125,
     focusMs: 110,
@@ -66,7 +71,7 @@ export const reedMotion = {
     speakingMs: 1200,
     waitingMs: 1600,
     hintDelayMs: 400,
-    thinkingStepMs: 4800,
+    recoveryStepMs: 4800,
     hintSwapMs: 180,
     hintSwapY: 4,
     wordThrottleMs: 450,

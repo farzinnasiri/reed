@@ -34,7 +34,6 @@ const LATEST_HEIGHT = 40;
 /** Keep the row mounted when a draft sets it aside, including its scroll position. */
 export function PresenceRow({
   suggestions,
-  disabled,
   onReply,
   hint,
   aside,
@@ -43,7 +42,6 @@ export function PresenceRow({
   placement = "home",
 }: {
   suggestions: Pick<ReedQuickAction, "id" | "label" | "prompt">[];
-  disabled: boolean;
   onReply: (reply: string) => void;
   hint: string | null;
   aside: boolean;
@@ -143,7 +141,6 @@ export function PresenceRow({
           {suggestions.slice(0, 3).map((item, index) => (
             <ReplyChip
               delay={index * reedMotion.suggestions.chatStaggerMs}
-              disabled={disabled}
               key={item.id}
               label={item.label}
               onPress={() => onReply(item.prompt)}

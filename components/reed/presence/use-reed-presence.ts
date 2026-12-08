@@ -5,7 +5,7 @@ import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
 import { useLowPower } from './use-low-power';
 import { reedMotion } from '@/design/motion';
 import { useMascot } from '../mascot';
-import type { ReedMessage, VoiceComposerStatus } from '../reed.types';
+import type { ReedMessage, ReplyStatus, VoiceComposerStatus } from '../reed.types';
 import { deriveReedPresence, presenceExpressions, type PresenceBeat, type ReedDraftLevel } from './presence-state';
 import { usePresenceActivity } from './use-presence-activity';
 import { replyRevealDuration } from '../thread/reply-reveal';
@@ -19,8 +19,8 @@ type PresenceInput = {
   isComposerFocused: boolean;
   isPreparingAttachments: boolean;
   isReady: boolean;
-  isReplyPending: boolean;
-  replyRecovery?: ReedMessage['replyRecovery'];
+  /** The pending reply as the server reports it, or null when Reed is not replying. */
+  reply: ReplyStatus | null;
   messages: ReedMessage[];
   voiceStatus: VoiceComposerStatus;
 };
@@ -38,11 +38,12 @@ export function useReedPresence(input: PresenceInput) {
   const [previousActive, setPreviousActive] = useState(active);
   if (previousActive !== active) { setPreviousActive(active); setBeat(null); }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const state = deriveReedPresence({ ...input, beat: active ? beat : null, hasError: input.hasAttachmentError });
+  const isReplyPending = input.reply !== null;
+  const state = deriveReedPresence({ ...input, isReplyPending, beat: active ? beat : null, hasError: input.hasAttachmentError });
   const sharedState = useSharedValue(state);
   const wordAt = useSharedValue(0);
   const receivedAt = useSharedValue(0);
-  const pendingPresence = usePendingPresence({ active, pending: input.isReplyPending, recovering: Boolean(input.replyRecovery), transcribing: input.voiceStatus === 'transcribing', varyGlyphs: !reduced && !lowPower });
+  const pendingPresence = usePendingPresence({ active, pending: isReplyPending, stage: input.reply?.stage ?? 'received', activity: input.reply?.activity, recovering: Boolean(input.reply?.recovery), transcribing: input.voiceStatus === 'transcribing' });
   const mascot = useMascot(state === 'thinking' ? pendingPresence.expression : presenceExpressions[state], { enabled: active });
   const { act, lookAt, play, react } = mascot;
 
@@ -89,9 +90,9 @@ export function useReedPresence(input: PresenceInput) {
 
   const previousAttachments = useRef(input.attachmentCount);
   useEffect(() => {
-    if (active && input.attachmentCount > previousAttachments.current && !input.isReplyPending) play([{ expression: 'surprised', ms: 700 }, { expression: 'curious', ms: 1400 }]);
+    if (active && input.attachmentCount > previousAttachments.current && !isReplyPending) play([{ expression: 'surprised', ms: 700 }, { expression: 'curious', ms: 1400 }]);
     previousAttachments.current = input.attachmentCount;
-  }, [active, input.attachmentCount, input.isReplyPending, play]);
+  }, [active, input.attachmentCount, isReplyPending, play]);
 
   const previousDraft = useRef('');
   const lastWordAt = useRef(0);
@@ -99,13 +100,13 @@ export function useReedPresence(input: PresenceInput) {
     const grew = text.length > previousDraft.current.length;
     previousDraft.current = text;
     const now = Date.now();
-    if (active && !input.isReplyPending && grew && /[\s.,!?;:]$/u.test(text)
+    if (active && !isReplyPending && grew && /[\s.,!?;:]$/u.test(text)
       && text.trim().length > 0 && now - lastWordAt.current >= reedMotion.presence.wordThrottleMs) {
       lastWordAt.current = now;
       wordAt.set(now);
       act('tick');
     }
-  }, [act, active, input.isReplyPending, wordAt]);
+  }, [act, active, isReplyPending, wordAt]);
 
   useEffect(() => {
     if (!active && timer.current) clearTimeout(timer.current);

@@ -153,13 +153,7 @@ function SessionConversation({
     voiceLevel: voice.state.voiceLevel,
   };
   const composerLayout = useComposerLayout(focused, owner.seed.text, attachments.attachments.length, voiceState.capture);
-  const messages = useMemo(
-    () =>
-      conversation.messages.filter(
-        (row) => !(row.role === "assistant" && row.status === "pending"),
-      ),
-    [conversation.messages],
-  );
+  const messages = conversation.messages;
   const presence = useReedPresence({
     attachmentCount: attachments.attachments.length,
     draftLevel,
@@ -169,8 +163,7 @@ function SessionConversation({
     isComposerFocused: focused || open,
     isPreparingAttachments: attachments.isPreparingAttachments,
     isReady: open && !conversation.isLoadingInitialMessages,
-    isReplyPending: Boolean(conversation.pendingRunId),
-    replyRecovery: conversation.messages.findLast(message => message.role === 'assistant' && message.status === 'pending')?.replyRecovery,
+    reply: conversation.reply,
     messages,
     voiceStatus: voiceState.status,
   });
@@ -196,13 +189,13 @@ function SessionConversation({
   const chips =
     latest?.role === "assistant" && latest.status === "sent"
       ? (latest.replies ?? []).map((label) => ({ label, prompt: label }))
-      : !spentStarters && !repliedHere && !conversation.pendingRunId
+      : !spentStarters && !repliedHere && !conversation.reply
         ? STARTERS
         : [];
   const aside =
     draftLevel !== "none" ||
     voiceState.status !== "idle" ||
-    Boolean(conversation.pendingRunId) ||
+    Boolean(conversation.reply) ||
     presence.state === "speaking" ||
     reading;
   function send(text: string, source: "typed" | "voice" | "quick-action") {
@@ -347,7 +340,6 @@ function SessionConversation({
           <PresenceRow
             placement="sheet"
             suggestions={chips.map((chip) => ({ id: chip.label, ...chip }))}
-            disabled={Boolean(conversation.pendingRunId)}
             onReply={(prompt) => send(prompt, "quick-action")}
             aside={aside}
             reading={reading}
@@ -392,7 +384,6 @@ function SessionConversation({
                 );
               },
             }}
-            waiting={Boolean(conversation.pendingRunId)}
             voice={{
               state: voiceState,
               start: () => void voice.start(),
@@ -410,7 +401,6 @@ function SessionConversation({
           anchor={menu}
           onClose={() => setMenu(null)}
           attachmentsDisabled={
-            Boolean(conversation.pendingRunId) ||
             voiceState.status !== "idle" ||
             !attachments.canAttachMore
           }

@@ -99,7 +99,7 @@ function setup(reduced = false, fontScale = 1, maxCardHeight = Infinity, hasOpen
       children: createElement(ReedComposer, { layout, maxCardHeight,
         attachments: { items: initialAttachments, preparing: false, error: null, remove() {} },
         draft: { seed: { revision: 0, text }, change, send(value) { sends.push(value); change(''); return true; } },
-        inputRef, waiting: false,
+        inputRef,
         interaction: { focused, menuOpen: false, focus, openMenu(anchor) { menus.push(anchor); } },
         voice: { state: voice, start() { starts++; }, stop() { stops++; }, retry() {} },
       }),

@@ -125,8 +125,8 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     isLoadingInitialMessages,
     isLoadingOlderMessages,
     loadOlderMessages,
-    messages,
-    pendingRunId,
+    messages: threadMessages,
+    reply,
     retryAssistantMessage,
     sendPrompt,
   } = useSharedReedConversation();
@@ -157,11 +157,6 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
 
   const topChromeHeight = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
   const contentTopPadding = topChromeHeight + TOP_CHROME_FADE_HEIGHT;
-  // Pending replies are represented by the mascot at the end of the thread, not by their own rows.
-  const threadMessages = useMemo(
-    () => messages.filter(message => !(message.role === 'assistant' && message.status === 'pending')),
-    [messages],
-  );
   const { enterChat, enterToday, mode, note: todayNote } = useHomeMode({
     isLoadingMessages: isLoadingInitialMessages,
     messages: threadMessages,
@@ -174,8 +169,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     isComposerFocused,
     isPreparingAttachments,
     isReady: isThreadReady,
-    isReplyPending: Boolean(pendingRunId),
-    replyRecovery: messages.findLast(message => message.role === 'assistant' && message.status === 'pending')?.replyRecovery,
+    reply,
     messages: threadMessages,
     voiceStatus: voiceState.status,
   });
@@ -440,7 +434,6 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             <Animated.View style={[StyleSheet.absoluteFill, styles.todayLayer, todayStyle, { pointerEvents: isTodayMode ? 'auto' : 'none' }]}>
               <TodayView
                 layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight + theme.spacing.xs, scrollY: todayScrollY, onHeroLayout: handleHeroLayout }}
-                disabled={Boolean(pendingRunId)}
                 displayName={displayName}
                 note={todayNote}
                 onGreetingFace={showGreetingFace}
@@ -475,10 +468,9 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             {isTodayMode ? null : (
               <PresenceRow
                 suggestions={suggestions}
-                disabled={Boolean(pendingRunId)}
                 onReply={sendSuggestion}
                 hint={presence.hint}
-                aside={draftLevel !== 'none' || voiceState.status !== 'idle' || Boolean(pendingRunId) || presence.state === 'speaking'}
+                aside={draftLevel !== 'none' || voiceState.status !== 'idle' || Boolean(reply) || presence.state === 'speaking'}
                 reading={isReadingHistory}
                 onLatest={() => {  setIsReadingHistory(false); scrollRef.current?.scrollToEnd({ animated: !reduceMotion }); }}
               />
@@ -525,7 +517,6 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
               draft={{ seed: composerDraftSeed, change: handleComposerDraftChange, send: sendTyped }}
               inputRef={composerInputRef}
               interaction={{ focused: isComposerFocused, menuOpen: isMenuOpen, focus: handleComposerFocusChange, openMenu }}
-              waiting={Boolean(pendingRunId)}
               voice={{ state: voiceState, retry: () => void retryVoice(),
                 discard: id => void sharedDraft.voice.discard(id),
                 retryClip: id => void sharedDraft.voice.retry(id),
@@ -553,7 +544,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
 
         <ComposerMenu
           anchor={menuAnchor}
-          attachmentsDisabled={Boolean(pendingRunId) || voiceState.status !== 'idle' || !canAttachMore}
+          attachmentsDisabled={voiceState.status !== 'idle' || !canAttachMore}
           onClose={() => setIsMenuOpen(false)}
           onPickCamera={() => void attachFromCamera()}
           onPickFiles={() => void attachFromFiles()}

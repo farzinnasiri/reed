@@ -17,7 +17,8 @@ export function createConversationFeedback() {
   let previous: ReedMessage | undefined;
   let blockedPendingId: string | undefined;
   return (messages: ReedMessage[], ready: boolean, online: boolean) => {
-    const latest = messages.findLast(row => row.role === 'assistant' && !row.isAgentThinkingMessage);
+    // A reply's second and third bubbles arrive quietly: one reply, one haptic.
+    const latest = messages.findLast(row => row.role === 'assistant' && !row.isAgentThinkingMessage && !row.continuesReply);
     const eligible = ready && online;
     if (!connected && eligible) {
       since = Date.now();

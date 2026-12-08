@@ -73,7 +73,17 @@ export type ReedMessage = {
   // Follow-up answers Reed offers for its question (at most three).
   replies?: string[];
   replyRecovery?: Doc<'reedMessages'>['replyRecovery'];
-  /** TEMP: alternative final replies, with one shared thinker/tool run. */
+  /** While pending: how far the reply has got, and what Reed is doing (docs/state-machines.md §4). */
+  replyStage?: Doc<'reedMessages'>['replyStage'];
+  replyActivity?: string;
+  /** A holding line or a later bubble names the reply it belongs to (its server id). */
+  replyOf?: string;
+  /** A second or third bubble of a sent reply. */
+  continuesReply?: boolean;
+  /** More bubbles of this reply follow; its actions live under the last one. */
+  replyContinued?: boolean;
+  /** On the last bubble of a split reply: the whole reply, for Copy. */
+  replyText?: string;
   role: 'assistant' | 'user';
   serverId?: string;
   source: ComposerSource;
@@ -82,6 +92,13 @@ export type ReedMessage = {
   widget?: ReedWidget;
   // A small interface Reed composed for this message (choices, a slider, numbers).
   ui?: ReedUi;
+};
+
+/** Reed is working on a reply: what the presence corner shows. */
+export type ReplyStatus = {
+  stage: import('@/domains/reed/reply-flow').ReplyStage;
+  activity: string | null;
+  recovery: Doc<'reedMessages'>['replyRecovery'] | null;
 };
 
 export type VoiceComposerState = Partial<import('@/lib/speech/use-speech-draft').SpeechDraftState> & {

@@ -30,7 +30,6 @@ type ReedComposerProps = {
   draft: { seed: { revision: number; text: string }; change: (text: string) => void; send: (text: string) => boolean };
   interaction: { focused: boolean; menuOpen: boolean; sheet?: boolean; focus: (focused: boolean) => void; openMenu: (anchor: ComposerMenuAnchor) => void };
   inputRef: RefObject<TextInputInstance | null>;
-  waiting: boolean;
   voice: { state: VoiceComposerState; start: () => void; stop: () => void; retry: () => void; retryClip?: (id: string) => void; discard?: (id: string) => void; retryStorage?: () => void; retryUnresolved?: () => void };
 };
 
@@ -39,7 +38,7 @@ export function retainComposerFocus(event: GestureResponderEvent) {
   if (Platform.OS === 'web') event.preventDefault();
 }
 
-export function ReedComposer({ attachments, draft, interaction, inputRef, waiting, voice, layout, maxCardHeight = Infinity }: ReedComposerProps) {
+export function ReedComposer({ attachments, draft, interaction, inputRef, voice, layout, maxCardHeight = Infinity }: ReedComposerProps) {
   const { theme } = useReedTheme();
   const Input = interaction.sheet ? ReedSheetTextInput : TextInput;
   const reduced = useReedReducedMotion();
@@ -375,7 +374,6 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
             preparing={attachments.preparing}
             style={actionPosition}
             stop={voice.stop}
-            waiting={waiting}
             onSend={() => { if (draft.send(text) && interaction.focused) inputRef.current?.focus(); }}
           />
         ) : null}
@@ -451,20 +449,19 @@ function MicControl({ capturing, disabled, fullWave, onShowWave, onStart, pendin
   );
 }
 
-function ActionControl({ capturing, held, onSend, pending, preparing, stop, waiting, style }: {
+function ActionControl({ capturing, held, onSend, pending, preparing, stop, style }: {
   capturing: boolean;
   held: boolean;
   onSend: () => void;
   pending: boolean;
   preparing: boolean;
   stop: () => void;
-  waiting: boolean;
   style: ViewStyle;
 }) {
   const { theme } = useReedTheme();
   const reduced = useReedReducedMotion();
   const shake = useSharedValue(0);
-  const dim = !capturing && !held && (waiting || preparing);
+  const dim = !capturing && !held && preparing;
   const fill = capturing ? String(theme.colors.surfaceRaised) : held ? withColorAlpha(String(theme.colors.surfaceRaised), 0) : String(theme.colors.accent);
   const ink = capturing ? String(theme.colors.ink) : held ? String(theme.colors.inkMuted) : String(theme.colors.accentText);
   const buttonStyle = useAnimatedStyle(() => ({
@@ -475,7 +472,7 @@ function ActionControl({ capturing, held, onSend, pending, preparing, stop, wait
   function press() {
     if (capturing) { stop(); return; }
     if (held) return;
-    if (waiting || preparing) {
+    if (preparing) {
       if (!reduced) {
         const timing = { duration: reedMotion.composer.refusedMs / 4, easing: reedReanimatedEasing.easeOut };
         shake.set(withSequence(withTiming(reedMotion.composer.refusedX, timing), withTiming(-reedMotion.composer.refusedX, timing), withTiming(reedMotion.composer.refusedX, timing), withTiming(0, timing)));
@@ -490,11 +487,11 @@ function ActionControl({ capturing, held, onSend, pending, preparing, stop, wait
       style={[styles.composerControl, style, buttonStyle]}
     >
       {pending ? <PendingRing /> : null}
-      <HapticPressable feedback={!capturing && (waiting || held) ? false : 'direct'}
-        accessibilityHint={capturing ? 'Stops recording. The text joins your draft; nothing is sent.' : held ? 'Waiting for your voice to become text.' : waiting ? 'Reed is answering. Your draft stays here until you send it.' : 'Sends your message to Reed.'}
+      <HapticPressable feedback={!capturing && held ? false : 'direct'}
+        accessibilityHint={capturing ? 'Stops recording. The text joins your draft; nothing is sent.' : held ? 'Waiting for your voice to become text.' : 'Sends your message to Reed.'}
         accessibilityLabel={capturing ? 'Finish recording' : 'Send message'}
         accessibilityRole="button"
-        accessibilityState={{ busy: !capturing && (waiting || held), disabled: !capturing && held }}
+        accessibilityState={{ busy: !capturing && held, disabled: !capturing && held }}
         disabled={!capturing && held}
         hitSlop={4}
         onPress={press}

@@ -48,7 +48,7 @@ test('Today anchors use local layout and update when an ancestor moves without r
     await act(async () => root.render(createElement(TodayView, {
       layout: { topInset: 140, bottomInset: 110, scrollY: { value: 0, get: () => 0 } as any,
         onHeroLayout(y) { anchors.push(y); } },
-      disabled: false, displayName: 'Test', note: null, onAsk() {}, quickActions: [],
+      displayName: 'Test', note: null, onAsk() {}, quickActions: [],
       history: { available: true, open() {} }, activity: { activeSession: false, hasTrainingHistory: false, timeZone: 'UTC' },
     })));
     const scroll = document.getElementById('root')!.firstElementChild!;

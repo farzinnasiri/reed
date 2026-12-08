@@ -1,30 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { reedMotion } from '@/design/motion';
+import { replyStageExpression, replyStageLabel, type ReplyStage } from '@/domains/reed/reply-flow';
 import type { MascotExpression } from '../mascot';
-
-/** Authored waiting copy, never model reasoning, tool activity or estimated progress. */
-export const REED_THINKING_LINES = [
-  'Thinking',
-  'Thinking it through',
-  'Working through it',
-  'Putting it together',
-  'Weighing the options',
-  'Finding the right words',
-  'Getting to the point',
-  'Keeping it practical',
-  'Making it clear',
-  'Considering the details',
-  'Looking at the whole picture',
-  'Connecting the pieces',
-  'Keeping your goal in view',
-  'Finding a useful angle',
-  'Shaping the answer',
-  'Keeping it grounded',
-  'Keeping it doable',
-  'Looking for the simple route',
-  'Staying with your question',
-  'Making sense of it',
-] as const;
 
 /** Used only after the backend reports a failed model attempt. */
 export const REED_RECOVERY_LINES = [
@@ -36,24 +13,20 @@ export const REED_RECOVERY_LINES = [
   'Still with you. Give me a moment.',
 ] as const;
 
-// The existing non-facial glyphs all read as indeterminate activity. No smiles, alarms,
-// celebration or progress meters while the answer is unknown.
-const THINKING_GLYPHS = ['thinking', 'focused', 'thinking', 'typing'] as const satisfies readonly MascotExpression[];
-
-export function thinkingLineForStep(step: number, offset: number) {
-  if (step === 0) return REED_THINKING_LINES[0];
-  const count = REED_THINKING_LINES.length - 1;
-  return REED_THINKING_LINES[1 + ((offset + step - 1) % count)];
-}
-
-/** One clock per pending run. Hidden surfaces stop scheduling; completion hides copy immediately. */
-export function usePendingPresence({ active, pending, recovering = false, transcribing, varyGlyphs }: {
+/**
+ * The status line and glyph while Reed works on a reply. The line is the stage the server reports
+ * (`domains/reed/reply-flow.ts`), shown after a short delay so a quick reply never flashes one. A
+ * reported model failure switches at once to the rotating recovery lines. Hidden surfaces stop
+ * scheduling; completion hides the line immediately.
+ */
+export function usePendingPresence({ active, pending, stage, activity, recovering = false, transcribing }: {
   active: boolean;
   pending: boolean;
+  stage: ReplyStage;
+  activity?: string | null;
   recovering?: boolean;
   transcribing: boolean;
-  varyGlyphs: boolean;
-}) {
+}): { hint: string | null; expression: MascotExpression } {
   const run = useRef<{ kind: string; startedAt: number; offset: number } | null>(null);
   const [tick, setTick] = useState<{ kind: string; startedAt: number; offset: number; at: number } | null>(null);
   const kind = transcribing ? 'transcribing' : pending ? recovering ? 'recovery' : 'reply' : null;
@@ -70,29 +43,30 @@ export function usePendingPresence({ active, pending, recovering = false, transc
       return;
     }
     if (run.current?.kind !== kind) {
-      run.current = { kind, startedAt: Date.now(), offset: Math.floor(Math.random() * (kind === 'recovery' ? REED_RECOVERY_LINES.length : REED_THINKING_LINES.length - 1)) };
+      run.current = { kind, startedAt: Date.now(), offset: Math.floor(Math.random() * REED_RECOVERY_LINES.length) };
     }
     if (!active) return;
     const current = run.current;
+    const { recoveryStepMs } = reedMotion.presence;
     let timer: ReturnType<typeof setTimeout>;
     function advance() {
       const at = Date.now();
       setTick({ ...current, at });
       const age = at - current.startedAt;
-      const { thinkingStepMs } = reedMotion.presence;
-      // Keep the first delayed hint and subsequent changes aligned to this run, including resume.
-      const nextStep = age < hintDelayMs ? hintDelayMs : hintDelayMs + (Math.floor((age - hintDelayMs) / thinkingStepMs) + 1) * thinkingStepMs;
-      timer = setTimeout(advance, Math.max(1, nextStep - age));
+      if (age < hintDelayMs) timer = setTimeout(advance, Math.max(1, hintDelayMs - age));
+      // Only recovery copy rotates; a stage line changes when the stage does.
+      else if (current.kind === 'recovery') timer = setTimeout(advance, recoveryStepMs - ((age - hintDelayMs) % recoveryStepMs));
     }
     advance();
     return () => clearTimeout(timer);
   }, [active, hintDelayMs, kind]);
 
   const age = tick?.kind === kind ? Math.max(0, tick.at - tick.startedAt) : 0;
-  const step = Math.max(0, Math.floor((age - hintDelayMs) / reedMotion.presence.thinkingStepMs));
   const visible = active && kind !== null && tick?.kind === kind && age >= hintDelayMs;
-  return {
-    hint: visible ? transcribing ? 'Transcribing' : kind === 'recovery' ? REED_RECOVERY_LINES[(tick.offset + step) % REED_RECOVERY_LINES.length] : thinkingLineForStep(step, tick.offset) : null,
-    expression: varyGlyphs && visible && !transcribing ? THINKING_GLYPHS[step % THINKING_GLYPHS.length] : 'thinking',
-  };
+  const step = Math.max(0, Math.floor((age - hintDelayMs) / reedMotion.presence.recoveryStepMs));
+  const hint = !visible ? null
+    : kind === 'transcribing' ? 'Transcribing'
+      : kind === 'recovery' ? REED_RECOVERY_LINES[(tick.offset + step) % REED_RECOVERY_LINES.length]
+        : replyStageLabel(stage, activity);
+  return { hint, expression: pending && !transcribing && !recovering ? replyStageExpression(stage) : 'thinking' };
 }

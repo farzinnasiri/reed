@@ -389,7 +389,8 @@ function AssistantMessage({
     );
   }
 
-  const showActionBar = messageText.trim().length > 0 && !message.isAgentThinkingMessage;
+  // A reply split into bubbles keeps one action row, under its last bubble, copying the whole reply.
+  const showActionBar = messageText.trim().length > 0 && !message.isAgentThinkingMessage && !message.replyContinued;
   const content = (
     <>
       {message.isCoachNote ? (
@@ -416,7 +417,7 @@ function AssistantMessage({
   );
 
   return <Animated.View style={[styles.messageRowLeft, styles.assistantMessage, entry]}>
-    {showActionBar ? <MessageActions text={messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction} offFlag={message.offFlag} inSheet={inSheet}>{content}</MessageActions> : content}
+    {showActionBar ? <MessageActions text={message.replyText ?? messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction} offFlag={message.offFlag} inSheet={inSheet}>{content}</MessageActions> : content}
   </Animated.View>;
 }
 

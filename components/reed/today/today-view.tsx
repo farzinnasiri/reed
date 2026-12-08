@@ -40,7 +40,6 @@ type TodayViewProps = {
     topInset: number;
     onHeroLayout: (centerY: number, size: number) => void;
   };
-  disabled: boolean;
   displayName: string;
   /** The unseen coach note today opened with; null for the daily greeting. */
   note: ReedMessage | null;
@@ -61,7 +60,6 @@ type TodayViewProps = {
  */
 export function TodayView({
   layout,
-  disabled,
   displayName,
   note,
   onAsk,
@@ -209,7 +207,6 @@ export function TodayView({
                 delay={reedMotion.today.chipsDelayMs + index * REPLY_CHIP_STAGGER_MS}
                 grid
                 icon={chip.icon}
-                disabled={disabled}
                 label={chip.label}
                 onPress={() => onAsk(chip.prompt)}
               /></View>
