@@ -4,9 +4,10 @@ import { internalMutation, query, mutation } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { requireViewerProfile } from './profiles';
-import { DEFAULT_MODEL } from '../reed-engine/models/roles';
+import { engineModelRoles } from '../reed-engine/models/roles';
 
-const MODEL_NAME = process.env.REED_PROFILE_INSIGHT_MODEL ?? DEFAULT_MODEL;
+// REED_PROFILE_INSIGHT_MODEL and friends (reed-engine/models/roles.ts).
+const MODEL_NAME = engineModelRoles().profileInsight.primary.model;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type InsightReason = 'daily_refresh' | 'session_ended' | 'profile_updated' | 'body_updated';

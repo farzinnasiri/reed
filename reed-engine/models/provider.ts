@@ -6,7 +6,21 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 // name still goes straight to OpenAI for anyone who sets one explicitly.
 
 type ModelProvider = 'openai' | 'openrouter';
-export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'max';
+/** `none` turns reasoning off where the model allows it; `minimal` is the smallest budget. */
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'max';
+
+/**
+ * OpenRouter provider routing for one role (https://openrouter.ai/docs/features/provider-routing).
+ * `order` tries hosts in turn and, with fallbacks allowed, then any other host; `only` restricts
+ * to the list. Both, and `sort`, bypass OpenRouter's sticky routing, so cache hits on a role that
+ * uses them depend on the host's own cache.
+ */
+export type ProviderRouting = {
+  order?: string[];
+  only?: string[];
+  sort?: 'throughput' | 'latency' | 'price';
+  allowFallbacks?: boolean;
+};
 
 /** Extra OpenRouter routing for one model (GLM uses it to pin fast, cheap hosts). */
 export type OpenRouterSettings = {
@@ -21,8 +35,17 @@ export type ModelSpec = {
   reasoningEffort?: ReasoningEffort;
   temperature?: number;
   maxTokens?: number;
-  /** Host routing for an OpenRouter model; without it OpenRouter picks the host. */
+  /** Full OpenRouter settings for a model that needs them (GLM pins fast, cheap hosts). */
   openRouter?: OpenRouterSettings;
+  /** Host routing for an OpenRouter model; without it OpenRouter picks the host. */
+  routing?: ProviderRouting;
+  /**
+   * OpenRouter `session_id`: requests that share it stick to one host from the first success,
+   * so a prompt prefix cached there is hit again. An opaque key, never a name or email.
+   */
+  sessionId?: string;
+  /** Mark the end of the stable prompt with a `cache_control` breakpoint (Gemini explicit caching). */
+  explicitCache?: boolean;
   /** A ready model, used as is. For scripted models in tests and offline runs. */
   instance?: BaseChatModel;
 };
@@ -59,7 +82,11 @@ export function createChatModel(spec: ModelSpec): BaseChatModel {
       temperature,
       maxRetries: 0,
       maxTokens: config?.maxCompletionTokens ?? spec.maxTokens,
-      modelKwargs: config ? openRouterRequestSettings(config) : { reasoning: reasoningFor(spec.reasoningEffort) },
+      modelKwargs: {
+        ...(config ? openRouterRequestSettings(config) : { reasoning: reasoningFor(spec.reasoningEffort) }),
+        ...(!config && spec.routing ? { provider: providerRequest(spec.routing) } : {}),
+        ...(spec.sessionId ? { session_id: spec.sessionId } : {}),
+      },
     });
   }
   if (!process.env.OPENAI_API_KEY) throw new Error(`OpenAI API key is not configured for ${spec.model}.`);
@@ -75,10 +102,24 @@ export function createChatModel(spec: ModelSpec): BaseChatModel {
   } as ConstructorParameters<typeof ChatOpenAI>[0] & { reasoning?: { effort: string } });
 }
 
-/** OpenRouter's unified reasoning setting. The model's thinking stays on the server. */
-function reasoningFor(effort: ReasoningEffort | undefined) {
+/**
+ * OpenRouter's unified reasoning setting. The model's thinking stays on the server. `minimal` and
+ * `none` go through as they are; a model that does not accept one answers with an error, which the
+ * resilience layer treats like any failed attempt (retries, then the backup).
+ */
+export function reasoningFor(effort: ReasoningEffort | undefined) {
   if (!effort) return { enabled: true, exclude: true };
-  return { effort: effort === 'max' ? 'high' : effort === 'minimal' ? 'low' : effort, exclude: true };
+  if (effort === 'none') return { effort: 'none' };
+  return { effort: effort === 'max' ? 'high' : effort, exclude: true };
+}
+
+export function providerRequest(routing: ProviderRouting) {
+  return {
+    ...(routing.order?.length ? { order: routing.order } : {}),
+    ...(routing.only?.length ? { only: routing.only } : {}),
+    ...(routing.sort ? { sort: routing.sort } : {}),
+    allow_fallbacks: routing.allowFallbacks ?? true,
+  };
 }
 
 /** OpenRouter's Chat Completions extensions. */

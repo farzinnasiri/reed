@@ -1,6 +1,7 @@
 import { REPLY_BUDGET_MS } from '../convex/reedEngineBudget';
 import type { CoachModels } from '../reed-engine';
 import type { ModelPair } from '../reed-engine/models/resilience';
+import { withSessionAffinity } from '../reed-engine/models/roles';
 import { DEPTH_LENGTH_FACTOR } from '../reed-engine/prompts/agreement';
 import { renderMoment, renderPerson } from '../reed-engine/prompts/context';
 import { WORD_BUDGET } from '../reed-engine/agents/voice';
@@ -49,7 +50,8 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
         context,
         message,
         ports: evalPorts(backend, now),
-        models: options.models,
+        // One OpenRouter session per persona, as production pins one per person.
+        models: withSessionAffinity(options.models, `eval-${evalCase.persona}`),
         tracer,
         reactionAllowed: true,
         deadlineAt: started + REPLY_BUDGET_MS.chat,

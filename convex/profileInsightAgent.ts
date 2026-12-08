@@ -7,9 +7,10 @@ import { internalAction, type ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { createTracer, hasApiKeyForModel, invokeResilient, DEFAULT_RETRY, type EngineTracer } from '../reed-engine';
 import { soulSection } from '../reed-engine/prompts/roles';
-import { DEFAULT_MODEL } from '../reed-engine/models/roles';
+import { engineModelRoles } from '../reed-engine/models/roles';
 
-const MODEL_NAME = process.env.REED_PROFILE_INSIGHT_MODEL ?? DEFAULT_MODEL;
+// REED_PROFILE_INSIGHT_MODEL and friends (reed-engine/models/roles.ts).
+const MODEL_NAME = engineModelRoles().profileInsight.primary.model;
 
 type InsightSnapshot = Awaited<ReturnType<typeof loadSnapshot>>;
 
@@ -70,7 +71,7 @@ async function writeInsight(snapshot: InsightSnapshot, fallback: string, tracer:
     'If there is too little data, say the one next action that would give you something to work with.',
   ].join('\n\n');
   try {
-    const text = await invokeResilient({ primary: { model: MODEL_NAME, reasoningEffort: 'low', temperature: 0.35 } }, async (model, _spec, signal) => {
+    const text = await invokeResilient(engineModelRoles().profileInsight, async (model, _spec, signal) => {
       const result = await model.invoke([new SystemMessage(system), new HumanMessage(JSON.stringify(snapshot))], { signal, callbacks: tracer.callbacks('reed.profile_insight') });
       return textFromContent(result.content);
     }, DEFAULT_RETRY);

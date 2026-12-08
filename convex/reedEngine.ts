@@ -13,6 +13,7 @@ import {
   lookAgain,
   photoLine,
   engineModelRoles,
+  withSessionAffinity,
   providerForModel,
   runBackgroundJob,
   runCoachTurn,
@@ -83,8 +84,12 @@ async function runData(ctx: ActionCtx, scope: { profileId: Id<'profiles'>; now: 
   return await ctx.runQuery(internal.reedEngineData.runDataTool, { ...scope, request });
 }
 
-export function loadCoachModels(): CoachModels {
-  const roles = engineModelRoles();
+/**
+ * The coach's models, pinned to one OpenRouter session per person (an opaque hash of the profile
+ * id) so their turns keep landing on the provider that holds their cached prompt prefix.
+ */
+export function loadCoachModels(profileId: Id<'profiles'>): CoachModels {
+  const roles = withSessionAffinity(engineModelRoles(), profileId);
   return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice };
 }
 
@@ -193,7 +198,7 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       widgetChoices: { sessions: context.widgetChoices.sessions.map(session => ({ sessionId: session.sessionId, endedAt: session.endedAt })), presets: context.widgetChoices.presets },
     };
     const refs = { assistantMessageId: context.assistantMessage._id, userMessageId: context.userMessage._id, threadId: context.thread._id };
-    const models = loadCoachModels();
+    const models = loadCoachModels(context.profile._id);
     const result = await runCoachTurn({
       surface,
       context: turnContext,
@@ -326,7 +331,7 @@ export const runJob = internalAction({
         job: { kind: job.kind, title: job.title, brief: job.brief },
         context,
         ports: buildPorts(ctx, job.profileId, now, null),
-        models: loadCoachModels(),
+        models: loadCoachModels(job.profileId),
         tracer,
         deadlineAt: now + JOB_BUDGET_MS,
       });
@@ -355,7 +360,7 @@ export async function decideOutreach(ctx: ActionCtx, args: { profileId: Id<'prof
   const tracer = createTracer({ distinctId: args.profileId, properties: { surface: args.surface, ...args.traceProperties } });
   try {
     const { context } = await loadQuietContext(ctx, args.profileId, now);
-    const models = loadCoachModels();
+    const models = loadCoachModels(args.profileId);
     const result = await runOutreachTurn({
       surface: args.surface,
       context,

@@ -1,4 +1,4 @@
-import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import type { RecoveryListener } from '../core/ports';
 import type { ConversationMessage, Surface } from '../core/types';
 import { DEFAULT_RETRY, invokeResilient, type ModelPair } from '../models/resilience';
@@ -48,9 +48,9 @@ type SpeakArgs = {
 };
 
 export async function speak(args: SpeakArgs) {
+  const prefix = [new SystemMessage(args.systemPrompt), ...toLangChainHistory(args.history, args.timeZone)];
   const messages = [
-    new SystemMessage(args.systemPrompt),
-    ...toLangChainHistory(args.history, args.timeZone),
+    ...(args.models.primary.explicitCache ? withCacheBreakpoint(prefix) : prefix),
     new HumanMessage(args.task),
   ];
   const text = await invokeResilient(args.models, async (model, _spec, signal) => {
@@ -64,6 +64,24 @@ export async function speak(args: SpeakArgs) {
   }, { ...DEFAULT_RETRY, retries: args.retries ?? DEFAULT_RETRY.retries, deadlineAt: args.deadlineAt, onRecovery: args.onRecovery });
   if (!args.wordBudget || wordCount(text) <= args.wordBudget * OVER_BUDGET) return text;
   return await shorten(text, args.wordBudget, args).catch(() => text);
+}
+
+/**
+ * Marks the end of the stable prefix (the system prompt and the history before this turn) as a
+ * cache breakpoint (`REED_VOICE_CACHE=explicit`). Gemini caches implicitly once a prefix passes
+ * its minimum; an explicit breakpoint makes the write deliberate, at the cost of paying for it.
+ * Only the last breakpoint counts, so there is one.
+ */
+export function withCacheBreakpoint(prefix: BaseMessage[]): BaseMessage[] {
+  const last = prefix.length - 1;
+  return prefix.map((message, index) => {
+    if (index !== last) return message;
+    const text = typeof message.content === 'string' ? message.content : textOf(message.content);
+    const content = [{ type: 'text' as const, text, cache_control: { type: 'ephemeral' } }];
+    if (SystemMessage.isInstance(message)) return new SystemMessage({ content });
+    if (AIMessage.isInstance(message)) return new AIMessage({ content });
+    return new HumanMessage({ content });
+  });
 }
 
 /** Rewrites an over-long reply once, shorter, when it runs well past its surface word budget. */

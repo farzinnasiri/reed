@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createChatModel, modelSupportsTemperature, openRouterRequestSettings, providerForModel } from '../reed-engine/models/provider';
-import { DEFAULT_MODEL, VOICE_MODEL, engineModelRoles } from '../reed-engine/models/roles';
+import { createChatModel, modelSupportsTemperature, openRouterRequestSettings, providerForModel, providerRequest, reasoningFor } from '../reed-engine/models/provider';
+import { DEFAULT_MODEL, FLASH_MODEL, VOICE_MODEL, engineModelRoles, withSessionAffinity } from '../reed-engine/models/roles';
 
 test('vendor/model names go through OpenRouter; bare gpt names go straight to OpenAI', () => {
   assert.equal(providerForModel('google/gemini-4-neon'), 'openrouter');
@@ -11,24 +11,108 @@ test('vendor/model names go through OpenRouter; bare gpt names go straight to Op
   assert.throws(() => providerForModel('gemini-2.5-flash'), /Unsupported AI model/);
 });
 
-test('the voice is Gemini 4 Neon at low thinking, every other role GPT-6.1 Terra, with GLM as the backup', () => {
+test('the voice is Gemini 4 Neon at low thinking, the thinker Terra, background writing DeepSeek Flash, with GLM as the backup', () => {
   const roles = engineModelRoles({});
   assert.equal(DEFAULT_MODEL, 'openai/gpt-6.1-terra');
   assert.equal(VOICE_MODEL, 'google/gemini-4-neon');
+  assert.equal(FLASH_MODEL, 'deepseek/deepseek-v4.1-flash-1017');
+  const expected: Record<string, [string, string]> = {
+    voice: [VOICE_MODEL, 'low'],
+    thinker: [DEFAULT_MODEL, 'medium'],
+    analyst: [DEFAULT_MODEL, 'medium'],
+    researcher: [DEFAULT_MODEL, 'medium'],
+    memory: [DEFAULT_MODEL, 'low'],
+    summary: [FLASH_MODEL, 'low'],
+    vision: [DEFAULT_MODEL, 'low'],
+    holding: [FLASH_MODEL, 'none'],
+    profileInsight: [FLASH_MODEL, 'low'],
+  };
+  assert.deepEqual(Object.keys(roles).sort(), Object.keys(expected).sort());
   for (const [role, pair] of Object.entries(roles)) {
-    assert.equal(pair.primary.model, role === 'voice' ? 'google/gemini-4-neon' : 'openai/gpt-6.1-terra', role);
-    assert.equal(pair.primary.reasoningEffort, ['thinker', 'analyst', 'researcher'].includes(role) ? 'medium' : 'low', role);
+    assert.equal(pair.primary.model, expected[role][0], role);
+    assert.equal(pair.primary.reasoningEffort, expected[role][1], role);
     if (role === 'vision') assert.equal(pair.backup?.model, 'google/gemini-3.1-flash-lite');
+    else if (role === 'holding') assert.equal(pair.backup, undefined, 'a late holding line is worse than none');
     else assert.equal(pair.backup?.openRouter?.model, 'z-ai/glm-5.3-flash', role);
   }
+  assert.deepEqual(roles.holding.primary.routing, { sort: 'latency' });
+  assert.equal(roles.voice.primary.explicitCache, undefined);
   const request = openRouterRequestSettings(roles.voice.backup!.openRouter!);
   assert.deepEqual(request.reasoning, { effort: 'low', enabled: true, exclude: true });
   assert.deepEqual(request.provider.only, ['coreweave', 'fireworks/us']);
   assert.equal(request.provider.require_parameters, true);
-  assert.equal(engineModelRoles({ REED_VOICE_MODEL: 'gpt-5.1-mini', REED_VOICE_REASONING_EFFORT: 'high' }).voice.primary.reasoningEffort, 'high');
   assert.equal(modelSupportsTemperature('google/gemini-4-neon'), false);
   assert.equal(modelSupportsTemperature('openai/gpt-6.1-terra'), false);
   assert.equal(modelSupportsTemperature('z-ai/glm-5.3-flash'), true);
+});
+
+test('every role switches model, reasoning and hosts from the environment', () => {
+  const env = {
+    REED_VOICE_MODEL: 'gpt-5.1-mini',
+    REED_VOICE_REASONING_EFFORT: 'minimal',
+    REED_VOICE_CACHE: 'explicit',
+    REED_THINKER_MODEL: FLASH_MODEL,
+    REED_THINKER_REASONING_EFFORT: 'low',
+    REED_THINKER_PROVIDER_ORDER: 'together/fast, baseten/fast',
+    REED_THINKER_PROVIDER_SORT: 'throughput',
+    REED_ANALYST_MODEL: 'openai/gpt-6.1-terra',
+    REED_SUMMARY_PROVIDER_ONLY: 'crusoe/fp8/fast',
+    REED_HOLDING_REASONING_EFFORT: 'bogus',
+    REED_COACHING_MEMORY_MODEL: 'legacy/model',
+  };
+  const roles = engineModelRoles(env);
+  assert.equal(roles.voice.primary.model, 'gpt-5.1-mini');
+  assert.equal(roles.voice.primary.reasoningEffort, 'minimal');
+  assert.equal(roles.voice.primary.explicitCache, true);
+  assert.deepEqual(roles.thinker.primary, { model: FLASH_MODEL, reasoningEffort: 'low', routing: { order: ['together/fast', 'baseten/fast'], sort: 'throughput' } });
+  // The researcher has no model of its own, so it follows the thinker and its hosts; the analyst named one.
+  assert.equal(roles.researcher.primary.model, FLASH_MODEL);
+  assert.deepEqual(roles.researcher.primary.routing, roles.thinker.primary.routing);
+  assert.equal(roles.analyst.primary.model, 'openai/gpt-6.1-terra');
+  assert.equal(roles.analyst.primary.routing, undefined);
+  assert.deepEqual(roles.summary.primary.routing, { only: ['crusoe/fp8/fast'] });
+  // An unknown effort keeps the default; the old memory variable still works.
+  assert.equal(roles.holding.primary.reasoningEffort, 'none');
+  assert.equal(roles.memory.primary.model, 'legacy/model');
+});
+
+test('reasoning effort reaches OpenRouter as given, including minimal and none', () => {
+  assert.deepEqual(reasoningFor('minimal'), { effort: 'minimal', exclude: true });
+  assert.deepEqual(reasoningFor('none'), { effort: 'none' });
+  assert.deepEqual(reasoningFor('max'), { effort: 'high', exclude: true });
+  assert.deepEqual(reasoningFor(undefined), { enabled: true, exclude: true });
+  assert.deepEqual(providerRequest({ order: ['together/fast'], sort: 'latency' }), { order: ['together/fast'], sort: 'latency', allow_fallbacks: true });
+});
+
+test('session affinity gives every role one opaque OpenRouter session per person', async () => {
+  const roles = withSessionAffinity(engineModelRoles({}), 'kd7profile123');
+  const ids = new Set(Object.values(roles).flatMap(pair => [pair.primary.sessionId, pair.backup?.sessionId].filter(Boolean)));
+  assert.equal(ids.size, 1);
+  const [id] = ids;
+  assert.match(String(id), /^reed-[0-9a-f]{8}$/);
+  assert.doesNotMatch(String(id), /kd7profile123/);
+  assert.equal(withSessionAffinity(engineModelRoles({}), 'kd7profile123').voice.primary.sessionId, id, 'stable for the same person');
+  assert.notEqual(withSessionAffinity(engineModelRoles({}), 'someone-else').voice.primary.sessionId, id);
+
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.OPENROUTER_API_KEY = 'test-placeholder';
+  try {
+    let requestBody: Record<string, unknown> | undefined;
+    globalThis.fetch = async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ id: 'test', model: FLASH_MODEL, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Hi.' } }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }), { headers: { 'Content-Type': 'application/json' } });
+    };
+    const holding = withSessionAffinity(engineModelRoles({}), 'kd7profile123').holding.primary;
+    await createChatModel(holding).invoke('Hello');
+    assert.equal(requestBody?.session_id, id);
+    assert.deepEqual(requestBody?.reasoning, { effort: 'none' });
+    assert.deepEqual(requestBody?.provider, { sort: 'latency', allow_fallbacks: true });
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  }
 });
 
 test('LangChain sends OpenRouter chat extensions and can bind tools for later agent steps', async () => {
