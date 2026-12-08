@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -28,6 +28,7 @@ import { reedSessionMetrics, withColorAlpha } from "@/design/system";
 import { usePressAnimation } from "@/design/use-press-animation";
 import { useStripMorph } from "@/design/use-strip-morph";
 import { useCompactElapsedLabel } from "./use-compact-elapsed-label";
+import { useWorkoutChromeGlass, WorkoutChromeGlass } from "./workout-chrome-glass";
 import {
   styles,
   SESSION_STRIP_ACTIONS_HEIGHT,
@@ -61,6 +62,8 @@ type WorkoutSessionStripProps = {
   panel?: (controls: SessionStripPanelControls) => ReactNode;
   panelPeekHeight?: number;
   panelFullHeight?: number;
+  /** Told when the panel opens or closes, so the owner can drop work that was waiting for it to close. */
+  onPanelOpenChange?: (open: boolean) => void;
 };
 
 /**
@@ -87,6 +90,7 @@ export function WorkoutSessionStrip({
   actions,
   lead,
   onBack,
+  onPanelOpenChange,
   panel,
   panelPeekHeight,
   panelFullHeight,
@@ -116,6 +120,10 @@ export function WorkoutSessionStrip({
   const detail = useSharedValue(0);
   const reducedMotion = useReedReducedMotion();
   const liveStripFill = flattenOver(String(theme.colors.accent), 0.16, String(theme.colors.canvas));
+  const stripFill = isLive ? liveStripFill : String(theme.colors.surface);
+  // On iOS 26+ the collapsed pill is dark Liquid Glass tinted with its usual fill (`WorkoutChromeGlass`);
+  // the container is clear there and fills in as it grows into the panel.
+  const glass = useWorkoutChromeGlass();
   const morph = useStripMorph({
     collapsed: {
       top: collapsedTop,
@@ -124,8 +132,8 @@ export function WorkoutSessionStrip({
       height:
         SESSION_STRIP_HEIGHT + (actions ? SESSION_STRIP_ACTIONS_HEIGHT : 0),
       radius: COLLAPSED_RADIUS,
-      // Opaque on purpose: a translucent fill lets the scrolling timeline read through the strip.
-      color: isLive ? liveStripFill : String(theme.colors.surface),
+      // Opaque on purpose without glass: a translucent flat fill lets the scrolling timeline read through the strip.
+      color: glass ? withColorAlpha(stripFill, 0) : stripFill,
     },
     expanded: {
       top: expandedTop,
@@ -148,6 +156,10 @@ export function WorkoutSessionStrip({
     settle,
     stripStyle,
   } = morph;
+
+  useEffect(() => {
+    onPanelOpenChange?.(isOpen);
+  }, [isOpen, onPanelOpenChange]);
 
   useAnimatedReaction(
     () => morph.progress.get(),
@@ -242,6 +254,10 @@ export function WorkoutSessionStrip({
           <Animated.View
             style={[styles.container, containerStyle, panelHeight]}
           >
+            {glass ? (
+              // The glass is the collapsed pill's surface; it dissolves into the panel's solid sheet on open.
+              <WorkoutChromeGlass fill={stripFill} hidden={isOpen} radius={COLLAPSED_RADIUS} />
+            ) : null}
             <Animated.View
               style={[
                 styles.strip,
@@ -431,7 +447,7 @@ export function SessionClock({
   const label = useCompactElapsedLabel(startedAt, manualDurationSeconds);
   return (
     <ReedText
-      style={styles.stripNumber}
+      style={[styles.stripNumber, styles.stripClock]}
       tone={startedAt ? "accent" : "secondary"}
       variant="bodyStrong"
     >

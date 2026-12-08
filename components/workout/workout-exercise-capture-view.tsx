@@ -111,21 +111,21 @@ export function WorkoutExerciseCaptureView({
   const reducedMotion = useReedReducedMotion();
   const face = useSharedValue(0);
   useEffect(() => {
-    face.value = withTiming(showModifierControls ? 1 : 0, {
+    face.set(withTiming(showModifierControls ? 1 : 0, {
       duration: reducedMotion ? 0 : reedMotion.durations.mode,
       easing: reedReanimatedEasing.easeOut,
-    });
+    }));
   }, [face, reducedMotion, showModifierControls]);
   const metricsFace = useAnimatedStyle(() => ({
-    opacity: 1 - face.value,
+    opacity: 1 - face.get(),
     transform: [
-      { translateX: -face.value * reedMotion.distances.screenShiftX },
+      { translateX: -face.get() * reedMotion.distances.screenShiftX },
     ],
   }));
   const optionsFace = useAnimatedStyle(() => ({
-    opacity: face.value,
+    opacity: face.get(),
     transform: [
-      { translateX: (1 - face.value) * reedMotion.distances.screenShiftX },
+      { translateX: (1 - face.get()) * reedMotion.distances.screenShiftX },
     ],
   }));
   const captureFields =
@@ -207,6 +207,7 @@ export function WorkoutExerciseCaptureView({
               ]}
             >
               <ReedText
+                numberOfLines={1}
                 tone={
                   showModifierControls ||
                   setOptionsLabel(setOutcomeDetails) !== "Technique"
@@ -245,6 +246,7 @@ export function WorkoutExerciseCaptureView({
             ]}
           >
             <ReedText
+              numberOfLines={1}
               style={{
                 color: warmup ? warmupActiveText : theme.colors.inkSecondary,
               }}

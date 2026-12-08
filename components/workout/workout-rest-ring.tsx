@@ -1,5 +1,5 @@
 import Svg, { Circle } from 'react-native-svg';
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet, type TextStyle } from 'react-native';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { useEffect, useRef } from 'react';
@@ -37,13 +37,13 @@ export function WorkoutRestRing({
     const tick = isRunning && previous.current.isRunning
       && previous.current.durationSeconds === durationSeconds
       && previous.current.remainingSeconds - remainingSeconds === 1;
-    offset.value = reducedMotion ? strokeDashoffset : withTiming(strokeDashoffset, {
+    offset.set(reducedMotion ? strokeDashoffset : withTiming(strokeDashoffset, {
       duration: tick ? reedMotion.timer.tickMs : reedMotion.durations.mode,
       easing: tick ? reedReanimatedEasing.linear : reedReanimatedEasing.easeOut,
-    });
+    }));
     previous.current = { durationSeconds, remainingSeconds, isRunning };
   }, [durationSeconds, isRunning, offset, reducedMotion, remainingSeconds, strokeDashoffset]);
-  const animatedProps = useAnimatedProps(() => ({ strokeDashoffset: offset.value }));
+  const animatedProps = useAnimatedProps(() => ({ strokeDashoffset: offset.get() }));
 
   return (
     <View style={[styles.shell, { height: size, width: size }]}>
@@ -70,17 +70,15 @@ export function WorkoutRestRing({
         />
       </Svg>
       <View style={styles.copy}>
-        <ReedText
+        <RestDigits
           style={{
             color: theme.colors.ink,
             fontSize: Math.round(size * 0.3),
             letterSpacing: -2,
             lineHeight: Math.round(size * 0.28),
           }}
-          variant="display"
-        >
-          {formatSeconds(remainingSeconds)}
-        </ReedText>
+          value={formatSeconds(remainingSeconds)}
+        />
         <ReedText style={{ color: theme.colors.inkMuted }} variant="headline">
           {isRunning ? 'Tap to pause' : 'Tap to start'}
         </ReedText>
@@ -88,6 +86,34 @@ export function WorkoutRestRing({
     </View>
   );
 }
+
+/**
+ * The countdown's digits. Android draws Figtree without tabular figures, so a centred "1:11" → "1:10"
+ * would shift sideways every second; there each character sits in its own fixed cell instead.
+ */
+function RestDigits({ style, value }: { style: TextStyle & { fontSize: number }; value: string }) {
+  if (Platform.OS !== 'android') {
+    return <ReedText style={style} variant="display">{value}</ReedText>;
+  }
+  const digit = Math.ceil(style.fontSize * DIGIT_WIDTH);
+  return (
+    <View accessible accessibilityLabel={value} style={styles.digits}>
+      {[...value].map((character, index) => (
+        <ReedText
+          key={index}
+          style={[style, { letterSpacing: 0, textAlign: 'center', width: character === ':' ? Math.ceil(style.fontSize * COLON_WIDTH) : digit }]}
+          variant="display"
+        >
+          {character}
+        </ReedText>
+      ))}
+    </View>
+  );
+}
+
+// Of the font size: Figtree's widest figure at semibold, and its colon with the -2 tracking the iOS digits use.
+const DIGIT_WIDTH = 0.58;
+const COLON_WIDTH = 0.26;
 
 function formatSeconds(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -99,6 +125,9 @@ const styles = StyleSheet.create({
   shell: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  digits: {
+    flexDirection: 'row',
   },
   copy: {
     alignItems: 'center',

@@ -38,7 +38,7 @@ function Segment({ value, selected, label, disabled, onPress }: {
       onPress={() => { if (!selected) { selection(); onPress(); } }}
       style={styles.segment}
     >
-      <ReedText style={{ color: selected ? tone.ink : theme.colors.inkSecondary }} variant="bodyStrong">{label}</ReedText>
+      <ReedText numberOfLines={1} style={{ color: selected ? tone.ink : theme.colors.inkSecondary }} variant="bodyStrong">{label}</ReedText>
     </HapticPressable>
   );
 }
@@ -56,22 +56,22 @@ export function AfterSetControl({ value, disabled, onChange }: {
   const position = useSharedValue(value === "rest" ? 0 : 1);
   useEffect(() => {
     const target = value === "rest" ? 0 : 1;
-    position.value = reduced ? target : withSpring(target, reedSprings.smooth);
+    position.set(reduced ? target : withSpring(target, reedSprings.smooth));
   }, [position, reduced, value]);
   // The highlight slides and changes colour as it goes, like the shared segmented control.
   const indicator = useAnimatedStyle(() => {
-    const segment = (trackWidth.value - PADDING * 2 - GAP) / 2;
+    const segment = Math.max(0, (trackWidth.get() - PADDING * 2 - GAP) / 2);
     return {
       width: segment,
-      transform: [{ translateX: position.value * (segment + GAP) }],
-      backgroundColor: interpolateColor(position.value, [0, 1], [String(rest.fill), String(last.fill)]),
+      transform: [{ translateX: position.get() * (segment + GAP) }],
+      backgroundColor: interpolateColor(position.get(), [0, 1], [String(rest.fill), String(last.fill)]),
     };
   });
   return (
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel="After this set"
-      onLayout={event => { trackWidth.value = event.nativeEvent.layout.width; }}
+      onLayout={event => { trackWidth.set(event.nativeEvent.layout.width); }}
       style={[styles.track, { backgroundColor: theme.colors.canvas }]}
     >
       <Animated.View style={[styles.indicator, { pointerEvents: "none" }, indicator]} />

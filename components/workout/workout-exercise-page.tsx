@@ -211,7 +211,7 @@ export function ExercisePage({
             ) : null}
           </View>
           {setLabel ? (
-            <ReedText style={styles.setLabel} tone="secondary" variant="caption">{setLabel}</ReedText>
+            <ReedText numberOfLines={2} style={styles.setLabel} tone="secondary" variant="caption">{setLabel}</ReedText>
           ) : null}
         </View>
         <ExerciseImageViewer

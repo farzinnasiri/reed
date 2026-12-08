@@ -87,9 +87,15 @@ export const styles = StyleSheet.create({
     gap: 7,
   },
   stripNumber: {
+    flexShrink: 0,
     fontSize: 14,
     fontVariant: ['tabular-nums'],
     lineHeight: 18,
+  },
+  // Android draws Figtree without tabular figures, so the first minute's "9s" → "59s" would nudge every
+  // separator after it each second. The clock keeps at least a seconds-wide slot.
+  stripClock: {
+    minWidth: 30,
   },
   stripPosition: {
     flex: 1,

@@ -49,6 +49,8 @@ import { useWorkoutSetEditor } from './use-workout-set-editor';
 import { useWorkoutSessionRuntime } from './workout-session-runtime';
 import { usePrefetchedSessionInsights } from './use-prefetched-session-insights';
 import { getErrorMessage } from './workout-surface.utils';
+import { createPanelHandoff } from './panel-handoff';
+import { closeLiveOverlay, liveOverlayForView, type LiveOverlay, type LiveOverlayKind } from './live-session-overlay';
 
 type WorkoutSurfaceProps = {
   entryIntent: WorkoutEntryIntent | null;
@@ -71,14 +73,12 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     at: number;
   } | null>(null);
   const beforeSwap = useRef<ReedSwapSnapshot | null>(null);
-  const [timingEdit, setTimingEdit] = useState<TimingEdit | null>(null);
-  const panelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (panelTimer.current) clearTimeout(panelTimer.current); }, []);
-  // Sheets open once the session panel has settled, so the two never fight over the stage.
-  const afterPanel = useCallback((action: () => void) => {
-    if (panelTimer.current) clearTimeout(panelTimer.current);
-    panelTimer.current = setTimeout(action, reedSprings.morph.duration);
-  }, []);
+  // Sheets open once the session panel has settled, so the two never fight over the stage. Reopening the
+  // panel, or leaving the session, drops a choice that has not run yet.
+  const [panelHandoff] = useState(() => createPanelHandoff(reedSprings.morph.duration));
+  useEffect(() => () => panelHandoff.cancel(), [panelHandoff]);
+  const afterPanel = panelHandoff.after;
+  const handlePanelOpenChange = useCallback((open: boolean) => { if (open) panelHandoff.cancel(); }, [panelHandoff]);
   const [confirmedSwap, setConfirmedSwap] = useState<ReedSwapSnapshot | null>(null);
   const finishSwap = useCallback(() => {
     setConfirmedSwap(null);
@@ -123,14 +123,18 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   const captureOperation = useUserOperation('workout.capture', 'Could not save this change. Please try again.');
   const timelineOperation = useUserOperation('workout.timeline', 'Could not update the session. Please try again.');
   const isWorking = captureOperation.isWorking;
-  const [addSheetMode, setAddSheetMode] = useState<'queue' | null>(null);
-  const isAddSheetOpen = addSheetMode !== null;
+  // One sheet over the session at a time (add, finish, notes or timing); see `live-session-overlay.ts`.
+  const [overlay, setOverlay] = useState<LiveOverlay<TimingEdit>>(null);
+  const openOverlay = useCallback((next: NonNullable<LiveOverlay<TimingEdit>>) => setOverlay(next), []);
+  const closeOverlay = useCallback((kind: LiveOverlayKind) => setOverlay(current => closeLiveOverlay(current, kind)), []);
+  const isAddSheetOpen = overlay?.kind === 'add';
+  // Leaving the session closes its sheets and drops a pending panel choice, so neither reappears on return.
+  if (liveOverlayForView(view.kind, overlay) !== overlay) setOverlay(liveOverlayForView(view.kind, overlay));
+  useEffect(() => { if (view.kind !== 'active') panelHandoff.cancel(); }, [panelHandoff, view.kind]);
   const [isPickerInteracting, setIsPickerInteracting] = useState(false);
   const isTimelineMutationPending = timelineOperation.isWorking;
   const [localError, setErrorMessage] = useState<string | null>(null);
   const errorMessage = localError ?? captureOperation.errorMessage ?? timelineOperation.errorMessage;
-  const [isSessionNotesOpen, setIsSessionNotesOpen] = useState(false);
-  const [isFinishOpen, setIsFinishOpen] = useState(false);
   // The session just finished, so its recap celebrates once; leaving the recap clears it.
   const [justFinishedId, setJustFinishedId] = useState<Id<'liveSessions'> | null>(null);
   const [isSavingSessionNotes, setIsSavingSessionNotes] = useState(false);
@@ -177,8 +181,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     setHandledIntent(entryIntent ?? null);
     if (entryIntent) {
       applyIntent(entryIntent, Boolean(session));
-      setAddSheetMode(null);
-      setIsSessionNotesOpen(false); setErrorMessage(null);
+      setOverlay(null); setErrorMessage(null);
     }
   }
   useEffect(() => {
@@ -202,9 +205,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
 
   const insightsStatus = session?.statusStrip ? session.statusStrip : fallbackStatus;
 
-  const closeAddSheet = () => {
-    setAddSheetMode(null);
-  };
+  const closeAddSheet = () => closeOverlay('add');
 
   async function runMutation<T>(action: () => Promise<T>) {
     setErrorMessage(null);
@@ -221,7 +222,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     try {
       await updateSessionNotes({ notes, sessionId });
       haptics.saved();
-      setIsSessionNotesOpen(false);
+      closeOverlay('notes');
       return true;
     } catch (error) {
       haptics.warning();
@@ -458,7 +459,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   async function handleFinishSession(durationSeconds?: number) {
     if (!session) {
       setEditingSet(null);
-      setAddSheetMode(null);
+      setOverlay(null);
       openHistory();
       showPage('timeline');
       return;
@@ -485,7 +486,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           totalSets,
         });
       }
-      setIsFinishOpen(false);
+      closeOverlay('finish');
       setEditingSet(null);
       // A finished session ends on its recap; an empty one was never saved, so there is nothing to show.
       if (result.deletedEmptySession) openHistory();
@@ -669,8 +670,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           disabled={isTimelineMutationPending}
           mascot={<SessionDockMascot hidden={false} mascot={sessionMascot} />}
           next={{ kind: 'add' }}
-          onAdd={() => setAddSheetMode('queue')}
-          onNext={() => setAddSheetMode('queue')}
+          onAdd={() => openOverlay({ kind: 'add' })}
+          onNext={() => openOverlay({ kind: 'add' })}
           page="timeline"
           restCard={null}
         />
@@ -679,7 +680,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       strip: {
         lead: <SessionClock fallback="New" />,
         onBack: () => {
-          setAddSheetMode(null);
+          setOverlay(null);
           openHistory();
         },
         sets: '0 sets',
@@ -693,7 +694,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       onOpenSession={openSession}
       onShowHistory={() => { setJustFinishedId(null); openHistory(); }}
       onResume={openActive}
-      onFinishOld={() => { openActive(); setIsFinishOpen(true); }}
+      onFinishOld={() => { openActive(); openOverlay({ kind: 'finish' }); }}
       justFinishedId={justFinishedId}
       onStart={handleStartSession}
       onBack={onBack}
@@ -797,7 +798,6 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     // Nested exercise/rest/live-cardio surfaces return to the session timeline first.
     if (page === 'timeline') {
       openHistory();
-      setIsSessionNotesOpen(false);
       return;
     }
 
@@ -824,7 +824,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
         disabled={isTimelineMutationPending}
         mascot={mascot}
         next={nextAction}
-        onAdd={() => setAddSheetMode('queue')}
+        onAdd={() => openOverlay({ kind: 'add' })}
         onNext={() => {
           if (nextAction.kind === 'start') void handleSelectExercise(nextAction.exerciseId);
           else showPage('exercise');
@@ -838,7 +838,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     overlays: (
       <>
         {addExerciseSheet}
-        <WorkoutTimingEditor editing={timingEdit} onClose={() => setTimingEdit(null)} timing={{ ...session.session }} />
+        <WorkoutTimingEditor editing={overlay?.kind === 'timing' ? overlay.edit : null} onClose={() => closeOverlay('timing')} timing={{ ...session.session }} />
         <FinishSessionSheet
           sessionId={session.session.sessionId}
           discardsOnFinish={discardsOnFinish}
@@ -847,17 +847,17 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           isWorking={isWorking}
           lastSetAt={lastSetAt}
           manualDurationSeconds={session.session.manualDurationSeconds}
-          onClose={() => setIsFinishOpen(false)}
+          onClose={() => closeOverlay('finish')}
           onFinish={durationSeconds => void handleFinishSession(durationSeconds)}
-          open={isFinishOpen}
+          open={overlay?.kind === 'finish'}
           startedAt={session.session.startedAt}
         />
         <WorkoutSessionNotesSheet
           sessionId={session.session.sessionId}
           initialNotes={session.session.userNotes ?? ''}
-          isOpen={isSessionNotesOpen}
+          isOpen={overlay?.kind === 'notes'}
           isSaving={isSavingSessionNotes}
-          onClose={() => setIsSessionNotesOpen(false)}
+          onClose={() => closeOverlay('notes')}
           onSave={(notes) => handleSaveSessionNotes(session.session.sessionId, notes)}
         />
       </>
@@ -866,12 +866,13 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       actions: page === 'timeline' ? (
         <SessionStripActions
           hasNotes={Boolean(session.session.userNotes?.trim())}
-          onFinish={() => setIsFinishOpen(true)}
-          onNotes={() => setIsSessionNotesOpen(true)}
+          onFinish={() => openOverlay({ kind: 'finish' })}
+          onNotes={() => openOverlay({ kind: 'notes' })}
         />
       ) : undefined,
       lead: <SessionClock manualDurationSeconds={session.session.manualDurationSeconds} startedAt={session.session.startedAt} />,
       onBack: handleStatusStripBack,
+      onPanelOpenChange: handlePanelOpenChange,
       panelPeekHeight,
       panelFullHeight: session.timeline.some(row => row.sets.length) ? undefined : reedSessionMetrics.panelFullBase,
       panel: controls => (
@@ -896,10 +897,10 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
             timing: { ...session.session },
           }}
           actions={{
-            onFinish: () => { controls.close(); afterPanel(() => setIsFinishOpen(true)); },
-            onOpenNotes: () => { controls.close(); afterPanel(() => setIsSessionNotesOpen(true)); },
-            onEditDuration: () => { controls.close(); afterPanel(() => setTimingEdit({ part: 'duration', openedAt: Date.now() })); },
-            onEditDate: () => { controls.close(); afterPanel(() => setTimingEdit({ part: 'date', openedAt: Date.now() })); },
+            onFinish: () => { controls.close(); afterPanel(() => openOverlay({ kind: 'finish' })); },
+            onOpenNotes: () => { controls.close(); afterPanel(() => openOverlay({ kind: 'notes' })); },
+            onEditDuration: () => { controls.close(); afterPanel(() => openOverlay({ kind: 'timing', edit: { part: 'duration', openedAt: Date.now() } })); },
+            onEditDate: () => { controls.close(); afterPanel(() => openOverlay({ kind: 'timing', edit: { part: 'date', openedAt: Date.now() } })); },
             onRefreshInsights: refreshSessionInsights,
           }}
         />

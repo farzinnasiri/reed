@@ -70,5 +70,6 @@ export const styles = StyleSheet.create({
   nextCopy: { flex: 1, minWidth: 0 },
   nextTitle: { lineHeight: 20 },
   nextDetail: { lineHeight: 16 },
-  nextClock: { fontVariant: ['tabular-nums'] },
+  // Android ignores Figtree's tabular figures: a fixed slot keeps the title beside it from shifting every second.
+  nextClock: { flexShrink: 0, fontVariant: ['tabular-nums'], minWidth: 44, textAlign: 'right' },
 });

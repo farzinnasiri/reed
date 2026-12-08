@@ -23,6 +23,7 @@ import { useRestCountdown } from './use-rest-countdown';
 import { ExerciseImage } from './exercise-image';
 import { DOCK_HEIGHT } from './session-dock.styles';
 import { RestAlertOptIn } from './rest-alert-opt-in';
+import { insertedExerciseIds as findInsertedExerciseIds, isArmed, pressDelete, type ArmedDelete } from './timeline-state';
 
 type ExerciseCommands = {
   onDeleteSet: (setLogId: Id<'activityLogs'>) => void;
@@ -63,7 +64,8 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
   const { theme } = useReedTheme();
   const insets = useSafeAreaInsets();
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
-  const [confirmExerciseDeleteId, setConfirmExerciseDeleteId] = useState<Id<'liveSessionExercises'> | null>(null);
+  // One delete waits for its confirming tap at a time, whether it is an exercise's or a set's.
+  const [armedDelete, setArmedDelete] = useState<ArmedDelete>(null);
   const [displayTimeline, setDisplayTimeline] = useState(timeline);
   const [draggingExerciseId, setDraggingExerciseId] = useState<Id<'liveSessionExercises'> | null>(null);
   const [dragOriginIndex, setDragOriginIndex] = useState<number | null>(null);
@@ -79,7 +81,8 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
   }, []);
   const rowLayoutsRef = useRef<Record<string, { height: number; y: number }>>({});
   const [dragTranslationY] = useState(() => new Animated.Value(0));
-  const previousExerciseIdsRef = useRef<string[]>([]);
+  // Null until the first look, so rows already there when the timeline opens do not animate in.
+  const previousExerciseIdsRef = useRef<string[] | null>(null);
   const previousSetCountsRef = useRef<Record<string, number>>({});
   const [draggingRowHeight, setDraggingRowHeight] = useState(0);
   const draggingRowSize = draggingRowHeight > 0 ? draggingRowHeight + TIMELINE_ROW_GAP : 0;
@@ -93,9 +96,8 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
   }
 
   useEffect(() => {
-    const previousExerciseIds = previousExerciseIdsRef.current;
     const nextExerciseIds = timeline.map(item => item.sessionExerciseId as string);
-    const nextInsertedExerciseIds = nextExerciseIds.filter(id => !previousExerciseIds.includes(id));
+    const nextInsertedExerciseIds = findInsertedExerciseIds(previousExerciseIdsRef.current, nextExerciseIds);
     previousExerciseIdsRef.current = nextExerciseIds;
 
     if (nextInsertedExerciseIds.length > 0) {
@@ -165,7 +167,10 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
     return () => clearTimeout(timeout);
   }, [highlightedSetIds]);
 
-  if (confirmExerciseDeleteId && !displayTimeline.some(item => item.sessionExerciseId === confirmExerciseDeleteId)) setConfirmExerciseDeleteId(null);
+  // An armed delete whose exercise or set has gone (deleted elsewhere, or by Reed) disarms.
+  if (armedDelete && !displayTimeline.some(item => armedDelete.kind === 'exercise'
+    ? item.sessionExerciseId === armedDelete.id
+    : item.sets.some(setEntry => setEntry.setLogId === armedDelete.id))) setArmedDelete(null);
 
   function handleRowLayout(sessionExerciseId: Id<'liveSessionExercises'>, y: number, height: number) {
     rowLayoutsRef.current[sessionExerciseId as string] = { height, y };
@@ -178,7 +183,7 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
       return;
     }
 
-    setConfirmExerciseDeleteId(null);
+    setArmedDelete(null);
     setDraggingExerciseId(sessionExerciseId);
     setDragOriginIndex(nextIndex);
     setDragTargetIndex(nextIndex);
@@ -395,7 +400,7 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                         accessibilityLabel={`Open ${item.exerciseName}`}
                         disabled={isWorking}
                         onPress={() => {
-                          setConfirmExerciseDeleteId(null);
+                          setArmedDelete(null);
                           exercises?.onOpenExercise(item.sessionExerciseId);
                         }}
                         style={({ pressed }) => [getTapScaleStyle(pressed)]}
@@ -445,32 +450,27 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                             />
                             <Pressable
                               accessibilityLabel={
-                                confirmExerciseDeleteId === item.sessionExerciseId
+                                isArmed(armedDelete, 'exercise', exerciseKey)
                                   ? `Confirm remove ${item.exerciseName}`
                                   : `Remove ${item.exerciseName}`
                               }
                               disabled={isWorking}
                               onPress={event => {
                                 event.stopPropagation();
-
-                                if (confirmExerciseDeleteId === item.sessionExerciseId) {
-                                  setConfirmExerciseDeleteId(null);
-                                  exercises?.onRemoveExercise(item.sessionExerciseId);
-                                  return;
-                                }
-
-                                setConfirmExerciseDeleteId(item.sessionExerciseId);
+                                const next = pressDelete(armedDelete, { kind: 'exercise', id: exerciseKey });
+                                setArmedDelete(next.armed);
+                                if (next.confirm) exercises?.onRemoveExercise(item.sessionExerciseId);
                               }}
                               hitSlop={4}
                               style={({ pressed }) => [styles.timelineActionButton, getTapScaleStyle(pressed)]}
                             >
                               <Ionicons
                                 color={String(
-                                  confirmExerciseDeleteId === item.sessionExerciseId
+                                  isArmed(armedDelete, 'exercise', exerciseKey)
                                     ? theme.colors.dangerInk
                                     : theme.colors.inkMuted,
                                 )}
-                                name={confirmExerciseDeleteId === item.sessionExerciseId ? 'checkmark' : 'trash-outline'}
+                                name={isArmed(armedDelete, 'exercise', exerciseKey) ? 'checkmark' : 'trash-outline'}
                                 size={18}
                               />
                             </Pressable>
@@ -514,9 +514,17 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                                   canOpen
                                   deleteLocked={isWorking}
                                   highlightOnChange={Boolean(highlightedSetIds[setEntry.setLogId as string])}
+                                  isConfirmingDelete={isArmed(armedDelete, 'set', setEntry.setLogId as string)}
                                   key={`${item.sessionExerciseId}-${setEntry.setLogId}`}
-                                  onDelete={() => exercises?.onDeleteSet(setEntry.setLogId)}
-                                  onOpen={() => exercises?.onOpenSet(item.sessionExerciseId, setEntry)}
+                                  onPressDelete={() => {
+                                    const next = pressDelete(armedDelete, { kind: 'set', id: setEntry.setLogId as string });
+                                    setArmedDelete(next.armed);
+                                    if (next.confirm) exercises?.onDeleteSet(setEntry.setLogId);
+                                  }}
+                                  onOpen={() => {
+                                    setArmedDelete(null);
+                                    exercises?.onOpenSet(item.sessionExerciseId, setEntry);
+                                  }}
                                   restLabel={restLabel}
                                   setEntry={setEntry}
                                   showRestAsActive={hasActiveRestForSet}
@@ -796,7 +804,8 @@ function TimelineSetRow({
   deleteLocked,
   highlightOnChange,
   canOpen,
-  onDelete,
+  isConfirmingDelete,
+  onPressDelete,
   onOpen,
   restLabel,
   setEntry,
@@ -806,14 +815,14 @@ function TimelineSetRow({
   canOpen: boolean;
   deleteLocked: boolean;
   highlightOnChange: boolean;
-  onDelete: () => void;
+  isConfirmingDelete: boolean;
+  onPressDelete: () => void;
   onOpen: () => void;
   restLabel: ReactNode;
   setEntry: TimelineSet;
   showRestAsActive: boolean;
 }) {
   const { theme } = useReedTheme();
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [tickProgress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -852,10 +861,7 @@ function TimelineSetRow({
       <View style={styles.timelineSetRowContainer}>
         <Pressable
           disabled={!canOpen}
-          onPress={() => {
-            setIsConfirmingDelete(false);
-            onOpen();
-          }}
+          onPress={onOpen}
           style={({ pressed }) => [styles.timelineSetPressable, getTapScaleStyle(pressed)]}
         >
           <View
@@ -866,7 +872,7 @@ function TimelineSetRow({
               },
             ]}
           />
-          <ReedText numberOfLines={1} variant="body">
+          <ReedText numberOfLines={1} style={styles.timelineSetSummary} variant="body">
             Set {setEntry.setNumber} · {setEntry.summary}
           </ReedText>
         </Pressable>
@@ -875,14 +881,7 @@ function TimelineSetRow({
             accessibilityLabel={isConfirmingDelete ? 'Confirm delete set' : 'Delete set'}
             disabled={deleteLocked}
             hitSlop={4}
-            onPress={() => {
-              if (isConfirmingDelete) {
-                setIsConfirmingDelete(false);
-                onDelete();
-                return;
-              }
-              setIsConfirmingDelete(true);
-            }}
+            onPress={onPressDelete}
             style={({ pressed }) => [styles.timelineSetDeleteButton, getTapScaleStyle(pressed)]}
           >
             <Ionicons

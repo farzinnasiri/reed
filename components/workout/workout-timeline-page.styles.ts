@@ -72,7 +72,7 @@ export const styles = StyleSheet.create({
   timelineLineHeader: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     justifyContent: 'space-between',
   },
   timelineLineTitle: {
@@ -83,10 +83,13 @@ export const styles = StyleSheet.create({
     gap: 2,
     minWidth: 0,
   },
+  // Three 36px targets close together, so a 360px phone still leaves the exercise name room for a word or
+  // two per line.
   timelineRowActions: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 8,
+    flexShrink: 0,
+    gap: 4,
   },
   timelineActionButton: {
     alignItems: 'center',
@@ -132,6 +135,12 @@ export const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     gap: 8,
+    minWidth: 0,
+  },
+  // A long summary truncates instead of pushing the delete control out of the card.
+  timelineSetSummary: {
+    flex: 1,
+    minWidth: 0,
   },
   timelineSetDot: {
     borderRadius: reedRadii.pill,

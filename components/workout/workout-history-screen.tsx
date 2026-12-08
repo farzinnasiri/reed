@@ -750,9 +750,9 @@ function WeekCard({
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <ReedText variant="bodyStrong">{title}</ReedText>
-            <ReedText variant="caption" tone="muted">
+          <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+            <ReedText variant="bodyStrong" numberOfLines={1}>{title}</ReedText>
+            <ReedText variant="caption" tone="muted" numberOfLines={1}>
               {subtitle}
             </ReedText>
           </View>
@@ -890,7 +890,6 @@ function QuickLogHistoryRow({
                 ? theme.colors.surfaceRaised
                 : theme.colors.canvas,
           },
-          getTapScaleStyle(pressed),
         ]}
       >
         <View
@@ -906,7 +905,7 @@ function QuickLogHistoryRow({
             color={String(theme.colors.inkSecondary)}
           />
         </View>
-        <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+        <View style={{ flex: 1, gap: theme.spacing.xxs, minWidth: 0 }}>
           <ReedText variant="bodyStrong" numberOfLines={2}>
             {title}
           </ReedText>
@@ -975,7 +974,8 @@ function OngoingElapsed({
     useCompactElapsedLabel(startedAt, manualDurationSeconds) ?? '0s';
   return (
     <ReedText
-      style={{ color: theme.colors.accentText, fontVariant: ['tabular-nums'] }}
+      // A fixed minimum slot: Android ignores Figtree's tabular figures, and the label beside it would shift.
+      style={{ color: theme.colors.accentText, flexShrink: 0, fontVariant: ['tabular-nums'], minWidth: 32, textAlign: 'right' }}
       variant="bodyStrong"
     >
       {label}

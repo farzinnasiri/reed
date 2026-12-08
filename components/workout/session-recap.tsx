@@ -131,7 +131,7 @@ export function SessionRecap({
           gap: theme.spacing.md,
         }}
       >
-        <View style={{ flex: 1, gap: theme.spacing.xs }}>
+        <View style={{ flex: 1, gap: theme.spacing.xs, minWidth: 0 }}>
           <ReedText tone="secondary" variant="caption">
             {dateLabel}
           </ReedText>
@@ -177,8 +177,9 @@ export function SessionRecap({
       {firstRecord ? (
         <HapticPressable
           accessibilityRole="button"
-          accessibilityLabel={`Show personal record for ${firstRecord.exerciseName}`}
-          onPress={() => setExpandedExercise(firstRecord.sessionExerciseId)}
+          accessibilityLabel={`${expandedExercise === firstRecord.sessionExerciseId ? 'Hide' : 'Show'} personal record for ${firstRecord.exerciseName}`}
+          accessibilityState={{ expanded: expandedExercise === firstRecord.sessionExerciseId }}
+          onPress={() => setExpandedExercise(current => current === firstRecord.sessionExerciseId ? null : firstRecord.sessionExerciseId)}
           style={{
             flexDirection: 'row',
             gap: theme.spacing.sm,
@@ -191,7 +192,7 @@ export function SessionRecap({
             size={20}
             color={String(theme.colors.accentInk)}
           />
-          <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+          <View style={{ flex: 1, gap: theme.spacing.xxs, minWidth: 0 }}>
             <ReedText tone="accent" variant="bodyStrong">
               {firstRecord.exerciseName} · new best
             </ReedText>
@@ -202,7 +203,7 @@ export function SessionRecap({
             </ReedText>
           </View>
           <Ionicons
-            name="chevron-down"
+            name={expandedExercise === firstRecord.sessionExerciseId ? 'chevron-up' : 'chevron-down'}
             size={16}
             color={String(theme.colors.accentInk)}
           />
@@ -316,7 +317,7 @@ function RecapExercise({
               <ReedText tone="muted" variant="caption" style={{ width: 52 }}>
                 {set.warmup ? 'Warmup' : `Set ${set.setNumber}`}
               </ReedText>
-              <ReedText style={{ flex: 1 }} variant="body">
+              <ReedText style={{ flex: 1, minWidth: 0 }} variant="body">
                 {set.summary}
               </ReedText>
             </View>

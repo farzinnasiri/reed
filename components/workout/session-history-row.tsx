@@ -125,11 +125,11 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
           })}
         >
           <SessionArtwork category={presentation.category} />
-          <View style={{ flex: 1, gap: theme.spacing.xxs }}>
+          <View style={{ flex: 1, gap: theme.spacing.xxs, minWidth: 0 }}>
             <ReedText variant="bodyStrong" numberOfLines={2}>
               {presentation.title}
             </ReedText>
-            <ReedText tone="secondary" variant="caption">
+            <ReedText tone="secondary" variant="caption" numberOfLines={1}>
               {date} · {formatCompactDuration(seconds)}
             </ReedText>
             <ReedText

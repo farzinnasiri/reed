@@ -80,7 +80,7 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                 style={styles.duration}
               >
                 <Ionicons name="time-outline" size={16} color={String(theme.colors.inkSecondary)} />
-                <ReedText variant="caption" tone="secondary">{duration}</ReedText>
+                <ReedText variant="caption" tone="secondary" style={{ fontVariant: ['tabular-nums'] }}>{duration}</ReedText>
                 <Ionicons name="create-outline" size={14} color={String(theme.colors.accentInk)} />
               </HapticPressable>
               <ReedText variant="caption" tone="muted">· {sets} {sets === 1 ? "set" : "sets"}</ReedText>
@@ -143,7 +143,7 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                   >
                     <Ionicons name="barbell-outline" size={20} color={String(active ? theme.colors.accentInk : theme.colors.inkSecondary)} />
                     <View style={{ flex: 1, minWidth: 0, gap: theme.spacing.xxs }}>
-                      <ReedText variant="bodyStrong">{exercise.exerciseName}</ReedText>
+                      <ReedText numberOfLines={2} variant="bodyStrong">{exercise.exerciseName}</ReedText>
                       <ReedText variant="caption" tone={active ? "accent" : "muted"}>
                         {active ? "Current · " : ""}{hasSets ? `${exercise.sets.length} ${exercise.sets.length === 1 ? "set" : "sets"}` : "Not logged"}
                       </ReedText>

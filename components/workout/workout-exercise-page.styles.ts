@@ -19,10 +19,14 @@ export const styles = StyleSheet.create({
     // Aligned with the card's own content inset, so the circle and the Set label frame the card.
     paddingHorizontal: reedTheme.spacing.gutter,
   },
+  // "Editing set 3 · 30° incline" must not squeeze the exercise name to nothing on a 360px phone: the
+  // label shrinks and wraps first, up to about a third of the row.
   setLabel: {
-    flexShrink: 0,
     alignSelf: 'flex-start',
+    flexShrink: 1,
+    maxWidth: '38%',
     paddingTop: reedTheme.spacing.xxs,
+    textAlign: 'right',
   },
   exerciseHeadingCopy: {
     flex: 1,
