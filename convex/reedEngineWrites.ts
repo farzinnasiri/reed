@@ -11,6 +11,7 @@ import { saveReconciliation } from './reedCoachingMemory';
 import { beliefAsNote, beliefKey, confirmOrEditByPerson, expireShortLivedBeliefs, mergeBeliefs, removeByPerson, retireBeliefByKey, writeBelief } from './beliefs';
 import { insertActivityEvidence } from './evidence';
 import { insertProbeForReply } from './reedProbes';
+import { insertProposedCommitmentForReply } from './commitments';
 import { applyReflectionJourneys } from './journeys';
 import { applyReflectionSummary } from './personModels';
 import { loadPersonModel } from './memoryConsolidation';
@@ -46,9 +47,11 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
   }
   // A probe is a card on the reply that asks; with no reply there is nothing to answer it on.
   const probeId = effects.probe && refs.assistant ? await insertProbeForReply(ctx, refs.profileId, effects.probe, { sourceMessageId: refs.assistant._id, now: Date.now() }) : null;
+  // Likewise a proposed commitment: the card on the reply is where they say yes.
+  const commitmentId = effects.commitment && refs.assistant ? await insertProposedCommitmentForReply(ctx, refs.profileId, effects.commitment, { now: Date.now() }) : null;
 
   let widget: { kind: 'plan'; plannedSessionId: string } | { kind: 'session_change'; actionId: string } | undefined;
-  let proposalError: string | undefined;
+  let proposalError: string | undefined = effects.commitment && refs.assistant && !commitmentId ? 'The commitment could not be saved.' : undefined;
   if ((effects.plan || effects.workoutSwap) && (!refs.user || !refs.assistant)) proposalError = 'Proposals need a message to answer.';
   else if (effects.plan) {
     const prepared = await prepareChatPlan(ctx, refs.profileId, effects.plan, refs.user!, refs.assistant!);
@@ -61,7 +64,7 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
   }
 
   for (const job of effects.jobs.slice(0, 1)) await startJob(ctx, refs.profileId, refs.threadId, job);
-  return { widget, proposalError, evidenceIds, probeId };
+  return { widget, proposalError, evidenceIds, probeId, commitmentId };
 }
 
 async function recordBodyweight(ctx: MutationCtx, profileId: Id<'profiles'>, reading: { kg: number; on?: string }) {
@@ -166,7 +169,7 @@ export const completeJob = internalMutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job || job.status !== 'running') return null;
-    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined, probe: undefined });
+    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined, probe: undefined, commitment: undefined });
     const message = await insertBackgroundMessage(ctx, {
       profileId: job.profileId,
       content: args.content,

@@ -1,7 +1,8 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod/v4';
 import { MESSAGE_REACTIONS, parseMessageReaction } from '../../domains/reed/reactions';
-import type { Presentation, ProbeDraft, ReedWidget, TurnContext, TurnEffects } from '../core/types';
+import { checkCommitmentDraft, COMMITMENT_LEVERS, COMMITMENT_TEXT_LIMITS, MAX_ACTIVE_COMMITMENTS, MAX_COMMITMENT_DAYS, MAX_RESERVE_SKIPS, MAX_TARGET_COUNT, type CommitmentLever } from '../commitments';
+import type { CommitmentDraft, Presentation, ProbeDraft, ReedWidget, TurnContext, TurnEffects } from '../core/types';
 
 // What a turn produces besides the words: what is attached to the reply, and what it wants to
 // change. Tools record here during the turn; the host saves it together with the reply.
@@ -12,8 +13,9 @@ export class TurnRecord {
   readonly effects: TurnEffects = { notes: [], retire: [], jobs: [] };
 
   setWidget(widget: ReedWidget, note: string) {
-    // One card per reply: a card that replaces a probe takes its place.
+    // One card per reply: a card that replaces a probe or a proposed commitment takes its place.
     delete this.effects.probe;
+    delete this.effects.commitment;
     this.state.widget = widget;
     this.notes.push(note);
   }
@@ -22,6 +24,14 @@ export class TurnRecord {
   setProbe(probe: ProbeDraft, note: string) {
     this.setWidget({ kind: 'probe' }, note);
     this.effects.probe = probe;
+  }
+
+  /** A commitment card. The commitment is saved as `proposed` with the reply; they tap Start. */
+  setCommitment(commitment: CommitmentDraft, note: string) {
+    delete this.effects.plan;
+    delete this.effects.workoutSwap;
+    this.setWidget({ kind: 'commitment' }, note);
+    this.effects.commitment = commitment;
   }
 
   setReplies(replies: string[]) {
@@ -38,6 +48,7 @@ export class TurnRecord {
     delete this.effects.plan;
     delete this.effects.workoutSwap;
     delete this.effects.probe;
+    delete this.effects.commitment;
     this.effects[kind] = value;
     this.notes.push(note);
   }
@@ -51,7 +62,7 @@ export class TurnRecord {
     return this.notes;
   }
 
-  /** What survives a turn that ran out of time: notes, but no half-made cards, proposals, probes, activity records or scratchpad edits. */
+  /** What survives a turn that ran out of time: notes, but no half-made cards, proposals, probes, commitments, activity records or scratchpad edits. */
   abandon() {
     this.state = {};
     this.notes = [];
@@ -60,6 +71,7 @@ export class TurnRecord {
     delete this.effects.activities;
     delete this.effects.activeContextUpdate;
     delete this.effects.probe;
+    delete this.effects.commitment;
   }
 }
 
@@ -197,4 +209,53 @@ export function toProbeDraft(input: ProbeInput): ProbeDraft | string {
     return { ...base, testSpec: { mode, label: label.trim(), ...(mode !== 'timed_hold' && unit?.trim() ? { unit: unit.trim() } : {}) } };
   }
   return base;
+}
+
+function localToday(now: number, timeZone: string) {
+  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(new Date(now));
+}
+
+/**
+ * Chat only. Proposes one bounded commitment as a card under the reply: nothing runs until they
+ * tap Start, and the card follows it to its proof. Bounds are checked here against their local day
+ * so Reed hears what to fix, and again when the reply is saved.
+ */
+export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'now' | 'person' | 'memory'>) {
+  return tool(input => {
+    const running = (context.memory.commitments ?? []).filter(item => item.status === 'active').length;
+    if (running >= MAX_ACTIVE_COMMITMENTS) return `Not proposed: ${MAX_ACTIVE_COMMITMENTS} commitments are already running. Ask which one to finish or let go first.`;
+    const woop = { wish: input.woopWish, outcome: input.woopOutcome, obstacle: input.woopObstacle, ifThen: input.woopIfThen };
+    const checked = checkCommitmentDraft({
+      title: input.title,
+      finishLine: input.finishLine,
+      dose: input.dose,
+      startsOn: input.startsOn,
+      endsOn: input.endsOn,
+      ...(input.targetCount !== undefined ? { targetCount: input.targetCount } : {}),
+      ...(input.reserveSkips !== undefined ? { reserveSkips: input.reserveSkips } : {}),
+      woop,
+      ...(input.leverUsed ? { leverUsed: input.leverUsed } : {}),
+    }, localToday(context.now, context.person.timeZone));
+    if (typeof checked === 'string') return `Not proposed: ${checked}`;
+    const progress = checked.targetCount ? `${checked.targetCount} times` : 'no fixed count';
+    record.setCommitment(checked, `A commitment card: "${checked.title}" (${checked.dose}; ${progress}; ${checked.startsOn} to ${checked.endsOn}; ${checked.reserveSkips} reserve skips). They tap Start it or Not now; nothing runs until they say yes.`);
+    return 'A commitment card will appear under your reply. Say in a sentence why this one and this size; do not repeat the card.';
+  }, {
+    name: 'propose_commitment',
+    description: `Propose one bounded commitment or challenge as a card they accept with a tap: a finish line, a small dose, dates (at most ${MAX_COMMITMENT_DAYS} days) and reserve skips. Only once they want it and you have the shape (see the commitments-and-challenges skill). At most ${MAX_ACTIVE_COMMITMENTS} run at once. One card per reply; it replaces any other card.`,
+    schema: z.object({
+      title: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.title).describe('Short name, e.g. "Handstand block"'),
+      finishLine: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.finishLine).describe('What done looks like, in their words, e.g. "8 handstand sessions before the trip"'),
+      dose: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.dose).describe('The small repeatable unit, e.g. "10 minutes of wall holds"'),
+      startsOn: z.string().describe('Local day it starts, YYYY-MM-DD'),
+      endsOn: z.string().describe('Local day it ends, YYYY-MM-DD, inclusive'),
+      targetCount: z.number().int().min(1).max(MAX_TARGET_COUNT).optional().describe('How many doses mark the finish line, when it is a count'),
+      reserveSkips: z.number().int().min(0).max(MAX_RESERVE_SKIPS).optional().describe('Planned days off that keep it whole; default 2'),
+      woopWish: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('What they want, in their words'),
+      woopOutcome: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('What it would feel like or give them'),
+      woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('The inner or practical obstacle they named'),
+      woopIfThen: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('"If [obstacle], then I [action]"'),
+      leverUsed: z.enum(COMMITMENT_LEVERS as [CommitmentLever, ...CommitmentLever[]]).optional().describe('The framing you used to pitch it, so you learn what moves them'),
+    }),
+  });
 }

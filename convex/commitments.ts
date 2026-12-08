@@ -7,23 +7,17 @@ import { normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { commitmentDraftValidator, commitmentStatus, type CommitmentDraft } from './commitmentValues';
 import {
-  addDays,
   buildProofSummary,
   canUseReserveSkip,
+  checkCommitmentDraft,
   COMMITMENT_TEXT_LIMITS,
-  daysBetween,
-  DEFAULT_RESERVE_SKIPS,
   evaluateCommitmentResolution,
   evaluateProposalExpiry,
-  isIsoDay,
   isResolved,
   MAX_ACTIVE_COMMITMENTS,
-  MAX_COMMITMENT_DAYS,
-  MAX_RESERVE_SKIPS,
   MAX_TARGET_COUNT,
   summarizeResolution,
   targetMet,
-  type CommitmentWoop,
 } from '../reed-engine/commitments';
 
 // Bounded commitments (docs/plan.md M3, docs/state-machines.md §19): a finish line, a dose, an end
@@ -48,46 +42,31 @@ async function localTodayFor(ctx: QueryCtx | MutationCtx, profileId: Id<'profile
   return localDay(now, normalizeTimeZone(await loadProfileTimeZone(ctx, profileId)));
 }
 
-function requireText(value: string, max: number, what: string) {
-  const text = clean(value, max);
-  if (!text) throw new ConvexError(`A commitment needs ${what}.`);
-  return text;
-}
-
 function requireWholeNumber(value: number, min: number, max: number, what: string) {
   if (!Number.isInteger(value) || value < min || value > max) throw new ConvexError(`${what} must be a whole number from ${min} to ${max}.`);
   return value;
 }
 
-function cleanWoop(woop?: CommitmentWoop) {
-  if (!woop) return undefined;
-  const parts = {
-    wish: woop.wish ? clean(woop.wish, COMMITMENT_TEXT_LIMITS.woop) || undefined : undefined,
-    outcome: woop.outcome ? clean(woop.outcome, COMMITMENT_TEXT_LIMITS.woop) || undefined : undefined,
-    obstacle: woop.obstacle ? clean(woop.obstacle, COMMITMENT_TEXT_LIMITS.woop) || undefined : undefined,
-    ifThen: woop.ifThen ? clean(woop.ifThen, COMMITMENT_TEXT_LIMITS.woop) || undefined : undefined,
-  };
-  return Object.values(parts).some(Boolean) ? parts : undefined;
+/** Bounds a draft (reed-engine/commitments.ts `checkCommitmentDraft`); throws why it is not a commitment. */
+export function validateCommitmentDraft(draft: CommitmentDraft, today: string) {
+  const checked = checkCommitmentDraft(draft, today);
+  if (typeof checked === 'string') throw new ConvexError(checked);
+  return checked;
 }
 
-/** Bounds a draft: real days, start before end, at most 90 days, not already over, skips 0–5. */
-export function validateCommitmentDraft(draft: CommitmentDraft, today: string) {
-  if (!isIsoDay(draft.startsOn) || !isIsoDay(draft.endsOn)) throw new ConvexError('Commitment days must be real dates (YYYY-MM-DD).');
-  if (draft.startsOn > draft.endsOn) throw new ConvexError('A commitment has to start before it ends.');
-  if (daysBetween(draft.startsOn, draft.endsOn) + 1 > MAX_COMMITMENT_DAYS) throw new ConvexError(`Keep a commitment to ${MAX_COMMITMENT_DAYS} days or fewer.`);
-  if (draft.endsOn < today) throw new ConvexError('That end date has already passed.');
-  if (draft.startsOn > addDays(today, MAX_COMMITMENT_DAYS)) throw new ConvexError(`Start a commitment within the next ${MAX_COMMITMENT_DAYS} days.`);
-  return {
-    title: requireText(draft.title, COMMITMENT_TEXT_LIMITS.title, 'a title'),
-    finishLine: requireText(draft.finishLine, COMMITMENT_TEXT_LIMITS.finishLine, 'a finish line'),
-    dose: requireText(draft.dose, COMMITMENT_TEXT_LIMITS.dose, 'a dose'),
-    targetCount: draft.targetCount === undefined ? undefined : requireWholeNumber(draft.targetCount, 1, MAX_TARGET_COUNT, 'The target'),
-    startsOn: draft.startsOn,
-    endsOn: draft.endsOn,
-    reserveSkips: requireWholeNumber(draft.reserveSkips ?? DEFAULT_RESERVE_SKIPS, 0, MAX_RESERVE_SKIPS, 'Reserve skips'),
-    woop: cleanWoop(draft.woop),
-    leverUsed: draft.leverUsed,
-  };
+const MAX_OPEN_PROPOSALS = 3;
+
+/**
+ * The commitment Reed proposed in a reply (`propose_commitment`), saved with it as `proposed` so
+ * the card can point at it. Nothing runs until they tap Start. `null` when the draft no longer
+ * holds on their calendar, or when several proposals are already waiting on them.
+ */
+export async function insertProposedCommitmentForReply(ctx: MutationCtx, profileId: Id<'profiles'>, draft: CommitmentDraft, refs: { now: number }) {
+  const checked = checkCommitmentDraft(draft, await localTodayFor(ctx, profileId, refs.now));
+  if (typeof checked === 'string') return null;
+  const waiting = await ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'proposed')).take(MAX_OPEN_PROPOSALS);
+  if (waiting.length >= MAX_OPEN_PROPOSALS) return null;
+  return await ctx.db.insert('commitments', { profileId, ...checked, status: 'proposed', completedCount: 0, usedSkips: 0, log: [], createdAt: refs.now, updatedAt: refs.now });
 }
 
 async function activeRows(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {

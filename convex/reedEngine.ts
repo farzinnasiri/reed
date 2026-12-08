@@ -251,6 +251,22 @@ export function toEffectsArg(effects: TurnEffects) {
         } : {}),
       },
     } : {}),
+    ...(effects.commitment ? { commitment: toCommitmentArg(effects.commitment) } : {}),
+  };
+}
+
+function toCommitmentArg(draft: NonNullable<TurnEffects['commitment']>) {
+  const woop = draft.woop ? Object.fromEntries(Object.entries(draft.woop).filter(([, text]) => typeof text === 'string' && text)) : {};
+  return {
+    title: draft.title,
+    finishLine: draft.finishLine,
+    dose: draft.dose,
+    startsOn: draft.startsOn,
+    endsOn: draft.endsOn,
+    ...(draft.targetCount !== undefined ? { targetCount: draft.targetCount } : {}),
+    ...(draft.reserveSkips !== undefined ? { reserveSkips: draft.reserveSkips } : {}),
+    ...(Object.keys(woop).length ? { woop } : {}),
+    ...(draft.leverUsed ? { leverUsed: draft.leverUsed } : {}),
   };
 }
 

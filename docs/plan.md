@@ -89,16 +89,15 @@ Measure: weekly belief audit by the owner (at least 80% right), proactive messag
 
 Measure: probe completion rate (at least 60%), how often a probe changed the recommendation, whether the stalled handstand moves within six weeks.
 
-### M3: commitments that don't rot
+### M3: commitments that don't rot — **Core & UI landed (2026-12-08); M3.6 retirement pending**
 
 The bet: a system for the system keeps a bursty person in rhythm.
 
-1. **Commitments** with finish line, dose, end date and reserve skips; at most two active; automatic resolution when the person goes quiet, with one blame-free line on return.
-2. **WOOP at creation** in two or three messages; if-then plans brought up when the trigger happens.
-3. **Fresh starts** at natural landmarks (season, trip, month, end of a festival).
-4. **Lever beliefs**: which framings actually moved this person (deadline, absurd challenge, harsh tone, quiet), learned from outcomes. Rewrite `SOUL.md`'s "doesn't chase" as an explicit agreement: how should Reed pull you back if you vanish?
-5. **Proof card** when a challenge finishes.
-6. Retire `trainingTargets` and persistent `plannedSessions` into commitments and journeys (with migration).
+1. **Commitments** (`reed-engine/commitments.ts`, `convex/commitments.ts`, `convex/crons.ts`): bounded promises with finish line, dose, end date (≤90 days), reserve skips (0–5, default 2), at most two active, and timezone-aware daily auto-resolution (`completed` / `partly` / `released` with calm, blame-free summaries). Surfaced inline in chat (`CommitmentCard`) and on The Map (`map-page-surface.tsx`).
+2. **WOOP & fresh starts** (`reed-skills/commitments-and-challenges/SKILL.md`, `propose_commitment` tool): 2–3 message WOOP (`wish`, `outcome`, `obstacle`, `ifThen`) and fresh-start framing at natural landmarks; active commitments and their if-then plans render in Reed's prompt context.
+3. **Lever beliefs & pull-back agreement** (`SOUL.md`, `beliefs` `lever` scope): `SOUL.md` rewritten so Reed asks once how to pull the person back if they vanish, follows that agreement (staying quiet if none was set), and learns which levers (`deadline`, `challenge`, `fresh_start`, `accountability`, `quiet`) work.
+4. **Proof card** (`components/reed/widgets/commitment-card.tsx`): completed and partly-completed commitments flip straight into a calm Proof Card; released ones collapse to a one-line receipt.
+5. **Remaining (M3.6):** Retire `trainingTargets` and persistent `plannedSessions` into commitments and journeys (with migration) — intentionally left until the owner validates commitments on the phone and approves retiring legacy goals/plans.
 
 Measure: active weeks per month across all sports, zero silently abandoned commitments, time to return after a lapse.
 
@@ -110,7 +109,7 @@ Fix the classes of bugs, not instances. In order:
 2. **The mascot.** Reed is drawn once in a portal and positioned by measured "slots" across screens, which produced seven traps (double mascots, stale anchors, shaking). Prototype rendering the mascot inside each owner (home hero, dock, workout header) with a shared animation state, and transitioning between owners with a shared-element-style handoff. Keep the portal only if that fails on the phone.
 3. **Thread scrolling.** Replace the hand-kept web anchoring with an inverted list or a list library that maintains position (verify FlashList v2 on SDK 58 for web support) so loading older pages never jumps.
 4. **Reply latency UX.** Until M1 lands faster turns, show progress honestly: the first message as soon as it exists, then follow-ups.
-5. **A short phone QA script** (cold start, sign-in, send, dictate, photo, start/finish workout, rest timer, background/resume) the owner runs on each release.
+5. **Short phone QA script — Done (2026-12-08):** [docs/phone-qa.md](phone-qa.md) covers cold start, sign-in, Home/Map, chat/probes/activity evidence/commitments, on-device dictation, camera markup, workout logger, rest timer, and background/resume.
 
 ## Smaller cleanups worth doing
 

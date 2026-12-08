@@ -15,6 +15,8 @@ export const reedWidgetValidator = v.union(
   v.object({ kind: v.literal('probe'), probeId: v.id('reedProbes') }),
   // A link to The Map, when the reply is about their journeys or focus.
   v.object({ kind: v.literal('map') }),
+  // A commitment Reed proposed (convex/commitments.ts); the card follows it to active and its proof.
+  v.object({ kind: v.literal('commitment'), commitmentId: v.id('commitments') }),
 );
 export type ReedWidget = Infer<typeof reedWidgetValidator>;
 
@@ -33,6 +35,7 @@ const widgetOutputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('activity_evidence'), evidenceIds: z.array(z.string().min(1)).min(1).max(MAX_ACTIVITY_CARDS) }),
   z.object({ kind: z.literal('probe'), probeId: z.string().min(1) }),
   z.object({ kind: z.literal('map') }),
+  z.object({ kind: z.literal('commitment'), commitmentId: z.string().min(1) }),
 ]);
 export type WidgetFacts = {
   action?: { _id: string; profileId: string } | null;
@@ -44,6 +47,8 @@ export type WidgetFacts = {
   evidenceIds?: readonly string[];
   /** The probe saved with this reply; a probe card may only point at it. */
   probeId?: string | null;
+  /** The commitment saved with this reply; a commitment card may only point at it. */
+  commitmentId?: string | null;
 };
 
 export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidget | undefined {
@@ -74,6 +79,9 @@ export function sanitizeReedWidget(value: unknown, facts: WidgetFacts): ReedWidg
   }
   if (widget.kind === 'probe') {
     return facts.probeId && widget.probeId === facts.probeId ? { kind: 'probe', probeId: facts.probeId as Id<'reedProbes'> } : undefined;
+  }
+  if (widget.kind === 'commitment') {
+    return facts.commitmentId && widget.commitmentId === facts.commitmentId ? { kind: 'commitment', commitmentId: facts.commitmentId as Id<'commitments'> } : undefined;
   }
   if (widget.kind !== 'session_summary') return widget;
   const session = facts.session;

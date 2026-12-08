@@ -64,6 +64,70 @@ export function addDays(day: string, days: number) {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** What a new commitment needs, before its bounds are checked. */
+export type CommitmentDraft = {
+  title: string;
+  finishLine: string;
+  dose: string;
+  targetCount?: number;
+  startsOn: string;
+  endsOn: string;
+  reserveSkips?: number;
+  woop?: CommitmentWoop;
+  leverUsed?: CommitmentLever;
+};
+
+export type CheckedCommitmentDraft = Omit<CommitmentDraft, 'reserveSkips'> & { reserveSkips: number };
+
+const cleanText = (value: string, max: number) => value.trim().replace(/\s+/g, ' ').slice(0, max);
+
+function cleanWoop(woop?: CommitmentWoop): CommitmentWoop | undefined {
+  if (!woop) return undefined;
+  const parts: CommitmentWoop = {};
+  for (const key of ['wish', 'outcome', 'obstacle', 'ifThen'] as const) {
+    const text = woop[key] ? cleanText(woop[key], COMMITMENT_TEXT_LIMITS.woop) : '';
+    if (text) parts[key] = text;
+  }
+  return Object.keys(parts).length ? parts : undefined;
+}
+
+const wholeNumberIn = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+
+/**
+ * Bounds a draft on their local `today`: real days, start before end, at most 90 days, not
+ * already over, starting within 90 days, skips 0–5, a target of 1–500. Returns the cleaned draft
+ * (absent optional parts left out) or why it is not a commitment. Shared by Reed's
+ * propose_commitment tool and convex/commitments.ts.
+ */
+export function checkCommitmentDraft(draft: CommitmentDraft, today: string): CheckedCommitmentDraft | string {
+  if (!isIsoDay(draft.startsOn) || !isIsoDay(draft.endsOn)) return 'Commitment days must be real dates (YYYY-MM-DD).';
+  if (draft.startsOn > draft.endsOn) return 'A commitment has to start before it ends.';
+  if (daysBetween(draft.startsOn, draft.endsOn) + 1 > MAX_COMMITMENT_DAYS) return `Keep a commitment to ${MAX_COMMITMENT_DAYS} days or fewer.`;
+  if (draft.endsOn < today) return 'That end date has already passed.';
+  if (draft.startsOn > addDays(today, MAX_COMMITMENT_DAYS)) return `Start a commitment within the next ${MAX_COMMITMENT_DAYS} days.`;
+  const title = cleanText(draft.title, COMMITMENT_TEXT_LIMITS.title);
+  const finishLine = cleanText(draft.finishLine, COMMITMENT_TEXT_LIMITS.finishLine);
+  const dose = cleanText(draft.dose, COMMITMENT_TEXT_LIMITS.dose);
+  if (!title) return 'A commitment needs a title.';
+  if (!finishLine) return 'A commitment needs a finish line.';
+  if (!dose) return 'A commitment needs a dose.';
+  if (draft.targetCount !== undefined && !wholeNumberIn(draft.targetCount, 1, MAX_TARGET_COUNT)) return `The target must be a whole number from 1 to ${MAX_TARGET_COUNT}.`;
+  const reserveSkips = draft.reserveSkips ?? DEFAULT_RESERVE_SKIPS;
+  if (!wholeNumberIn(reserveSkips, 0, MAX_RESERVE_SKIPS)) return `Reserve skips must be a whole number from 0 to ${MAX_RESERVE_SKIPS}.`;
+  const woop = cleanWoop(draft.woop);
+  return {
+    title,
+    finishLine,
+    dose,
+    ...(draft.targetCount !== undefined ? { targetCount: draft.targetCount } : {}),
+    startsOn: draft.startsOn,
+    endsOn: draft.endsOn,
+    reserveSkips,
+    ...(woop ? { woop } : {}),
+    ...(draft.leverUsed ? { leverUsed: draft.leverUsed } : {}),
+  };
+}
+
 export const isResolved = (status: CommitmentStatus): status is ResolvedCommitmentStatus => status === 'completed' || status === 'partly' || status === 'released';
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;

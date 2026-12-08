@@ -1,5 +1,6 @@
 import { renderActiveContext } from '../active-context';
 import { REED_SKILLS } from '../agents/skills';
+import { formatCommitmentsForPrompt } from '../commitments';
 import type { MemoryNote, PersonMemory, TurnContext } from '../core/types';
 import { agreementSection } from './agreement';
 
@@ -102,9 +103,13 @@ export function renderMemory(memory: PersonMemory) {
   return lines.join('\n');
 }
 
-/** Who they are and what you know. Stable across a day of turns. */
-export function renderPerson(context: Pick<TurnContext, 'person' | 'memory' | 'agreement'>) {
+/**
+ * Who they are and what you know. Stable across a day of turns: commitments are counted against
+ * their local day (not the minute), so the cached prefix changes only when they or the day do.
+ */
+export function renderPerson(context: Pick<TurnContext, 'now' | 'person' | 'memory' | 'agreement'>) {
   const { person } = context;
+  const commitments = formatCommitmentsForPrompt(context.memory.commitments ?? [], isoLocalDate(context.now, person.timeZone));
   return [
     '# The person',
     `Their name: ${person.displayName?.trim() || 'unknown'}. They live in the ${person.timeZone} time zone.`,
@@ -113,6 +118,7 @@ export function renderPerson(context: Pick<TurnContext, 'person' | 'memory' | 'a
     agreementSection(context.agreement),
     '',
     renderMemory(context.memory),
+    ...(commitments ? ['', commitments] : []),
   ].join('\n');
 }
 

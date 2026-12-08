@@ -14,7 +14,7 @@ import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools 
 import { dataTools } from '../tools/data';
 import { contextTool, memoryTools } from '../tools/memory';
 import { photoTools } from '../tools/photos';
-import { TurnRecord, presentationTools } from '../tools/presentation';
+import { TurnRecord, commitmentTool, presentationTools } from '../tools/presentation';
 import { webSearchAvailable, webSearchTool } from '../tools/research';
 import { DEFAULT_MODEL } from '../models/roles';
 
@@ -64,7 +64,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     bodyweightTool(record),
     activityTool(record),
     ...photoTools(ports.photos, context.images.length > 0 || context.recentMessages.some(message => message.attached?.includes('photo-'))),
-    ...(surface === 'chat' ? planTools(ports.data, ports.actions, record) : []),
+    ...(surface === 'chat' ? [...planTools(ports.data, ports.actions, record), commitmentTool(record, context)] : []),
     ...(inWorkout ? workoutTools(ports.data, ports.actions, record) : []),
     ...(inWorkout ? [] : backgroundTools(ports.actions, record)),
   ];
@@ -177,6 +177,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     tools: toolCalls.join(','),
     timed_out: timedOut,
     probe: record.effects.probe?.kind ?? null,
+    commitment_proposed: Boolean(record.effects.commitment),
     widget: presentation.widget?.kind ?? null,
     notes: record.effects.notes.length,
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,

@@ -227,3 +227,89 @@ test('deleting the account removes its commitments and leaves others alone', asy
   const remaining = await t.run(ctx => ctx.db.query('commitments').take(10));
   expect(remaining.map(item => item._id)).toEqual([kept]);
 });
+
+// Reed proposing a commitment in a chat reply (propose_commitment → completeAssistantMessage).
+
+const NO_EFFECTS = { notes: [], retire: [], jobs: [] };
+
+async function replyWith(t: T, profileId: Id<'profiles'>, effects: Record<string, unknown>, widget?: unknown) {
+  const ids = await t.run(async ctx => {
+    const threadId = await ctx.db.insert('reedThreads', { profileId, status: 'active', createdAt: 1, updatedAt: 1 });
+    return {
+      threadId,
+      userMessageId: await ctx.db.insert('reedMessages', { profileId, threadId, role: 'user', source: 'typed', content: 'I want my handstand before the trip.', status: 'sent', createdAt: NOW - 2 }),
+      assistantMessageId: await ctx.db.insert('reedMessages', { profileId, threadId, role: 'assistant', source: 'system', content: '', status: 'pending', attempt: 1, createdAt: NOW - 1 }),
+    };
+  });
+  const saved = await t.mutation(internal.reed.completeAssistantMessage, { ...ids, attempt: 1, content: 'Two weeks, eight short sessions. Tap Start if it fits.', completedAt: NOW, effects: { ...NO_EFFECTS, ...effects }, ...(widget ? { widget } : {}) });
+  return { saved, message: await t.run(ctx => ctx.db.get(ids.assistantMessageId)) };
+}
+
+const engineDraft = (overrides: Partial<CommitmentDraft> = {}) => {
+  const { title, finishLine, dose, targetCount, startsOn, endsOn, woop, leverUsed } = draft(overrides);
+  return { title, finishLine, dose, targetCount, startsOn, endsOn, woop, leverUsed };
+};
+
+test('a commitment Reed proposes is saved as proposed with the reply, and the card points at it', async () => {
+  const { t, profileId, viewer } = await fixture();
+  const { message, saved } = await replyWith(t, profileId, { commitment: engineDraft({ status: 'active' }) }, { kind: 'commitment' });
+  const rows = await t.run(ctx => ctx.db.query('commitments').take(5));
+  expect(rows).toHaveLength(1);
+  // Reed never starts one: it waits for their tap whatever the draft says.
+  expect(rows[0]).toMatchObject({ profileId, status: 'proposed', title: 'Handstand block', reserveSkips: 2, completedCount: 0, leverUsed: 'deadline', createdAt: NOW });
+  expect(message?.widget).toEqual({ kind: 'commitment', commitmentId: rows[0]._id });
+  expect(saved.proposalError).toBeNull();
+  expect(await viewer.query(api.commitments.getById, { commitmentId: rows[0]._id })).toMatchObject({ status: 'proposed', title: 'Handstand block' });
+  await viewer.mutation(api.commitments.acceptCommitment, { commitmentId: rows[0]._id });
+  expect((await row(t, rows[0]._id))?.status).toBe('active');
+});
+
+test('a commitment card with nothing valid behind it is dropped, and the reply says it did not save', async () => {
+  const { t, profileId } = await fixture();
+  const { message, saved } = await replyWith(t, profileId, { commitment: engineDraft({ startsOn: '2026-11-01', endsOn: '2026-11-20' }) }, { kind: 'commitment' });
+  expect(message?.widget).toBeUndefined();
+  expect(saved.proposalError).toMatch(/commitment could not be saved/);
+  expect(message?.content).toMatch(/didn't save on my side/);
+  expect(await t.run(ctx => ctx.db.query('commitments').take(5))).toHaveLength(0);
+
+  // A card can't point at a commitment from another reply, or another person's.
+  const first = await replyWith(t, profileId, { commitment: engineDraft() }, { kind: 'commitment' });
+  const commitmentId = (first.message?.widget as { commitmentId: Id<'commitments'> }).commitmentId;
+  expect((await replyWith(t, profileId, {}, { kind: 'commitment', commitmentId })).message?.widget).toBeUndefined();
+  const other = await addViewer(t, 'other');
+  expect((await replyWith(t, other.profileId, {}, { kind: 'commitment', commitmentId })).message?.widget).toBeUndefined();
+});
+
+test('Reed cannot pile up proposals: a fourth waiting one is not saved', async () => {
+  const { t, profileId } = await fixture();
+  for (let index = 0; index < 3; index += 1) await replyWith(t, profileId, { commitment: engineDraft({ title: `Block ${index}` }) }, { kind: 'commitment' });
+  const { message } = await replyWith(t, profileId, { commitment: engineDraft({ title: 'Block 4' }) }, { kind: 'commitment' });
+  expect(message?.widget).toBeUndefined();
+  expect((await t.run(ctx => ctx.db.query('commitments').take(10))).filter(item => item.status === 'proposed')).toHaveLength(3);
+});
+
+test('toEffectsArg forwards a commitment without undefined parts, so the validator accepts it', async () => {
+  const { toEffectsArg } = await import('./reedEngine');
+  const effects = toEffectsArg({ ...NO_EFFECTS, commitment: { title: 'Block', finishLine: 'Finish', dose: 'A little', startsOn: '2026-12-08', endsOn: '2026-12-20', targetCount: undefined, reserveSkips: 1, woop: { wish: undefined, ifThen: 'If tired, then 5 minutes.' }, leverUsed: undefined } });
+  expect(effects.commitment).toEqual({ title: 'Block', finishLine: 'Finish', dose: 'A little', startsOn: '2026-12-08', endsOn: '2026-12-20', reserveSkips: 1, woop: { ifThen: 'If tired, then 5 minutes.' } });
+  const { t, profileId } = await fixture();
+  const { message } = await replyWith(t, profileId, effects, { kind: 'commitment' });
+  expect(message?.widget).toMatchObject({ kind: 'commitment' });
+});
+
+test('Reed\'s memory carries running, proposed and recently resolved commitments, not old ones', async () => {
+  const { t, profileId } = await fixture();
+  await insertRaw(t, profileId, { title: 'Running', endsOn: '2026-12-20' });
+  await insertRaw(t, profileId, { title: 'Waiting', status: 'proposed', endsOn: '2026-12-20' });
+  await insertRaw(t, profileId, { title: 'Finished lately', status: 'completed', completedCount: 4, resolutionSummary: 'Finished "Finished lately": 4 of 4.', resolvedAt: NOW - 3 * 86_400_000 });
+  await insertRaw(t, profileId, { title: 'Long ago', status: 'released', resolvedAt: NOW - 40 * 86_400_000 });
+  const memory = await t.query(internal.reedEngineData.loadMemory, { profileId, now: NOW });
+  expect(memory.commitments?.map(item => [item.title, item.status])).toEqual([['Running', 'active'], ['Waiting', 'proposed'], ['Finished lately', 'completed']]);
+  expect(memory.commitments?.[0]).not.toHaveProperty('resolvedAt');
+  const { formatCommitmentsForPrompt } = await import('../reed-engine/commitments');
+  const block = formatCommitmentsForPrompt(memory.commitments ?? [], '2026-12-08');
+  expect(block).toMatch(/- Active: Running\./);
+  expect(block).toMatch(/- Proposed, not accepted yet: Waiting/);
+  expect(block).toMatch(/- Resolved completed: Finished "Finished lately": 4 of 4\./);
+  expect(block).not.toMatch(/Long ago/);
+});

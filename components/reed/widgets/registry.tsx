@@ -16,6 +16,7 @@ import { SessionSummaryCard } from './session-summary-card';
 import { WeighInCard } from './weigh-in-card';
 import { ActivityEvidenceCard } from './activity-evidence-card';
 import { ProbeCard } from './probe-card';
+import { CommitmentCard } from './commitment-card';
 import { ReedButton } from '@/components/ui/reed-button';
 import { GeneratedUi } from './generated-ui';
 import type { ReedUi } from '@/reed-engine/ui/types';
@@ -77,6 +78,8 @@ export function ReedWidgetView({ related = null, widget, disclosure }: { related
       return <ActivityEvidenceCard evidenceIds={widget.evidenceIds} />;
     case 'probe':
       return <ProbeCard actions={actions} probeId={widget.probeId} />;
+    case 'commitment':
+      return <CommitmentCard commitmentId={widget.commitmentId} />;
     case 'map':
       return actions.openMap ? <MapLinkCard onOpen={actions.openMap} /> : null;
     default:

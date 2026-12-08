@@ -309,6 +309,7 @@ Home mode (`chat | today`) is chosen once messages and presence have loaded (`us
 | --- | --- | --- | --- |
 | — | `proposed` | Draft validates (real days, start ≤ end, ≤ 90 days, end not past, start within 90 days) | `createCommitment` |
 | — | `active` | Same, after resolving the profile's ended rows, and fewer than two `active` | `createCommitment` |
+| — | `proposed` | Reed's `propose_commitment` in a chat reply: same draft rules, fewer than three `proposed` waiting; saved with the reply as its `commitment` card, or the reply says it didn't save | `completeAssistantMessage` → `insertProposedCommitmentForReply` |
 | `proposed` | `active` | End date not past, fewer than two `active` (same mutation). `active` again is a no-op | `acceptCommitment` |
 | `active` | `active` | `completedCount` + delta (1–20); `usedSkips` + 1 only while `usedSkips < reserveSkips`. Both append a dated entry to `log` (newest 120) | `recordProgress`, `useReserveSkip` |
 | `active` | `completed` | `completeIfTargetMet` and the target is met (completed + used skips ≥ target with at least one done) | `recordProgress` |

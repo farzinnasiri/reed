@@ -10,6 +10,7 @@ import { ReedText } from '@/components/ui/reed-text';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
+import { CommitmentView } from '@/components/reed/widgets/commitment-card';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { SCREEN_CONTENT_HORIZONTAL_MARGIN } from '@/design/system';
@@ -65,7 +66,8 @@ function confidenceLabel(confidence: Confidence) {
 
 /**
  * The Map (M1.3): a calm view of the person's movement journeys with Reed's one-line belief about
- * each, focus-shift proposals confirmed in one tap, and inline corrections. Opens from Home; not a tab.
+ * each, focus-shift proposals confirmed in one tap, and inline corrections. Their commitments (M3)
+ * sit on top when there are any. Opens from Home; not a tab.
  */
 export function MapPageSurface({ onBack }: { onBack: () => void }) {
   const { theme } = useReedTheme();
@@ -215,6 +217,8 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
         </View>
       ) : null}
 
+      <CommitmentsSection />
+
       {data === undefined ? (
         <View style={styles.loading}>
           <ActivityIndicator color={String(theme.colors.inkMuted)} />
@@ -246,6 +250,31 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
         </View>
       )}
     </ScrollView>
+  );
+}
+
+const RECENT_PROOFS_SHOWN = 3;
+
+/** Running, waiting on a yes, and recently finished. Each subsection shows only when it has items; nothing at all when none do. */
+function CommitmentsSection() {
+  const { theme } = useReedTheme();
+  const commitments = useQuery(api.commitments.listMine, {});
+  if (!commitments?.length) return null;
+  const sections = [
+    { label: 'Running', items: commitments.filter(item => item.status === 'active') },
+    { label: 'Waiting on you', items: commitments.filter(item => item.status === 'proposed') },
+    { label: 'Finished', items: commitments.filter(item => item.status === 'completed' || item.status === 'partly').slice(0, RECENT_PROOFS_SHOWN) },
+  ].filter(section => section.items.length > 0);
+  if (!sections.length) return null;
+  return (
+    <View style={{ gap: theme.spacing.lg }}>
+      {sections.map(section => (
+        <View key={section.label} style={{ gap: theme.spacing.sm }}>
+          <ReedText style={styles.groupLabel} tone="muted" variant="caption">{section.label}</ReedText>
+          {section.items.map(item => <CommitmentView commitment={item} key={item._id} />)}
+        </View>
+      ))}
+    </View>
   );
 }
 

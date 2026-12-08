@@ -594,7 +594,9 @@ export const completeAssistantMessage = internalMutation({
     const activityCard = isRecord(args.widget) && args.widget.kind === 'activity_evidence' ? { kind: 'activity_evidence', evidenceIds: applied.evidenceIds } : null;
     // Likewise a probe card points at the probe just saved.
     const probeCard = isRecord(args.widget) && args.widget.kind === 'probe' ? { kind: 'probe', probeId: applied.probeId } : null;
-    const presentation = await sanitizeMessagePresentation(ctx, message.profileId, { widget: applied.widget ?? activityCard ?? probeCard ?? args.widget, replies: args.replies }, args.content, { evidenceIds: applied.evidenceIds, probeId: applied.probeId });
+    // And a commitment card points at the commitment just proposed.
+    const commitmentCard = isRecord(args.widget) && args.widget.kind === 'commitment' ? { kind: 'commitment', commitmentId: applied.commitmentId } : null;
+    const presentation = await sanitizeMessagePresentation(ctx, message.profileId, { widget: applied.widget ?? activityCard ?? probeCard ?? commitmentCard ?? args.widget, replies: args.replies }, args.content, { evidenceIds: applied.evidenceIds, probeId: applied.probeId, commitmentId: applied.commitmentId });
     const ui = sanitizeReedUi(args.ui) ?? undefined;
     // The reply described a proposal that could not be saved; say so instead of pointing at nothing.
     const content = applied.proposalError ? `${args.content}\n\n(That didn't save on my side: ${applied.proposalError.toLowerCase()} Ask me again and I'll redo it.)` : args.content;
@@ -909,7 +911,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'profiles'>, value: { widget?: unknown; replies?: unknown }, content: string, saved: { evidenceIds?: readonly string[]; probeId?: string | null } = {}) {
+async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'profiles'>, value: { widget?: unknown; replies?: unknown }, content: string, saved: { evidenceIds?: readonly string[]; probeId?: string | null; commitmentId?: string | null } = {}) {
   const widget = value.widget && typeof value.widget === 'object' ? value.widget as Record<string, unknown> : null;
   const rawId = widget?.kind === 'session_summary' && typeof widget.sessionId === 'string' ? widget.sessionId : null;
   const sessionId = rawId ? ctx.db.normalizeId('liveSessions', rawId) : null;
@@ -920,7 +922,7 @@ async function sanitizeMessagePresentation(ctx: MutationCtx, profileId: Id<'prof
   const action = actionId ? await ctx.db.get(actionId) : null;
   const presets = widget?.kind === 'quick_log' ? await ctx.db.query('quickLogPresets')
     .withIndex('by_enabled_and_sort_order', q => q.eq('isEnabled', true)).take(100) : [];
-  return sanitizeReedPresentation(value, { profileId, session, plan, action, enabledPresetKeys: presets.map(preset => preset.key), evidenceIds: saved.evidenceIds ?? [], probeId: saved.probeId ?? null }, content);
+  return sanitizeReedPresentation(value, { profileId, session, plan, action, enabledPresetKeys: presets.map(preset => preset.key), evidenceIds: saved.evidenceIds ?? [], probeId: saved.probeId ?? null, commitmentId: saved.commitmentId ?? null }, content);
 }
 
 const RELATED_SESSION_EXERCISE_SCAN_LIMIT = 100;

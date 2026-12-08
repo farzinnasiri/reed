@@ -2,8 +2,10 @@
 // client of the engine (Convex, scripts, tests, a future MCP server) can use them.
 
 import type { ActiveContext, ActiveContextUpdate } from '../active-context';
+import type { CommitmentDraft, CommitmentRecord } from '../commitments';
 
 export type { ActiveContext, ActiveContextUpdate, MountedSkill } from '../active-context';
+export type { CommitmentDraft, CommitmentRecord } from '../commitments';
 
 type Role = 'user' | 'assistant';
 
@@ -113,6 +115,8 @@ export type TurnEffects = {
   activeContext?: ActiveContext;
   /** Evidence Reed asked for this turn, saved as a card on the reply. */
   probe?: ProbeDraft;
+  /** A commitment Reed proposed this turn, saved as `proposed` with the reply; they tap Start. */
+  commitment?: CommitmentDraft;
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
@@ -147,6 +151,8 @@ export type PersonMemory = {
   journal: JournalEntry[];
   /** What the person wrote about themselves in the app, when they did. */
   inTheirWords?: { values?: string; howToTalk?: string; constraints?: string; levers?: string };
+  /** What is running or proposed, and what resolved lately (reed-engine/commitments.ts). */
+  commitments?: CommitmentRecord[];
 };
 
 /** How the person has asked to be coached (Settings → How Reed coaches you). */
@@ -221,7 +227,9 @@ export type ReedWidget =
   /** The probe asked this turn; the host adds its id when it saves it. */
   | { kind: 'probe' }
   /** A one-tap link to The Map. */
-  | { kind: 'map' };
+  | { kind: 'map' }
+  /** The commitment proposed this turn; the host adds its id when it saves it. */
+  | { kind: 'commitment' };
 
 type CoachingSetting = 'push' | 'language' | 'depth' | 'warmth' | 'checkIns';
 

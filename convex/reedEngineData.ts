@@ -20,6 +20,7 @@ import { consistency, exerciseFrequency, intensityBySetOrder, sessionTimes, week
 import { momentumLines } from '../reed-engine/analysis/momentum';
 import { DEFAULT_AGREEMENT } from '../reed-engine/prompts/agreement';
 import type { CoachingAgreement, PersonMemory } from '../reed-engine/core/types';
+import { MAX_ACTIVE_COMMITMENTS, RECENTLY_RESOLVED_DAYS, type CommitmentRecord } from '../reed-engine/commitments';
 import { beliefAsNote } from './beliefs';
 import { loadActivityEvidence } from './evidence';
 import { isMigrated, loadPersonModel } from './memoryConsolidation';
@@ -313,7 +314,44 @@ function localIso(timestamp: number, zone: string) {
   return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone }).format(new Date(timestamp));
 }
 
-/** What Reed carries about a person every turn: current notes, his picture, journeys, recent journal. */
+const PROPOSED_IN_CONTEXT = 3;
+const RESOLVED_PER_STATUS_IN_CONTEXT = 3;
+
+/**
+ * Their commitments for Reed's context: what is running, what is waiting on a yes, and the newest
+ * resolved ones of each outcome from the last two weeks (for one calm line on return, or the proof).
+ */
+async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<CommitmentRecord[]> {
+  const byStatus = (status: Doc<'commitments'>['status'], take: number) => ctx.db.query('commitments')
+    .withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', status)).order('desc').take(take);
+  const [active, proposed, completed, partly, released] = await Promise.all([
+    byStatus('active', MAX_ACTIVE_COMMITMENTS),
+    byStatus('proposed', PROPOSED_IN_CONTEXT),
+    byStatus('completed', RESOLVED_PER_STATUS_IN_CONTEXT),
+    byStatus('partly', RESOLVED_PER_STATUS_IN_CONTEXT),
+    byStatus('released', RESOLVED_PER_STATUS_IN_CONTEXT),
+  ]);
+  const since = now - (RECENTLY_RESOLVED_DAYS + 1) * 86_400_000;
+  const resolved = [...completed, ...partly, ...released].filter(row => (row.resolvedAt ?? 0) >= since);
+  return [...active, ...proposed, ...resolved].map(row => ({
+    title: row.title,
+    finishLine: row.finishLine,
+    dose: row.dose,
+    completedCount: row.completedCount,
+    startsOn: row.startsOn,
+    endsOn: row.endsOn,
+    reserveSkips: row.reserveSkips,
+    usedSkips: row.usedSkips,
+    status: row.status,
+    ...(row.targetCount !== undefined ? { targetCount: row.targetCount } : {}),
+    ...(row.woop ? { woop: row.woop } : {}),
+    ...(row.leverUsed ? { leverUsed: row.leverUsed } : {}),
+    ...(row.resolutionSummary ? { resolutionSummary: row.resolutionSummary } : {}),
+    ...(row.resolvedAt !== undefined ? { resolvedAt: row.resolvedAt } : {}),
+  }));
+}
+
+/** What Reed carries about a person every turn: current notes, his picture, journeys, commitments, recent journal. */
 export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<PersonMemory> {
   const zone = normalizeTimeZone(await loadProfileTimeZone(ctx, profileId));
   const today = localIso(now, zone);
@@ -324,11 +362,12 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
   // Migrated profiles (memoryConsolidation.ts) read the consolidated tables.
   const person = await loadPersonModel(ctx, profileId);
   if (person) {
-    const [active, past, journeys, journal] = await Promise.all([
+    const [active, past, journeys, journal, commitments] = await Promise.all([
       ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
       ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
       ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
       readJournal(),
+      readCommitments(ctx, profileId, now),
     ]);
     const current = active.filter(belief => !belief.until || belief.until >= today);
     const own = person.editedByPerson ? { values: person.values, howToTalk: person.howToTalk, constraints: person.constraints, levers: person.levers } : {};
@@ -349,16 +388,18 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
         updatedAt: journey.updatedAt,
       })),
       journal: journalLines(journal),
+      commitments,
       ...(Object.values(own).some(Boolean) ? { inTheirWords: own } : {}),
     };
   }
 
-  const [notes, past, models, journeys, journal] = await Promise.all([
+  const [notes, past, models, journeys, journal, commitments] = await Promise.all([
     ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
     ctx.db.query('reedMemoryNotes').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
     ctx.db.query('reedCoachMentalModels').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(60),
     ctx.db.query('reedCoachingJourneys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
     readJournal(),
+    readCommitments(ctx, profileId, now),
   ]);
   // Short-lived notes whose day has passed are history already, even before cleanup marks them.
   const current = notes.filter(note => !note.until || note.until >= today);
@@ -370,6 +411,7 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
     mentalModelRevisions: models.length,
     journeys: journeys.map(journey => ({ key: journey.slug, title: journey.title, status: journey.status, strength: journey.strength, confidence: journey.confidence, summary: journey.summary, updatedAt: journey.updatedAt })),
     journal: journalLines(journal),
+    commitments,
   };
 }
 

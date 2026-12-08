@@ -8,6 +8,8 @@ import { runCoachTurn, type CoachMode, type CoachSurface } from '../reed-engine/
 import { textOf } from '../reed-engine/agents/thinker';
 import { noopTracer } from '../reed-engine/tracing/tracer';
 import type { EnginePorts, TurnContext } from '../reed-engine';
+import { renderPerson } from '../reed-engine/prompts/context';
+import type { CommitmentRecord } from '../reed-engine/commitments';
 
 // Whole turns with scripted models: no network, no keys. They check the shape of the machine
 // (which tools each surface has, what a turn records, what a timeout leaves behind), not prose.
@@ -202,7 +204,7 @@ test('a workout turn has swaps but no plans, subagents or background jobs', asyn
   await turn('workout', thinker, voice);
   const tools = thinker.boundTools[0];
   assert.ok(tools.includes('propose_workout_swap'));
-  for (const name of ['propose_plan', 'task', 'start_background_job', ...FILESYSTEM_AND_GENERIC]) assert.ok(!tools.includes(name), `workout lacks ${name}`);
+  for (const name of ['propose_plan', 'propose_commitment', 'task', 'start_background_job', ...FILESYSTEM_AND_GENERIC]) assert.ok(!tools.includes(name), `workout lacks ${name}`);
 });
 
 test('the task tool offers only Reed\'s own specialists', async () => {
@@ -272,4 +274,94 @@ test('a skill read in one turn stays mounted in the next turn\'s last message, a
   assert.equal(timedOut.timedOut, true);
   assert.equal(timedOut.effects.activeContextUpdate, undefined, 'an abandoned turn does not rewrite the scratchpad');
   assert.equal(timedOut.effects.activeContext?.topic, 'Sore left knee');
+});
+
+const HANDSTAND = {
+  title: '  Handstand   block ',
+  finishLine: '8 handstand sessions before the trip',
+  dose: '10 minutes of wall holds',
+  startsOn: '2026-10-13',
+  endsOn: '2026-10-26',
+  targetCount: 8,
+  woopWish: 'Free handstand',
+  woopObstacle: '  ',
+  woopIfThen: 'If I get home after 8, then I do 5 minutes before dinner.',
+  leverUsed: 'deadline',
+};
+
+test('propose_commitment records a cleaned draft as the reply\'s one card, replacing a probe', async () => {
+  const thinker = new ScriptedModel([
+    call('ask_probe', { kind: 'camera_markup', prompt: 'Side-on photo of your handstand.' }),
+    call('propose_commitment', HANDSTAND),
+    new AIMessage('Proposed a two-week handstand block.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('Two weeks, eight short sessions. Tap Start if it fits.')]);
+  const result = await turn('chat', thinker, voice);
+  assert.ok(thinker.boundTools[0].includes('propose_commitment'));
+  assert.equal(result.effects.probe, undefined, 'one card per reply');
+  assert.deepEqual(result.presentation.widget, { kind: 'commitment' });
+  assert.deepEqual(result.effects.commitment, {
+    title: 'Handstand block',
+    finishLine: '8 handstand sessions before the trip',
+    dose: '10 minutes of wall holds',
+    targetCount: 8,
+    startsOn: '2026-10-13',
+    endsOn: '2026-10-26',
+    reserveSkips: 2,
+    woop: { wish: 'Free handstand', ifThen: 'If I get home after 8, then I do 5 minutes before dinner.' },
+    leverUsed: 'deadline',
+  });
+  assert.match(textOf(voice.seen[0].at(-1)!.content), /A commitment card: "Handstand block"/);
+
+  // A later card takes its place, and so does a plan proposal.
+  const replaced = await turn('chat', new ScriptedModel([call('propose_commitment', HANDSTAND), call('show_widget', { kind: 'map' }), new AIMessage('Map.')]), new ScriptedModel([new AIMessage('Here.')]));
+  assert.equal(replaced.effects.commitment, undefined);
+  assert.deepEqual(replaced.presentation.widget, { kind: 'map' });
+});
+
+test('propose_commitment refuses a draft outside the bounds, or a third running commitment', async () => {
+  const thinker = new ScriptedModel([
+    call('propose_commitment', { ...HANDSTAND, startsOn: '2026-10-01', endsOn: '2026-10-12' }),
+    call('propose_commitment', { ...HANDSTAND, endsOn: '2027-03-01' }),
+    new AIMessage('Could not propose it.'),
+  ]);
+  const result = await turn('chat', thinker, new ScriptedModel([new AIMessage('Hm.')]));
+  assert.equal(result.effects.commitment, undefined);
+  assert.equal(result.presentation.widget, undefined);
+  const answers = thinker.seen.slice(1).map(messages => textOf(messages.at(-1)!.content));
+  assert.match(answers[0], /already passed/);
+  assert.match(answers[1], /90 days or fewer/);
+
+  const running = [active({ title: 'One' }), active({ title: 'Two' })];
+  const full = new ScriptedModel([call('propose_commitment', HANDSTAND), new AIMessage('Two running.')]);
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const blocked = await runCoachTurn({
+    surface: 'chat', context: { ...context, memory: { ...context.memory, commitments: running } }, message: 'Another one?', ports: ports(),
+    models: { thinker: pair(full), analyst: pair(full), researcher: pair(full), voice: pair(new ScriptedModel([new AIMessage('Finish one first.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+  });
+  assert.equal(blocked.effects.commitment, undefined);
+  assert.match(textOf(full.seen[1].at(-1)!.content), /2 commitments are already running/);
+});
+
+test('a proposed commitment is dropped when thinking runs out of time', async () => {
+  const thinker = new ScriptedModel([call('propose_commitment', HANDSTAND), 'hang']);
+  const result = await turn('chat', thinker, new ScriptedModel([new AIMessage('On it.')]), Date.now() + 40_500);
+  assert.equal(result.timedOut, true);
+  assert.equal(result.effects.commitment, undefined);
+  assert.equal(result.presentation.widget, undefined);
+});
+
+function active(overrides: Partial<CommitmentRecord> = {}): CommitmentRecord {
+  return { title: 'Handstand block', finishLine: '8 handstand sessions before the trip', dose: '10 minutes of wall holds', targetCount: 8, completedCount: 3, startsOn: '2026-10-05', endsOn: '2026-10-18', reserveSkips: 2, usedSkips: 1, status: 'active', woop: { ifThen: 'If I get home after 8, then 5 minutes before dinner.' }, ...overrides };
+}
+
+test('the person section carries their commitments, and an empty list leaves the cached prompt as it was', () => {
+  const withCommitment = renderPerson({ ...context, memory: { ...context.memory, commitments: [active()] } });
+  assert.match(withCommitment, /Commitments \(bounded; at most two active/);
+  assert.match(withCommitment, /- Active: Handstand block\. Finish line: 8 handstand sessions before the trip\. Dose: 10 minutes of wall holds\. Progress 3 of 8; 1 reserve skip left; ends 2026-10-18 \(5 days left\)\./);
+  assert.match(withCommitment, /If-then: If I get home after 8/);
+  assert.equal(renderPerson({ ...context, memory: { ...context.memory, commitments: [] } }), renderPerson(context));
+  // Counted by their local day, so later the same day the prompt is unchanged.
+  assert.equal(renderPerson({ ...context, now: context.now + 3_600_000, memory: { ...context.memory, commitments: [active()] } }), withCommitment);
 });
