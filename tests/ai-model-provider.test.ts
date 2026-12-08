@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createChatModel, modelSupportsTemperature, openRouterRequestSettings, providerForModel, providerRequest, reasoningFor } from '../reed-engine/models/provider';
+import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { withCacheBreakpoint } from '../reed-engine/agents/voice';
 import { DEFAULT_MODEL, FLASH_MODEL, VOICE_MODEL, engineModelRoles, withSessionAffinity } from '../reed-engine/models/roles';
 
 test('vendor/model names go through OpenRouter; bare gpt names go straight to OpenAI', () => {
@@ -157,6 +159,30 @@ test('the voice request asks OpenRouter for Gemini 4 Neon at low reasoning, with
     assert.equal(requestBody?.model, 'google/gemini-4-neon');
     assert.deepEqual(requestBody?.reasoning, { effort: 'low', exclude: true });
     assert.equal(requestBody?.temperature, undefined);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previousKey;
+  }
+});
+
+test('the voice cache breakpoint reaches OpenRouter on the last message of the stable prefix', async () => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.OPENROUTER_API_KEY = 'test-placeholder';
+  try {
+    let requestBody: { messages?: Array<{ role: string; content: unknown }> } | undefined;
+    globalThis.fetch = async (_input, init) => {
+      requestBody = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ id: 'test', model: 'google/gemini-4-neon', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Hi.' } }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }), { headers: { 'Content-Type': 'application/json' } });
+    };
+    const prefix = withCacheBreakpoint([new SystemMessage('Who Reed is.'), new HumanMessage('[09:00] hi'), new AIMessage('[09:01] hey')]);
+    await createChatModel(engineModelRoles({ REED_VOICE_CACHE: 'explicit' }).voice.primary).invoke([...prefix, new HumanMessage('The task.')]);
+    const messages = requestBody?.messages ?? [];
+    assert.equal(messages.length, 4);
+    assert.deepEqual(messages[2].content, [{ type: 'text', text: '[09:01] hey', cache_control: { type: 'ephemeral' } }]);
+    assert.equal(messages[0].content, 'Who Reed is.');
+    assert.equal(messages[3].content, 'The task.');
   } finally {
     globalThis.fetch = previousFetch;
     if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY;
