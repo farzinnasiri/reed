@@ -174,7 +174,9 @@ export default defineSchema({
     status: plannedStatusValidator, revision: v.number(), exercises: v.array(plannedExerciseValidator),
     liveSessionId: v.optional(v.id('liveSessions')), creator: v.literal('reed'),
     sourceMessageId: v.id('reedMessages'), createdAt: v.number(), updatedAt: v.number(),
-  }).index('by_profile_status_time', ['profileId', 'status', 'scheduledForAt']),
+  })
+    .index('by_profile_status_time', ['profileId', 'status', 'scheduledForAt'])
+    .index('by_status_and_scheduled_for_at_and_updated_at', ['status', 'scheduledForAt', 'updatedAt']),
   sessionPhotos: defineTable({
     sessionId: v.id('liveSessions'),
     profileId: v.id('profiles'),

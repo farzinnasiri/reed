@@ -14,4 +14,6 @@ export const plannedStatusValidator = v.union(
   v.literal('started'),
   v.literal('completed'),
   v.literal('dismissed'),
+  // A ready plan nobody started: its scheduled local day passed, or, unscheduled, a week went by.
+  v.literal('expired'),
 );

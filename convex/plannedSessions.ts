@@ -4,11 +4,14 @@ import { z } from 'zod';
 import {
   query,
   mutation,
+  internalMutation,
   internalQuery,
   type QueryCtx,
   type MutationCtx,
 } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
+import { internal } from './_generated/api';
+import { localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { requireViewerProfile } from './profiles';
 import {
@@ -396,6 +399,7 @@ export const startPlannedSession = mutation({
     if (!plan || plan.profileId !== profile._id || plan.status === 'dismissed')
       throw new ConvexError('Plan not found.');
     if (plan.status === 'completed') throw new ConvexError('This plan is already done.');
+    if (plan.status === 'expired') throw new ConvexError('This plan expired. Ask Reed for a fresh one.');
     if (plan.status === 'started') {
       const linked = plan.liveSessionId ? await ctx.db.get(plan.liveSessionId) : null;
       if (linked?.status === 'active') return { state: 'started' as const, sessionId: linked._id };
@@ -497,5 +501,42 @@ export const loadPlanningContext = internalQuery({
         exercises: plan.exercises,
       })),
     };
+  },
+});
+
+const UNSCHEDULED_PLAN_DAYS = 7;
+const EXPIRE_BATCH = 100;
+
+/**
+ * Whether a ready plan has gone stale: a scheduled plan once its local day has passed, an
+ * unscheduled one a week after it was last written.
+ */
+export function isPlanExpired(plan: Pick<Doc<'plannedSessions'>, 'scheduledForAt' | 'updatedAt'>, now: number, timeZone: string) {
+  if (plan.scheduledForAt === undefined) return now - plan.updatedAt > UNSCHEDULED_PLAN_DAYS * 86_400_000;
+  const zone = normalizeTimeZone(timeZone);
+  return localDayNumber(now, zone) > localDayNumber(plan.scheduledForAt, zone);
+}
+
+/** Daily: ready plans nobody started expire (docs/state-machines.md §2). Continues itself while a full batch expired something. */
+export const expireStalePlans = internalMutation({
+  args: { now: v.optional(v.number()) },
+  returns: v.object({ expired: v.number() }),
+  handler: async (ctx, args) => {
+    const now = args.now ?? Date.now();
+    const [scheduled, unscheduled] = await Promise.all([
+      ctx.db.query('plannedSessions').withIndex('by_status_and_scheduled_for_at_and_updated_at', (q) => q.eq('status', 'ready').gte('scheduledForAt', 0).lt('scheduledForAt', now)).take(EXPIRE_BATCH),
+      ctx.db.query('plannedSessions').withIndex('by_status_and_scheduled_for_at_and_updated_at', (q) => q.eq('status', 'ready').eq('scheduledForAt', undefined).lt('updatedAt', now - UNSCHEDULED_PLAN_DAYS * 86_400_000)).take(EXPIRE_BATCH),
+    ]);
+    const zones = new Map<Id<'profiles'>, string>();
+    let expired = 0;
+    for (const plan of [...scheduled, ...unscheduled]) {
+      if (!zones.has(plan.profileId)) zones.set(plan.profileId, await loadProfileTimeZone(ctx, plan.profileId));
+      if (!isPlanExpired(plan, now, zones.get(plan.profileId)!)) continue;
+      await ctx.db.patch(plan._id, { status: 'expired', updatedAt: now });
+      expired += 1;
+    }
+    const full = scheduled.length === EXPIRE_BATCH || unscheduled.length === EXPIRE_BATCH;
+    if (full && expired > 0) await ctx.scheduler.runAfter(0, internal.plannedSessions.expireStalePlans, { now });
+    return { expired };
   },
 });

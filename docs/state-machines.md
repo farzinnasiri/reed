@@ -42,14 +42,15 @@ Client navigation (`components/workout/use-workout-navigation.ts`, `workout-surf
 
 ## 2. Planned session
 
-Stored on `plannedSessions.status`: `ready | started | completed | dismissed`.
+Stored on `plannedSessions.status`: `ready | started | completed | dismissed | expired`.
 
-`ready` has no `liveSessionId`. `started` has one, and that session is still active. `completed` keeps `liveSessionId` so the card can open the summary. `dismissed` is terminal and hidden. `getPlannedSession` returns anything that is not dismissed.
+`ready` has no `liveSessionId`. `started` has one, and that session is still active. `completed` keeps `liveSessionId` so the card can open the summary. `dismissed` is terminal and hidden. `expired` is terminal: the card still shows (captioned "expired") and cannot be started or revised. `getPlannedSession` returns anything that is not dismissed.
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
 | — | `ready` | Chat plan validated, and an existing row must already be `ready` with the expected revision | `saveChatPlan` |
 | `ready` | `dismissed` | Owner | `dismissPlannedSession` |
+| `ready` | `expired` | A scheduled plan once the owner's local today is after its `scheduledForAt` day; an unscheduled plan 7 days after its `updatedAt` | `expireStalePlans` (daily cron, 00:20 UTC) |
 | `ready` | `started` | Revision matches, no other active session, exercises still valid | `startPlannedSession` |
 | `started` | `started` | The linked session is still `active` | `startPlannedSession` short-circuit |
 | `started` | `completed` | Finish logged at least one set, and `liveSessionId` still matches. Or a start finds the linked session is not active | `finishSession`, `startPlannedSession` |
@@ -58,7 +59,7 @@ Stored on `plannedSessions.status`: `ready | started | completed | dismissed`.
 
 `completed` refuses another start. The card says "in progress" while the linked session is the active one, and "Done" after that. A row left `started` by an older finish is corrected the next time someone starts it.
 
-`dismissPlannedSession` ignores a started plan. A started plan cannot be revised: `prepareChatPlan` requires `ready`.
+`dismissPlannedSession` ignores a started plan. A started or expired plan cannot be revised: `prepareChatPlan` requires `ready`. The sweep reads ready rows by `by_status_and_scheduled_for_at_and_updated_at` (scheduled ones already past in UTC, unscheduled ones older than a week), 100 at a time, and decides each scheduled one on its owner's calendar; a plan for today in a western time zone stays `ready` until the next run. A full batch continues itself only while it expired something.
 
 ## 3. Training goal
 
