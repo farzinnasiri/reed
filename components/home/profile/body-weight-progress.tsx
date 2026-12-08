@@ -61,7 +61,7 @@ function BodyWeightSurface({
   const hasSeries = (series?.length ?? 0) >= 2;
 
   return (
-    <ProgressSection meta="Trend signal, not a daily verdict." title="Bodyweight">
+    <ProgressSection meta="Trend, not a daily verdict" title="Bodyweight">
       <View style={styles.bodyWeightReadoutRow}>
         <View style={styles.bodyWeightReadout}>
           <ReedText style={styles.bodyWeightValue} variant="stat">
@@ -88,7 +88,7 @@ function BodyWeightSurface({
       ) : hasSeries ? (
         <BodyWeightChart points={series} />
       ) : (
-        <View style={[styles.bodyWeightEmptyChart, { borderColor: theme.colors.lineStrong }]}>
+        <View style={[styles.bodyWeightEmptyChart, { borderWidth: 0, paddingHorizontal: 0, paddingVertical: 4 }]}>
           <ReedText variant="bodyStrong">No trend yet</ReedText>
           <ReedText tone="muted" variant="caption">
             Log a few mornings. Reed will smooth the noise into a useful line.

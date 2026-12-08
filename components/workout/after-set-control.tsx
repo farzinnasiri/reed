@@ -76,7 +76,7 @@ export function AfterSetControl({ value, disabled, onChange }: {
     >
       <Animated.View style={[styles.indicator, { pointerEvents: "none" }, indicator]} />
       <Segment value="rest" selected={value === "rest"} label="Next set" disabled={disabled} onPress={() => onChange("rest")} />
-      <Segment value="nextExercise" selected={value === "nextExercise"} label="Finish exercise" disabled={disabled} onPress={() => onChange("nextExercise")} />
+      <Segment value="nextExercise" selected={value === "nextExercise"} label="Finish" disabled={disabled} onPress={() => onChange("nextExercise")} />
     </View>
   );
 }
@@ -87,5 +87,5 @@ const GAP = 4;
 const styles = StyleSheet.create({
   track: { alignSelf: "stretch", flexDirection: "row", borderRadius: reedRadii.pill, padding: PADDING, gap: GAP },
   indicator: { position: "absolute", top: PADDING, bottom: PADDING, left: PADDING, borderRadius: reedRadii.pill },
-  segment: { flex: 1, minHeight: 44, borderRadius: reedRadii.pill, alignItems: "center", justifyContent: "center" },
+  segment: { flex: 1, minHeight: 44, paddingHorizontal: 8, borderRadius: reedRadii.pill, alignItems: "center", justifyContent: "center" },
 });

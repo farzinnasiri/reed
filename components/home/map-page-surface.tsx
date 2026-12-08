@@ -483,7 +483,7 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: 20,
-    maxWidth: 640,
+    maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },

@@ -207,6 +207,7 @@ export function ReedSheet({ children, onClosing, onDismiss, open, ref, scrollabl
       <BottomSheetBackdrop
         {...props}
         accessible={false}
+        accessibilityRole={null as unknown as undefined}
         appearsOnIndex={0}
         disappearsOnIndex={-1}
         opacity={1}

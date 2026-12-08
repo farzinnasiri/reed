@@ -5,7 +5,7 @@ import { WorkoutPhoto } from './workout-photo';
 import { StyleSheet, View } from 'react-native';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedSheet } from '@/components/ui/reed-sheet';
-import { ReedSheetHeader } from '@/components/ui/reed-sheet-header';
+import { ReedSheetCloseButton, ReedSheetHeader } from '@/components/ui/reed-sheet-header';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
@@ -72,6 +72,7 @@ function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWo
             ? 'Nothing was logged. This plan goes back to your queue.'
             : 'No exercises logged. Nothing will be saved.'
           : `${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'} · ${elapsed}`}
+        trailing={<ReedSheetCloseButton accessibilityLabel="Keep going" disabled={isWorking || photoBusy} onPress={onClose} />}
       />
 
       {!isEmpty ? <WorkoutPhoto sessionId={sessionId} disabled={isWorking} onBusyChange={setPhotoBusy} /> : null}

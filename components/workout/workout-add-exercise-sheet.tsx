@@ -334,6 +334,7 @@ export function AddExerciseSheet({
                   />
                 ) : null}
                 <CatalogSection
+                  emptyLabel={exerciseListTab === 'favorites' ? 'Star exercises you repeat and they will appear here.' : 'Exercises you log will appear here.'}
                   items={browseItems(exerciseListTab === 'favorites' ? effectiveData?.favorites : effectiveData?.recents)}
                   onAddSingle={onAddSingle}
                   onToggleFavorite={handleToggleFavorite}
@@ -407,6 +408,7 @@ export function AddExerciseSheet({
 }
 
 function CatalogSection({
+  emptyLabel,
   items,
   onAddSingle,
   onToggleSelected,
@@ -414,6 +416,7 @@ function CatalogSection({
   selectedExerciseIds,
   title,
 }: {
+  emptyLabel?: string;
   items: CatalogItem[];
   onAddSingle: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
   onToggleSelected: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
@@ -422,7 +425,13 @@ function CatalogSection({
   title?: string;
 }) {
   if (items.length === 0) {
-    return null;
+    if (!emptyLabel) return null;
+    return (
+      <View style={styles.catalogSection}>
+        {title ? <ReedText tone="muted" variant="caption">{title}</ReedText> : null}
+        <ReedText tone="muted" variant="caption">{emptyLabel}</ReedText>
+      </View>
+    );
   }
 
   return (
@@ -480,7 +489,10 @@ const CatalogRow = memo(function CatalogRow({
         <View style={styles.catalogRowCopy}>
           <ReedText numberOfLines={2} variant="bodyStrong">{item.name}</ReedText>
           <ReedText numberOfLines={1} tone="muted" variant="caption">
-            {[item.exerciseClass, item.primaryTargetAreaLabels[0] ?? item.primaryFocusAreaLabels[0] ?? item.mainMuscleGroups[0], item.equipment[0]].filter(Boolean).join(' · ')}
+            {[
+              item.primaryTargetAreaLabels[0] ?? item.primaryFocusAreaLabels[0] ?? formatCatalogSlug(item.mainMuscleGroups[0]),
+              formatCatalogSlug(item.equipment[0]),
+            ].filter(Boolean).join(' · ')}
           </ReedText>
         </View>
       </Pressable>
@@ -865,4 +877,13 @@ function buildFilterSummary({
         : `${selectedEquipment.length} equipment`;
 
   return `${focusPart} • ${equipmentPart}`;
+}
+
+function formatCatalogSlug(value: string | undefined) {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.toLowerCase() === 'calisthenics') return 'Bodyweight';
+  const cleaned = trimmed.replace(/[-_]+/g, ' ');
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }

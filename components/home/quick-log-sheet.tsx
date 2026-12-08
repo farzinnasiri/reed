@@ -497,14 +497,14 @@ const styles = StyleSheet.create({
   quickValueRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   quickValueChip: {
     alignItems: 'center',
     borderRadius: reedRadii.pill,
     justifyContent: 'center',
     minHeight: 40,
-    minWidth: 48,
-    paddingHorizontal: 14,
+    minWidth: 44,
+    paddingHorizontal: 12,
   },
 });

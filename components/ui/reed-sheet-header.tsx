@@ -88,8 +88,8 @@ export function useSheetFooterInset() {
 }
 
 const styles = StyleSheet.create({
-  row: { alignItems: 'center', flexDirection: 'row', minHeight: reedSheetMetrics.headerMinHeight },
-  titles: { flex: 1, minWidth: 0 },
+  row: { alignItems: 'flex-start', flexDirection: 'row', minHeight: reedSheetMetrics.headerMinHeight },
+  titles: { flex: 1, minWidth: 0, paddingTop: 6 },
   hit: { alignItems: 'center', height: reedSheetMetrics.hit, justifyContent: 'center', width: reedSheetMetrics.hit },
   close: { alignItems: 'center', height: reedSheetMetrics.close, justifyContent: 'center', width: reedSheetMetrics.close },
 });
