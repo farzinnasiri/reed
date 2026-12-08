@@ -188,7 +188,14 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
   const tracer = createTracer({ distinctId: context.profile._id, properties: { surface, thread_id: context.thread._id, assistant_message_id: args.assistantMessageId, batch_size: batch.messages.length } });
   try {
     const imageDeadline = Math.min(deadlineAt - 120_000, startedAt + 90_000);
-    const read = await Promise.all(batch.messages.map(message => readImages(ctx, message._id, tracer, imageDeadline)));
+    // Reading photos can take a while: say so, honestly, the moment it starts.
+    let photosAnnounced = false;
+    const announcePhotos = async (count: number) => {
+      if (photosAnnounced) return;
+      photosAnnounced = true;
+      await ctx.runMutation(internal.reedReplies.setReplyActivity, { ...run, activity: count > 1 ? 'Looking at your photos' : 'Looking at your photo' }).catch(() => undefined);
+    };
+    const read = await Promise.all(batch.messages.map(message => readImages(ctx, message._id, tracer, imageDeadline, announcePhotos)));
     if (read.some(Boolean)) context = await ctx.runQuery(internal.reed.loadAssistantContext, contextArgs);
 
     const extras = await ctx.runQuery(internal.reedEngineData.loadTurnExtras, { profileId: context.profile._id, now: context.clientNow });
@@ -304,10 +311,11 @@ function evalMetaArg(result: Pick<TurnResult, 'brief' | 'toolCalls'>) {
 }
 
 /** Reads photos attached to the message. Returns true when something new was saved. */
-async function readImages(ctx: ActionCtx, messageId: Id<'reedMessages'>, tracer: EngineTracer, deadlineAt: number) {
+async function readImages(ctx: ActionCtx, messageId: Id<'reedMessages'>, tracer: EngineTracer, deadlineAt: number, onReading?: (count: number) => Promise<void>) {
   const attachments: Array<{ _id: Id<'reedMessageAttachments'>; storageId: Id<'_storage'>; sortOrder: number; mediaType: string }> =
     await ctx.runQuery(internal.reed.loadPendingImageAttachments, { messageId });
   if (!attachments.length) return false;
+  await onReading?.(attachments.length);
   const vision = engineModelRoles().vision;
   await Promise.all(attachments.map(async attachment => {
     try {
