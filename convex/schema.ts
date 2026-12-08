@@ -9,6 +9,7 @@ import { reedWidgetValidator } from './reedWidgets';
 import { activeContextValidator } from './reedEngineValues';
 import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
 import { speakingBudgetsTable, speakingCandidatesTable } from './speakingGateValues';
+import { commitmentsTable } from './commitmentValues';
 import {
   beliefConfidence,
   beliefScope,
@@ -911,4 +912,6 @@ export default defineSchema({
     .index('by_profile_id', ['profileId']),
   speakingBudgets: speakingBudgetsTable,
   speakingCandidates: speakingCandidatesTable,
+  // Bounded commitments and challenges (docs/state-machines.md §18).
+  commitments: commitmentsTable,
 });

@@ -301,7 +301,25 @@ Onboarding steps are a cursor over `buildSteps(draft)` (`components/onboarding/d
 
 Home mode (`chat | today`) is chosen once messages and presence have loaded (`use-home-mode.ts`). A send or "Chat history" enters `chat`. Back returns to `today`. A new coach note or an hour of silence, on focus or foreground, can move it to `today` again.
 
-## 18. What was checked and is not a current bug
+## 18. Commitments
+
+`commitments.status`: `proposed | active | completed | partly | released`. The rules are pure functions in `reed-engine/commitments.ts`; `convex/commitments.ts` stores the rows. A commitment has a finish line, a dose, local `startsOn`/`endsOn` days (at most 90 days), an optional `targetCount`, and `reserveSkips` (0–5, default 2). At most two are `active` per profile. `completed`, `partly` and `released` are terminal and carry `resolutionSummary`, `resolvedAt` and `resolvedBy` (`auto | person`).
+
+| From | To | Guard | Where |
+| --- | --- | --- | --- |
+| — | `proposed` | Draft validates (real days, start ≤ end, ≤ 90 days, end not past, start within 90 days) | `createCommitment` |
+| — | `active` | Same, after resolving the profile's ended rows, and fewer than two `active` | `createCommitment` |
+| `proposed` | `active` | End date not past, fewer than two `active` (same mutation). `active` again is a no-op | `acceptCommitment` |
+| `active` | `active` | `completedCount` + delta (1–20); `usedSkips` + 1 only while `usedSkips < reserveSkips`. Both append a dated entry to `log` (newest 120) | `recordProgress`, `useReserveSkip` |
+| `active` | `completed` | `completeIfTargetMet` and the target is met (completed + used skips ≥ target with at least one done) | `recordProgress` |
+| `active` | `completed` or `partly` | The person says so | `completeCommitment` |
+| `proposed` or `active` | `released` | The person lets it go. `released` again is a no-op | `releaseCommitment` |
+| `active` | `completed`, `partly` or `released` | Their local today is after `endsOn`. With a target: met → `completed`, some done → `partly`, none → `released`. Without: any done → `completed`, none → `released` | `resolveExpiredForProfile` |
+| `proposed` | `released` | Their local today is after `endsOn` | `resolveExpiredForProfile` |
+
+The resolver runs from the daily cron (`resolveExpiredCommitments`, 00:20 UTC). It reads `active` and `proposed` rows by `by_status_and_ends_on` with `endsOn` before the latest local day on Earth (UTC + 14 h), 100 at a time, and resolves each owner's rows on that owner's calendar. A row whose local day has not turned stays `active` until the next run, so a commitment in a western time zone can stay open for most of the day after its end; progress logged then still counts. `createCommitment` and `acceptCommitment` run the same resolver first so an ended commitment never holds a slot. A full batch continues itself only while it resolved something. Summaries are blame-free by construction (`summarizeResolution`). `leverUsed` is stored for Reed to learn from; nothing writes a lever belief automatically.
+
+## 19. What was checked and is not a current bug
 
 - Finishing a planned session that never logged a set puts the plan back to `ready`. It does not dismiss it (`finishSession`).
 - Cardio duration goals read `metrics.time` when there is no side or shared duration (`effortDurationSeconds`). `sessionCount` and `trainingDays` both count local days.
