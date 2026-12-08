@@ -81,7 +81,7 @@ Invariants:
 | — | `pending` received, attempt 1 | New message and no pending reply in the thread. The run starts after `BURST_WINDOW_MS` (1.5 s). Same `clientNonce` returns the existing user row. A pending reply older than every budget is failed first | `startTurn` |
 | — | (none) | A reply is already pending: the message waits for it (returns `assistantMessageId: null`) | `startTurn` |
 | received | `reading` | Same attempt. Takes the contiguous same-surface messages after `takenThrough` (up to 12), sets `answersFrom/Through`, `takenThrough` and `historyFrom`. Nothing to take: `failed` | `beginReply` |
-| `reading`/`looking` | `looking` | Same attempt, not writing. A tool started; label from `activityLabel` | `setReplyActivity` |
+| `reading`/`looking` | `looking` | Same attempt, not writing. A tool started (label from `activityLabel`), or the run began reading photos ("Looking at your photo") | `setReplyActivity` |
 | `reading`/`looking` | same | Same attempt, not writing. Takes newer same-surface messages without photos into the reply (`answersThrough`, `takenThrough`) | `steerReply` (take) |
 | `reading`/`looking` | `writing` | Same attempt, and nothing new to take (or the engine stopped taking, after two pick-ups) | `steerReply` (finish) |
 | `reading`/`looking` | same, plus a sent holding line row | Same attempt, not writing, no holding line yet, 1–160 chars. Sent after ~8 s by the engine | `sendHoldingLine` |
@@ -91,6 +91,8 @@ Invariants:
 | `pending` | `pending` | Recovery phase only. Does not check `attempt` | `markAssistantRecovery` |
 
 Expiry is scheduled at `burst + budget + 90s` (`chat` 240s, `workout` 100s, `intake` 480s). `markAssistantRecovery` can stamp `replyRecovery` onto a newer pending attempt if the old action is still alive. It does not change `status`.
+
+The app (`domains/reed/reply-flow.ts`) shows the stage as the line beside Reed (received "Reading", reading "Thinking", looking the activity, writing "Writing"), never the pending row itself, and shows a reply's later bubbles one at a time. It treats a row with `replyOf` as a later bubble only when its reply is no longer pending and came before it; otherwise it is the holding line.
 
 The history window: `beginReply` keeps `historyFrom` until more than 30 rows lie between it and the batch, then moves it to the 20th newest. The prompt's history therefore starts the same way for several turns in a row and its prefix caches. Replies scheduled before batches existed pass their `userMessageId`, and failed rows from then have no `answersFrom`; both fall back to that one message.
 
