@@ -12,6 +12,7 @@ import { ReedText } from '@/components/ui/reed-text';
 import { ensureCameraPermissionAsync } from '@/lib/app-permissions';
 import { useReedTheme } from '@/design/provider';
 import { startClientWideEvent } from '@/lib/client-observability';
+import * as haptics from '@/design/haptics';
 
 type Photo = { uri: string; width?: number; height?: number };
 
@@ -65,8 +66,10 @@ export function WorkoutPhoto({ sessionId, disabled = false, onBusyChange }: { se
       await save({ sessionId, storageId: pendingUpload.current.storageId });
       pendingUpload.current = null;
       setDraft(null);
+      haptics.saved();
       event.end();
     } catch (error) {
+      haptics.warning();
       event.fail(error, 'workout_photo_save_failed');
       setError('Could not save your workout photo. Your edited photo is here to retry.');
     }
@@ -77,8 +80,8 @@ export function WorkoutPhoto({ sessionId, disabled = false, onBusyChange }: { se
     lock.current = true;
     setBusy(true);
     setError(null);
-    try { await remove({ sessionId }); }
-    catch { setError('Could not remove the photo. Try again.'); }
+    try { await remove({ sessionId }); haptics.saved(); }
+    catch { haptics.warning(); setError('Could not remove the photo. Try again.'); }
     finally { lock.current = false; setBusy(false); }
   }
   const uri = draft?.uri ?? saved?.url;

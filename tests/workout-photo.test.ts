@@ -16,6 +16,7 @@ test('workout photos request camera access on action, retain an edited photo on 
   let cameraCalls = 0;
   let uploads = 0;
   let saves = 0;
+  const feedback: string[] = [];
   const busyStates: boolean[] = [];
   let saved: { url: string } | null = null;
   let useImage: ((image: { uri: string; width: number; height: number }) => void) | undefined;
@@ -35,6 +36,7 @@ test('workout photos request camera access on action, retain an edited photo on 
     },
     '@/convex/_generated/api': { api },
     '@/lib/client-observability': { startClientWideEvent: () => ({ end() {}, fail() {} }) },
+    '@/design/haptics': { saved: () => { feedback.push('saved'); }, warning: () => { feedback.push('warning'); } },
     'convex/react': {
       useQuery: () => saved,
       useMutation: (name: string) => async () => {
@@ -72,6 +74,7 @@ test('workout photos request camera access on action, retain an edited photo on 
   assert.equal(busyStates.at(-1), true, 'finishing is held while the edit is unresolved');
   await act(async () => useImage!({ uri: 'file://cropped', width: 80, height: 60 }));
   assert.match(document.body.textContent ?? '', /Could not save your workout photo/);
+  assert.deepEqual(feedback, ['warning'], 'a failed save is felt');
   assert.equal(document.querySelector('img')?.getAttribute('src'), 'file://cropped');
   assert.equal(busyStates.at(-1), true, 'the unsaved photo must be retried or discarded');
   await click('Retry photo');
@@ -79,5 +82,6 @@ test('workout photos request camera access on action, retain an edited photo on 
   assert.equal(saves, 2);
   assert.equal(busyStates.at(-1), false);
   assert.equal(document.querySelector('img')?.getAttribute('src'), 'https://example.test/saved.jpg');
+  assert.deepEqual(feedback, ['warning', 'saved'], 'the retried save confirms once');
   await act(async () => root.unmount());
 });

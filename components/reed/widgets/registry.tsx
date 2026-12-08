@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { api } from '@/convex/_generated/api';
 import { ReedText } from '@/components/ui/reed-text';
 import { useReedTheme } from '@/design/provider';
+import * as haptics from '@/design/haptics';
 import { CHECK_IN_STEPS, DEPTH_STEPS, LANGUAGE_STEPS, PUSH_STEPS, WARMTH_STEPS } from '@/reed-engine/prompts/agreement';
 import { ReplyChip } from '../reply-chip';
 import { WidgetCard } from './widget-card';
@@ -127,8 +128,8 @@ function CoachingSuggestionCard({ onOpen, setting, value, why }: { onOpen?: (set
   async function apply() {
     if (needsConsent || !agreement) { onOpen?.(setting, value); return; }
     setState('saving');
-    try { await update({ [setting]: value } as never); setState('done'); }
-    catch { setState('failed'); }
+    try { await update({ [setting]: value } as never); setState('done'); haptics.saved(); }
+    catch { setState('failed'); haptics.warning(); }
   }
   return (
     <WidgetCard>

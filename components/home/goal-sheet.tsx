@@ -16,6 +16,7 @@ import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
 import { ReedSheetCloseButton, ReedSheetHeader } from '@/components/ui/reed-sheet-header';
 import { ReedText } from '@/components/ui/reed-text';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
 import { getTapScaleStyle } from '@/design/motion';
@@ -246,14 +247,16 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
               renderItem={({ item: exercise }: { item: ExerciseItem }) => {
                 const selected = exercise._id === exerciseId;
                 return (
-                  <Pressable
+                  <HapticPressable
                     accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    feedback={!selected}
                     onPress={() => selectExercise(exercise._id)}
                     style={({ pressed }) => [styles.exerciseResultRow, { borderBottomColor: theme.colors.line }, getTapScaleStyle(pressed)]}
                   >
                     <ReedText numberOfLines={1} style={styles.exercisePickerCopy} variant="bodyStrong">{exercise.name}</ReedText>
                     {selected ? <Ionicons color={String(theme.colors.accentInk)} name="checkmark-circle" size={22} /> : null}
-                  </Pressable>
+                  </HapticPressable>
                 );
               }}
               showsVerticalScrollIndicator={false}
@@ -360,7 +363,8 @@ function dedupeExercises(exercises: ExerciseItem[]) {
 function Choice({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
   const { theme } = useReedTheme();
   return (
-    <Pressable
+    <HapticPressable
+      feedback={!active}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
@@ -373,7 +377,7 @@ function Choice({ active, label, onPress }: { active: boolean; label: string; on
       <ReedText ellipsizeMode="tail" numberOfLines={1} style={styles.choiceLabel} tone={active ? 'accent' : 'secondary'} variant="bodyStrong">
         {label}
       </ReedText>
-    </Pressable>
+    </HapticPressable>
   );
 }
 

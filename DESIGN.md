@@ -523,7 +523,7 @@ Timings: `micro` 100, `standard` 180, `mode` 240 are unchanged. The ambient toke
 | Changed choice / toggle | Selection / Toggle On or Off | 12ms |
 | Picker detents | Frequent Tick, at most once per 65ms | Silent; 12ms once at changed settlement |
 | Accepted message / fresh visible reply | Light / Context Click | 15ms |
-| Saved set, profile, weight, log or exercise change | Light / Confirm | 20ms |
+| Saved set, profile, weight, log, exercise change, workout photo or coaching change | Light / Confirm | 20ms |
 | Actual workout start | Light / Virtual Key | 15ms |
 | Saved workout finish / onboarding completion | Success / Confirm | 18ms, 65ms gap, 18ms |
 | Visible failed operation | Error / Reject | 15ms, 65ms gap, 15ms |

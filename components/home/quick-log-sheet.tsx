@@ -15,6 +15,7 @@ import { ReedText } from '@/components/ui/reed-text';
 import * as haptics from '@/design/haptics';
 import * as sounds from '@/design/sounds';
 import { getTapScaleStyle } from '@/design/motion';
+import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
 
@@ -370,7 +371,10 @@ function QuickValueRow({
         {values.map(value => {
           const isSelected = selectedValue === value;
           return (
-            <Pressable
+            <HapticPressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              feedback={!isSelected}
               key={value}
               onPress={() => onSelect(value)}
               style={({ pressed }) => [
@@ -382,7 +386,7 @@ function QuickValueRow({
               <ReedText tone={isSelected ? 'accent' : 'secondary'} variant="bodyStrong">
                 {formatQuickNumber(value)}
               </ReedText>
-            </Pressable>
+            </HapticPressable>
           );
         })}
       </View>
