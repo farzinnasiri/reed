@@ -37,7 +37,6 @@ export const setSessionTiming = mutation({
       const delta = args.startedAt - session.startedAt;
       await moveSessionEvidence(ctx, session, delta);
       await ctx.db.patch(session._id, { startedAt: args.startedAt, endedAt: (session.endedAt ?? session.startedAt) + delta, manualDurationSeconds: duration });
-      await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
       await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId: profile._id, trigger: 'session_ended' });
       await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, { profileId: profile._id, reason: 'session_ended' });
     }

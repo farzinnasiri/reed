@@ -31,7 +31,7 @@ The first user is the owner: bursty, multi-sport (wakeboarding, salsa, snowboard
 - **Two real turns as John** (the seeded test persona) after the switch: 18.8 s on the GLM backup and **33.6 s** on Terra + Gemini. Replies were sound but long and padded with safety caveats. In one turn the thinker quoted numbers without calling a data tool; in another it never looked at the workout notes that held the answer.
 - **Keys:** the dev OpenAI key has **no credits** (so dictation transcription, which only OpenAI offers, fails) and the dev Google key is **invalid**. OpenRouter works and carries every model now. Before that, every "Terra" role had been silently running on the GLM backup.
 - **Memory is spread over nine tables** that overlap: `reedMemorySummaries`, `reedCoachStates`, `reedCoachMentalModels`, `reedCoachingJourneys`, `reedMemoryNotes`, `reedJournalEntries`, `reedCoachingMemoryStates`, `reedJourneySnapshots`, `profileInsights`. Some hold the owner's real history from the summer (wakeboarding, the pull-up regression, the restart plan). That history must survive any consolidation.
-- **Intent is spread too:** `trainingTargets` (goals, which can sit `missed` forever), `plannedSessions` (can sit `ready` forever), memory notes of kind `commitment` with a `dueOn` that nothing wakes up for, and `coachingAgreements` (tone dials).
+- **Intent is spread too:** `trainingTargets` (goals, which can sit `missed` forever; retired in M3.6), `plannedSessions` (can sit `ready` forever; they expire now), memory notes of kind `commitment` with a `dueOn` that nothing wakes up for, and `coachingAgreements` (tone dials).
 - **Proactivity is a poll:** outreach runs on a 3/7/10-day cadence, and `SOUL.md` says "he doesn't chase people".
 - **Non-gym activity** exists only as quick-log presets or sentences in notes; load, consistency and goals don't see a wakeboarding day.
 - **Frontend:** the AGENTS.md traps show where the bugs come from. Seven are about gorhom bottom sheets, seven about the hand-placed mascot portal, several about thread scroll anchoring on web and the composer and keyboard on iOS. These are structural causes, not one-off bugs.
@@ -89,7 +89,7 @@ Measure: weekly belief audit by the owner (at least 80% right), proactive messag
 
 Measure: probe completion rate (at least 60%), how often a probe changed the recommendation, whether the stalled handstand moves within six weeks.
 
-### M3: commitments that don't rot — **Core & UI landed (2026-12-08); M3.6 retirement pending**
+### M3: commitments that don't rot — **Done (2026-12-08), including M3.6**
 
 The bet: a system for the system keeps a bursty person in rhythm.
 
@@ -97,7 +97,8 @@ The bet: a system for the system keeps a bursty person in rhythm.
 2. **WOOP & fresh starts** (`reed-skills/commitments-and-challenges/SKILL.md`, `propose_commitment` tool): 2–3 message WOOP (`wish`, `outcome`, `obstacle`, `ifThen`) and fresh-start framing at natural landmarks; active commitments and their if-then plans render in Reed's prompt context.
 3. **Lever beliefs & pull-back agreement** (`SOUL.md`, `beliefs` `lever` scope): `SOUL.md` rewritten so Reed asks once how to pull the person back if they vanish, follows that agreement (staying quiet if none was set), and learns which levers (`deadline`, `challenge`, `fresh_start`, `accountability`, `quiet`) work.
 4. **Proof card** (`components/reed/widgets/commitment-card.tsx`): completed and partly-completed commitments flip straight into a calm Proof Card; released ones collapse to a one-line receipt.
-5. **Remaining (M3.6):** Retire `trainingTargets` and persistent `plannedSessions` into commitments and journeys (with migration) — intentionally left until the owner validates commitments on the phone and approves retiring legacy goals/plans.
+5. **M3.6 — Done (2026-12-08):** `trainingTargets` is retired. An outcome goal is the number a journey tracks (`journeys.target`, shown on The Map); a weekly, daily or total goal is a commitment that counts itself from the logs (`commitments.rule`, no +1). The Goals page folded into The Map ("Track a number" on a journey, "Count something from your logs" under commitments). Dev rows were exported and moved with `placeGoal`. Planned sessions stay, and a `ready` plan now expires after its day (`expired`, daily cron).
+   - Follow-up, eval-gated: the `remember` tool's `due` field (a commitment-kind note with a day nothing wakes up for) should become a commitment or go. Change it only with an eval run showing Reed still keeps promises.
 
 Measure: active weeks per month across all sports, zero silently abandoned commitments, time to return after a lapse.
 

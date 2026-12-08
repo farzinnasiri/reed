@@ -13,6 +13,7 @@ import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedInput } from '@/components/ui/reed-input';
 import { ReedSheet } from '@/components/ui/reed-sheet';
 import { ReedSheetTextInput } from '@/components/ui/reed-sheet-input';
+import { ReedSheetCloseButton, ReedSheetHeader } from '@/components/ui/reed-sheet-header';
 import { ReedText } from '@/components/ui/reed-text';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { useReedTheme } from '@/design/provider';
@@ -31,7 +32,7 @@ type MetricKind =
   | 'cardioDistanceMeters'
   | 'cardioDurationSeconds'
   | 'trainingDays';
-type Cadence = 'once' | 'daily' | 'weekly' | 'total';
+type Cadence = 'daily' | 'weekly' | 'total';
 
 type ExerciseItem = {
   _id: Id<'exerciseCatalog'>;
@@ -39,21 +40,46 @@ type ExerciseItem = {
   recipeKey: string | null;
 };
 
-const metricOptions: Array<{ kind: MetricKind; label: string; unit: string; requiresExercise: boolean }> = [
-  { kind: 'exerciseMaxLoadKg', label: 'Load', unit: 'kg', requiresExercise: true },
-  { kind: 'exerciseTotalReps', label: 'Reps', unit: 'reps', requiresExercise: true },
-  { kind: 'exerciseBestHoldSeconds', label: 'Hold', unit: 'sec', requiresExercise: true },
-  { kind: 'exerciseTotalDurationSeconds', label: 'Exercise time', unit: 'sec', requiresExercise: true },
-  { kind: 'cardioDistanceMeters', label: 'Distance', unit: 'm', requiresExercise: true },
-  { kind: 'cardioDurationSeconds', label: 'Cardio time', unit: 'sec', requiresExercise: true },
-  { kind: 'trainingDays', label: 'Training days', unit: 'days', requiresExercise: false },
+/** A journey's one number ("Bench 100 kg"), or a commitment that counts itself ("4 training days a week"). */
+export type GoalSheetMode = { kind: 'journey'; slug: string; journeyTitle: string } | { kind: 'commitment' };
+
+const MAX_COMMITMENT_DAYS = 90;
+
+const metricOptions: Array<{ kind: MetricKind; label: string; unit: string; requiresExercise: boolean; journey: boolean }> = [
+  { kind: 'exerciseMaxLoadKg', label: 'Load', unit: 'kg', requiresExercise: true, journey: true },
+  { kind: 'exerciseTotalReps', label: 'Reps', unit: 'reps', requiresExercise: true, journey: true },
+  { kind: 'exerciseBestHoldSeconds', label: 'Hold', unit: 'sec', requiresExercise: true, journey: true },
+  { kind: 'exerciseTotalDurationSeconds', label: 'Exercise time', unit: 'sec', requiresExercise: true, journey: true },
+  { kind: 'cardioDistanceMeters', label: 'Distance', unit: 'm', requiresExercise: true, journey: true },
+  { kind: 'cardioDurationSeconds', label: 'Cardio time', unit: 'sec', requiresExercise: true, journey: true },
+  { kind: 'trainingDays', label: 'Training days', unit: 'days', requiresExercise: false, journey: false },
 ];
 
-export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; visible: boolean }) {
+function localIsoDay(at: Date) {
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+}
+
+/** The last day of a window that starts today and lasts `days` days. */
+function endDayAfter(days: number) {
+  const end = new Date();
+  end.setDate(end.getDate() + days - 1);
+  return localIsoDay(end);
+}
+
+/**
+ * Sets what a person works toward, counted from what they log. On a journey it is the one number
+ * the journey tracks, best effort since today (an end day is optional). As a commitment it is a
+ * daily or weekly dose or a running total, for at most 90 days; it counts itself, so there is no
+ * +1 to tap.
+ */
+export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClose: () => void }) {
   const { theme } = useReedTheme();
-  const createTarget = useMutation(api.trainingTargets.create);
+  const setJourneyTarget = useMutation(api.journeys.setJourneyTarget);
+  const createCountedCommitment = useMutation(api.commitments.createCountedCommitment);
   const insets = useSafeAreaInsets();
-  const submission = useUserOperation('goal.create', 'Could not save your goal. Check your connection and try again.');
+  const visible = mode !== null;
+  const isJourney = mode?.kind === 'journey';
+  const submission = useUserOperation(isJourney ? 'journey.target.set' : 'commitment.counted.create', 'Could not save that. Check your connection and try again.');
   const [isExercisePickerOpen, setIsExercisePickerOpen] = useState(false);
   const [exerciseSearchText, setExerciseSearchText] = useState('');
   const [committedExerciseSearchText, setCommittedExerciseSearchText] = useState('');
@@ -82,30 +108,20 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
     fillingShortPageRef.current = true;
     loadMore(40);
   }, [loadMore, search.results.length, search.status]);
-  const [metricKind, setMetricKind] = useState<MetricKind>('exerciseTotalReps');
-  const [cadence, setCadence] = useState<Cadence>('once');
+  const [metricKind, setMetricKind] = useState<MetricKind>('exerciseMaxLoadKg');
+  const [cadence, setCadence] = useState<Cadence>('weekly');
   const [exerciseId, setExerciseId] = useState<Id<'exerciseCatalog'> | null>(null);
   const [selectedExerciseName, setSelectedExerciseName] = useState<string | null>(null);
-  const [threshold, setThreshold] = useState('10');
-  const [periodCount, setPeriodCount] = useState('7');
-  const [days, setDays] = useState('30');
-  const [notes, setNotes] = useState('');
-  const metric = metricOptions.find((option) => option.kind === metricKind) ?? metricOptions[1];
-  const preview = buildPreview({
-    cadence,
-    days,
-    exerciseName: selectedExerciseName ?? undefined,
-    metric,
-    periodCount,
-    threshold,
-  });
-  const isPeriodicGoal = cadence === 'daily' || cadence === 'weekly';
-  const canSave =
-    Number.isFinite(Number(threshold)) &&
-    Number(threshold) > 0 &&
-    Number.isFinite(Number(isPeriodicGoal ? periodCount : days)) &&
-    (isPeriodicGoal ? Number(periodCount) >= 1 : Number(days) >= 1) &&
-    (!metric.requiresExercise || exerciseId);
+  const [threshold, setThreshold] = useState('');
+  const [days, setDays] = useState('');
+  const options = metricOptions.filter(option => !isJourney || option.journey);
+  const metric = options.find(option => option.kind === metricKind) ?? options[0];
+  const title = buildTitle({ cadence, exerciseName: selectedExerciseName ?? undefined, isJourney, metric, threshold });
+  const dayCount = Math.round(Number(days));
+  const daysValid = isJourney
+    ? days.trim() === '' || (Number.isFinite(dayCount) && dayCount >= 1 && dayCount <= 3650)
+    : Number.isFinite(dayCount) && dayCount >= 1 && dayCount <= MAX_COMMITMENT_DAYS;
+  const canSave = Number.isFinite(Number(threshold)) && Number(threshold) > 0 && daysValid && (!metric.requiresExercise || exerciseId);
 
   useEffect(() => {
     if (!visible || !isExercisePickerOpen) {
@@ -115,29 +131,36 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
     return () => clearTimeout(timeout);
   }, [exerciseSearchText, isExercisePickerOpen, visible]);
 
+  // A fresh form each time it opens (set while rendering, not in an effect): a journey number
+  // defaults to load, a commitment to training days a week for four weeks.
+  const [openedFor, setOpenedFor] = useState<GoalSheetMode | null>(null);
+  if (mode !== openedFor) {
+    setOpenedFor(mode);
+    if (mode) {
+      setMetricKind(mode.kind === 'journey' ? 'exerciseMaxLoadKg' : 'trainingDays');
+      setCadence('weekly');
+      setExerciseId(null);
+      setSelectedExerciseName(null);
+      setThreshold('');
+      setDays(mode.kind === 'journey' ? '' : '28');
+      setIsExercisePickerOpen(false);
+    }
+  }
+
   async function save() {
-    if (!canSave || submission.isWorking) return;
+    if (!mode || !canSave || submission.isWorking) return;
     const result = await submission.run(async () => {
-      const now = Date.now();
-      const durationDays = Math.max(1, Math.round(Number(days)));
-      const periods = Math.max(1, Math.round(Number(periodCount)));
-      const effectiveDurationDays = isPeriodicGoal ? periods * (cadence === 'weekly' ? 7 : 1) : durationDays;
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      await createTarget({
-        endsAt: now + effectiveDurationDays * 24 * 60 * 60 * 1000,
-        notes: notes.trim() || undefined,
-        previewText: preview,
-        rule: {
-          cadence,
-          exerciseCatalogId: metric.requiresExercise ? exerciseId : null,
-          metricKind,
-          periodCount: cadence === 'daily' || cadence === 'weekly' ? periods : undefined,
-          threshold: Number(threshold),
-          thresholdUnit: metric.unit,
-        },
-        timeZone,
-        title: preview,
-      });
+      const rule = {
+        exerciseCatalogId: metric.requiresExercise ? exerciseId : null,
+        metricKind: metric.kind,
+        threshold: Number(threshold),
+        thresholdUnit: metric.unit,
+      };
+      if (mode.kind === 'journey') {
+        await setJourneyTarget({ slug: mode.slug, title, rule: { ...rule, cadence: 'once' }, ...(days.trim() ? { endsOn: endDayAfter(dayCount) } : {}) });
+      } else {
+        await createCountedCommitment({ title, dose: title, rule: { ...rule, cadence }, endsOn: endDayAfter(dayCount) });
+      }
       haptics.saved();
       sounds.saved();
       closeSheet();
@@ -182,15 +205,16 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
       <View style={styles.sheet}>
         {isExercisePickerOpen ? (
           <>
-            <View style={[styles.sheetHeader, { paddingHorizontal: gutter }]}>
-              <ReedIconButton accessibilityLabel="Back to goal" onPress={closeExercisePicker} variant="ghost">
-                <Ionicons color={String(theme.colors.inkSecondary)} name="chevron-back" size={22} />
-              </ReedIconButton>
-              <View style={styles.headerCopy}>
-                <ReedText variant="headline">Choose exercise</ReedText>
-                <ReedText tone="muted" variant="caption">Any supported catalogue exercise.</ReedText>
-              </View>
-            </View>
+            <ReedSheetHeader
+              inset
+              leading={(
+                <ReedIconButton accessibilityLabel="Back" onPress={closeExercisePicker} variant="ghost">
+                  <Ionicons color={String(theme.colors.inkSecondary)} name="chevron-back" size={22} />
+                </ReedIconButton>
+              )}
+              title="Choose exercise"
+              titleVariant="headline"
+            />
 
             <View style={{ paddingHorizontal: gutter }}>
               <View style={[styles.searchShell, { backgroundColor: theme.colors.surfaceRaised }]}>
@@ -239,15 +263,12 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
           </>
         ) : (
           <>
-            <View style={[styles.sheetHeader, { paddingHorizontal: gutter }]}>
-              <View style={styles.headerCopy}>
-                <ReedText variant="title">New goal</ReedText>
-                <ReedText tone="muted" variant="caption">Structured, measurable, time-bound.</ReedText>
-              </View>
-              <ReedIconButton accessibilityLabel="Close goal creator" onPress={closeSheet} variant="ghost">
-                <Ionicons color={String(theme.colors.inkSecondary)} name="close" size={22} />
-              </ReedIconButton>
-            </View>
+            <ReedSheetHeader
+              inset
+              subtitle={isJourney ? `The one number ${mode.journeyTitle} tracks, counted from your logs.` : 'Counts itself from what you log. Up to 90 days.'}
+              title={isJourney ? 'Track a number' : 'Count something'}
+              trailing={<ReedSheetCloseButton accessibilityLabel="Close" onPress={closeSheet} />}
+            />
             <BottomSheetScrollView
               contentContainerStyle={StyleSheet.flatten([styles.creatorStack, { paddingHorizontal: gutter }])}
               keyboardShouldPersistTaps="handled"
@@ -256,10 +277,10 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
             >
               <ReedText variant="bodyStrong">Measure</ReedText>
               <View style={styles.optionWrap}>
-                {metricOptions.map((option) => (
+                {options.map((option) => (
                   <Choice
                     key={option.kind}
-                    active={metricKind === option.kind}
+                    active={metric.kind === option.kind}
                     label={option.label}
                     onPress={() => {
                       setMetricKind(option.kind);
@@ -272,65 +293,43 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
                 ))}
               </View>
               {metric.requiresExercise ? (
-                <>
-                  <ReedText variant="bodyStrong">Exercise</ReedText>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={openExercisePicker}
-                    style={({ pressed }) => [styles.exercisePickerButton, { backgroundColor: theme.colors.surfaceRaised }, getTapScaleStyle(pressed)]}
-                  >
-                    <View style={styles.exercisePickerCopy}>
-                      <ReedText variant="bodyStrong">{selectedExerciseName ?? 'Choose exercise'}</ReedText>
-                      <ReedText tone="muted" variant="caption">Search the full catalogue</ReedText>
-                    </View>
-                    <Ionicons color={String(theme.colors.inkMuted)} name="chevron-forward" size={18} />
-                  </Pressable>
-                </>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={openExercisePicker}
+                  style={({ pressed }) => [styles.exercisePickerButton, { backgroundColor: theme.colors.surfaceRaised }, getTapScaleStyle(pressed)]}
+                >
+                  <View style={styles.exercisePickerCopy}>
+                    <ReedText numberOfLines={1} variant="bodyStrong">{selectedExerciseName ?? 'Choose exercise'}</ReedText>
+                    <ReedText tone="muted" variant="caption">The same lift on other equipment counts too.</ReedText>
+                  </View>
+                  <Ionicons color={String(theme.colors.inkMuted)} name="chevron-forward" size={18} />
+                </Pressable>
+              ) : null}
+              {!isJourney ? (
+                <View style={styles.optionWrap}>
+                  {(['weekly', 'daily', 'total'] as Cadence[]).map((item) => (
+                    <Choice key={item} active={cadence === item} label={cadenceLabel(item)} onPress={() => setCadence(item)} />
+                  ))}
+                </View>
               ) : null}
               <ReedInput
                 keyboardType="numeric"
-                label={`Target (${metric.unit})`}
+                label={isJourney ? `Target (${metric.unit})` : `${cadence === 'total' ? 'In total' : cadence === 'daily' ? 'Each day' : 'Each week'} (${metric.unit})`}
                 onChangeText={setThreshold}
                 value={threshold}
               />
-              <ReedText variant="bodyStrong">Time rule</ReedText>
-              <View style={styles.optionWrap}>
-                {(['once', 'total', 'daily', 'weekly'] as Cadence[]).map((item) => (
-                  <Choice key={item} active={cadence === item} label={cadenceLabel(item)} onPress={() => setCadence(item)} />
-                ))}
-              </View>
-              {cadence === 'daily' || cadence === 'weekly' ? (
-                <ReedInput
-                  keyboardType="numeric"
-                  label={cadence === 'daily' ? 'Days' : 'Weeks'}
-                  onChangeText={setPeriodCount}
-                  value={periodCount}
-                />
-              ) : null}
-              {!isPeriodicGoal ? (
-                <ReedInput
-                  keyboardType="numeric"
-                  label="Deadline window, days from today"
-                  onChangeText={setDays}
-                  value={days}
-                />
-              ) : null}
               <ReedInput
-                blurOnSubmit
-                label="Notes (optional)"
-                multiline
-                onChangeText={setNotes}
-                placeholder="Add context, constraints, or why this matters."
-                returnKeyType="done"
-                scrollEnabled={false}
-                style={styles.notesInput}
-                textAlignVertical="top"
-                value={notes}
+                keyboardType="numeric"
+                label={isJourney ? 'By, in days from today (optional)' : 'For how many days (1 to 90)'}
+                onChangeText={setDays}
+                value={days}
               />
-              <View style={[styles.preview, { backgroundColor: theme.colors.surfaceRaised }]}>
-                <ReedText tone="muted" variant="caption">Preview</ReedText>
-                <ReedText variant="bodyStrong">{preview}</ReedText>
-              </View>
+              {title ? (
+                <View style={[styles.preview, { backgroundColor: theme.colors.surfaceRaised }]}>
+                  <ReedText variant="bodyStrong">{title}</ReedText>
+                  {!daysValid && days.trim() ? <ReedText tone="danger" variant="caption">{isJourney ? 'Pick a day within ten years.' : 'A commitment runs 1 to 90 days.'}</ReedText> : null}
+                </View>
+              ) : null}
             </BottomSheetScrollView>
             <View style={[styles.sheetFooter, { paddingBottom: insets.bottom + theme.spacing.md, paddingHorizontal: gutter }]}>
               {submission.errorMessage ? (
@@ -338,7 +337,7 @@ export function CreateGoalSheet({ onClose, visible }: { onClose: () => void; vis
               ) : null}
               <ReedButton hapticTap
                 disabled={!canSave || submission.isWorking}
-                label={submission.isWorking ? 'Saving…' : 'Save goal'}
+                label={submission.isWorking ? 'Saving…' : isJourney ? 'Track it' : 'Start counting'}
                 onPress={save}
               />
             </View>
@@ -378,36 +377,30 @@ function Choice({ active, label, onPress }: { active: boolean; label: string; on
   );
 }
 
-function buildPreview({
-  cadence,
-  days,
-  exerciseName,
-  metric,
-  periodCount,
-  threshold,
-}: {
+function buildTitle({ cadence, exerciseName, isJourney, metric, threshold }: {
   cadence: Cadence;
-  days: string;
   exerciseName?: string;
-  metric: { kind: MetricKind; label: string; unit: string; requiresExercise: boolean };
-  periodCount: string;
+  isJourney: boolean;
+  metric: { label: string; unit: string; requiresExercise: boolean };
   threshold: string;
 }) {
-  const subject = metric.requiresExercise ? (exerciseName ?? 'Selected exercise') : 'Train';
-  const amount = `${threshold || '0'} ${metric.unit}`;
-  if (cadence === 'daily') return `${subject}: ${amount} every day for ${periodCount || '0'} days.`;
-  if (cadence === 'weekly') return `${subject}: ${amount} each week for ${periodCount || '0'} weeks.`;
-  if (cadence === 'total') return `${subject}: ${amount} total in ${days || '0'} days.`;
-  return `${subject}: reach ${amount} by ${days || '0'} days from now.`;
+  const amount = Number(threshold);
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  if (metric.requiresExercise && !exerciseName) return '';
+  const value = `${threshold.trim()} ${metric.unit}`;
+  const subject = metric.requiresExercise ? exerciseName : 'Train';
+  if (isJourney) return `${subject} ${value}`;
+  if (cadence === 'daily') return `${subject} ${value} a day`;
+  if (cadence === 'weekly') return `${subject} ${value} a week`;
+  return `${subject} ${value} in total`;
 }
+
 function cadenceLabel(cadence: Cadence) {
-  return cadence === 'once' ? 'By date' : cadence === 'total' ? 'Total' : cadence === 'daily' ? 'Daily' : 'Weekly';
+  return cadence === 'total' ? 'Total' : cadence === 'daily' ? 'Daily' : 'Weekly';
 }
 
 const styles = StyleSheet.create({
   sheet: { flex: 1, gap: 12, minHeight: 0 },
-  sheetHeader: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  headerCopy: { flex: 1, gap: 2, paddingTop: 4 },
   scroll: { flex: 1, minHeight: 0 },
   choice: {
     alignItems: 'center',
@@ -441,7 +434,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   optionWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  notesInput: { minHeight: 104, paddingTop: 14 },
   pickerContent: { paddingTop: 4 },
   preview: { borderRadius: reedRadii.md, gap: 4, padding: 16 },
   sheetFooter: { gap: 8, paddingTop: 8 },

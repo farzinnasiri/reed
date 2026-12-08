@@ -85,7 +85,7 @@ export function dataTools(data: TrainingDataPort) {
     }),
     tool(input => safely(() => data.goals(input.status ?? 'active')), {
       name: 'training_goals',
-      description: 'The person\'s training targets and their progress.',
+      description: 'What the person is working toward, counted from their logs: the number each journey tracks and commitments that count themselves, with progress.',
       schema: z.object({ status: z.enum(['all', 'active', 'completed', 'missed', 'archived']).optional() }),
     }),
     tool(input => safely(() => data.searchExercises(input.query, input.limit ?? 8)), {

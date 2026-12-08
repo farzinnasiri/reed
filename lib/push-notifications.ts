@@ -164,7 +164,8 @@ function getNotificationDestination(data: Notifications.NotificationContent['dat
 
   const screen = typeof data.screen === 'string' ? data.screen : null;
 
-  if (screen === 'goals') return '/(app)/goals' as const;
+  // Goals live on the Map now.
+  if (screen === 'goals' || screen === 'map') return '/(app)/map' as const;
   // Home was folded into Reed; Progress is the Pulse and Profile is the You sheet. Old payloads still route sensibly.
   if (screen === 'home' || screen === 'reed') return '/(app)/(tabs)/reed' as const;
   if (screen === 'profile' || screen === 'you') return appYouRoute;

@@ -1,21 +1,13 @@
-import type { Doc } from './_generated/dataModel';
-import { displayedGoalUnit } from '../domains/goals/target-evaluation';
+import type { GoalProgress } from './goals';
 
-export function selectNearestGoal(targets: Doc<'trainingTargets'>[]) {
-  let nearest: { targetId: Doc<'trainingTargets'>['_id']; label: string; current: number; goal: number; unit: string } | null = null;
-  for (const target of targets) {
-    if (target.status !== 'active') continue;
-    const progress = target.progressSummary;
-    // Matches target-progress.tsx's overall slice, including older period summaries.
-    const current = progress.overall?.current ?? (progress.totalPeriods ? progress.satisfiedPeriods ?? 0 : progress.current);
-    const goal = progress.overall?.required ?? (progress.totalPeriods ?? progress.required);
+/** The open goal closest to done, for the pulse ring: a journey's number not yet reached, or a running commitment that counts itself. */
+export function selectNearestGoal(goals: Array<Pick<GoalProgress, 'key' | 'kind' | 'title' | 'status' | 'current' | 'goal' | 'unit'>>) {
+  let nearest: { key: string; label: string; current: number; goal: number; unit: string } | null = null;
+  for (const item of goals) {
+    if (item.kind === 'journey' ? item.status !== 'open' : item.status !== 'active') continue;
+    const { current, goal } = item;
     if (!Number.isFinite(current) || !Number.isFinite(goal) || current <= 0 || goal <= 0) continue;
-    const unit = progress.totalPeriods || progress.overall?.label === 'Goal'
-      ? target.rule.cadence === 'daily' ? 'days hit' : target.rule.cadence === 'weekly' ? 'weeks hit' : 'periods complete'
-      : displayedGoalUnit(target.rule);
-    if (!nearest || current / goal > nearest.current / nearest.goal) {
-      nearest = { targetId: target._id, label: target.title, current, goal, unit };
-    }
+    if (!nearest || current / goal > nearest.current / nearest.goal) nearest = { key: item.key, label: item.title, current, goal, unit: item.unit };
   }
   return nearest;
 }

@@ -1,5 +1,6 @@
 import { defineTable } from 'convex/server';
 import { v, type Infer } from 'convex/values';
+import { countRuleValidator } from './targetValidators';
 
 // Shared by the schema and convex/commitments.ts. Kept apart so the schema does not import a
 // module that registers functions. The rules live in reed-engine/commitments.ts.
@@ -43,6 +44,11 @@ export const commitmentsTable = defineTable({
   dose: v.string(),
   targetCount: v.optional(v.number()),
   completedCount: v.number(),
+  /**
+   * A commitment that counts itself: completedCount and targetCount follow this rule over the
+   * commitment's days (convex/countedProgress.ts) instead of +1 taps. Frozen when it resolves.
+   */
+  rule: v.optional(countRuleValidator),
   startsOn: v.string(),
   endsOn: v.string(),
   reserveSkips: v.number(),

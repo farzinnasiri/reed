@@ -4,8 +4,7 @@ import { convexTest } from 'convex-test';
 import { internal } from '../convex/_generated/api';
 import type { Id } from '../convex/_generated/dataModel';
 import schema from '../convex/schema';
-import { evaluateActiveTargetsForProfile } from '../convex/trainingTargets';
-import { emptyTargetProgress } from '../domains/goals/target-evaluation';
+import { placeGoal } from '../convex/goals';
 import { ONBOARDING_SCHEMA_VERSION } from '../domains/profile/onboarding';
 import { confidenceFromScore, scopeForKind } from '../convex/memoryModelValues';
 import catalog from '../exports/exercise_catalog_live_raw.json';
@@ -96,9 +95,9 @@ async function build(persona: PersonaSnapshot, now: number): Promise<PersonaBack
         const row = exercise ? await ctx.db.query('exerciseCatalog').withIndex('by_supported_in_live_session_and_name', q => q.eq('isSupportedInLiveSession', true).eq('name', exercise)).first() : null;
         if (exercise && !row) throw new Error(`Goal exercise "${exercise}" is not in the catalogue.`);
         const rule = { ...goal.rule, exerciseCatalogId: row?._id ?? null };
-        await ctx.db.insert('trainingTargets', { ...goal, rule, createdAt: goal.startsAt, profileId, progressSummary: emptyTargetProgress(rule), status: 'active', timeZone: persona.timeZone, updatedAt: goal.startsAt });
+        // As a journey's number or a commitment that counts itself; the logs before `now` decide how it stands.
+        await placeGoal(ctx, profileId, { ...goal, rule }, now, persona.timeZone);
       }
-      await evaluateActiveTargetsForProfile(ctx, profileId, now);
 
       for (const { at, status, confidence, key, kind, text, evidence, ...note } of before(persona.notes)) {
         await ctx.db.insert('beliefs', {

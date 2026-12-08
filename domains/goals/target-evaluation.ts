@@ -79,11 +79,6 @@ export function displayedGoalUnit(rule: { metricKind: string; thresholdUnit: str
   return isTrainingDayMetric(rule.metricKind) ? 'days' : rule.thresholdUnit;
 }
 
-export function emptyTargetProgress(rule: TargetRule): TargetProgressSummary {
-  const unit = displayedGoalUnit(rule);
-  return progress(rule.threshold, 0, progressLabel(0, rule.threshold, unit, goalScopeLabel(rule.cadence)), `${formatNumber(rule.threshold)} ${unit}`, goalScopeLabel(rule.cadence));
-}
-
 export function isEligibleTargetEvidence(log: TargetEvidenceLog) {
   if (log.warmup) return false;
   if (log.setOutcomeDetails?.failedReps && log.setOutcomeDetails.failedReps > 0) return false;
@@ -276,12 +271,6 @@ function unitLabel(unit: string, value: number) {
 
 function progressLabel(current: number, required: number, unit: string, scope: string) {
   return `${formatNumber(current)} / ${formatNumber(required)} ${unit} ${scope}`;
-}
-
-function goalScopeLabel(cadence: TargetRule['cadence']) {
-  if (cadence === 'daily') return 'today';
-  if (cadence === 'weekly') return 'this week';
-  return 'total';
 }
 
 function startOfLocalWeek(timestamp: number, timeZone?: string) {

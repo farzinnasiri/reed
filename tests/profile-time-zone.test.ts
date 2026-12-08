@@ -9,7 +9,6 @@ import { backfillProfileTimeZone } from '../convex/profileTimeZoneMigrations';
 import { getOrCreateNotificationPreferences, isInsideNotificationQuietHours, updatePreferences, viewerPreferences } from '../convex/notificationPreferences';
 import { claimDueIntents } from '../convex/notificationIntents';
 import { runDataTool } from '../convex/reedEngineData';
-import { create as createTarget } from '../convex/trainingTargets';
 
 function handler<Visibility extends 'public' | 'internal', Args extends Record<string, unknown>, Result>(
   fn: RegisteredQuery<Visibility, Args, Result> | RegisteredMutation<Visibility, Args, Result>,
@@ -194,18 +193,4 @@ test('Reed data tool ranges use the profile calendar', async () => {
   // Sets, sessions and activity evidence all start at Rome's midnight, not Los Angeles'.
   assert.ok(f.rangeStarts.length >= 2);
   assert.ok(f.rangeStarts.every(start => start === Date.parse('2026-10-04T22:00:00Z')), String(f.rangeStarts));
-});
-
-test('new goals default to the profile calendar and preserve an explicitly chosen goal calendar', async () => {
-  const args = {
-    endsAt: Date.now() + 7 * 24 * 60 * 60_000,
-    title: 'Train twice', previewText: 'Two sessions',
-    rule: { cadence: 'total' as const, metricKind: 'sessionCount' as const,
-      exerciseCatalogId: null, threshold: 2, thresholdUnit: 'sessions' },
-  };
-  const f = fixture([profile(profileId, 'Europe/Rome')], [preference('America/Los_Angeles')]);
-  assert.equal((await handler(createTarget)(f.ctx, args))?.timeZone, 'Europe/Rome');
-  // Each fixture represents an independent creation, so IDs cannot collide.
-  const other = fixture([profile(profileId, 'Europe/Rome')]);
-  assert.equal((await handler(createTarget)(other.ctx, { ...args, timeZone: 'Pacific/Auckland' }))?.timeZone, 'Pacific/Auckland');
 });

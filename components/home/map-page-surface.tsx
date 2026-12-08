@@ -11,6 +11,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 import { CommitmentView } from '@/components/reed/widgets/commitment-card';
+import { GoalSheet, type GoalSheetMode } from '@/components/home/goal-sheet';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { SCREEN_CONTENT_HORIZONTAL_MARGIN } from '@/design/system';
@@ -35,6 +36,8 @@ type MapJourney = {
   updatedAt: number;
   beliefs: Array<{ key: string; statement: string; confidence: Confidence; editedByPerson: boolean }>;
   recentActivityCount: number;
+  /** The one number it tracks, counted from their logs. */
+  target: { title: string; label: string; endsOn: string | null; reached: boolean; ended: boolean } | null;
 };
 
 const VISIBLE_GROUPS: Array<{ status: Exclude<JourneyStatus, 'archived'>; label: string }> = [
@@ -66,8 +69,9 @@ function confidenceLabel(confidence: Confidence) {
 
 /**
  * The Map (M1.3): a calm view of the person's movement journeys with Reed's one-line belief about
- * each, focus-shift proposals confirmed in one tap, and inline corrections. Their commitments (M3)
- * sit on top when there are any. Opens from Home; not a tab.
+ * each, focus-shift proposals confirmed in one tap, and inline corrections. A journey can track one
+ * number ("Bench 100 kg") counted from their logs; their commitments (M3) sit on top, and some count
+ * themselves. This is where goals live now. Opens from Home; not a tab.
  */
 export function MapPageSurface({ onBack }: { onBack: () => void }) {
   const { theme } = useReedTheme();
@@ -83,6 +87,7 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
   const [newBelief, setNewBelief] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [goalSheet, setGoalSheet] = useState<GoalSheetMode | null>(null);
 
   function goBack() {
     blurActiveElementOnWeb();
@@ -217,7 +222,7 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
         </View>
       ) : null}
 
-      <CommitmentsSection />
+      <CommitmentsSection now={now} onCount={() => setGoalSheet({ kind: 'commitment' })} />
 
       {data === undefined ? (
         <View style={styles.loading}>
@@ -242,6 +247,7 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
                     expanded={expandedSlug === journey.slug}
                     journey={journey}
                     onToggle={() => setExpandedSlug(current => (current === journey.slug ? null : journey.slug))}
+                    onTrackNumber={() => setGoalSheet({ kind: 'journey', slug: journey.slug, journeyTitle: journey.title })}
                   />
                 ))}
               </View>
@@ -249,23 +255,33 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
           ))}
         </View>
       )}
+      <GoalSheet mode={goalSheet} onClose={() => setGoalSheet(null)} />
     </ScrollView>
   );
 }
 
 const RECENT_PROOFS_SHOWN = 3;
 
-/** Running, waiting on a yes, and recently finished. Each subsection shows only when it has items; nothing at all when none do. */
-function CommitmentsSection() {
+/**
+ * Running, waiting on a yes, and recently finished. Each subsection shows only when it has items.
+ * One quiet action starts a commitment that counts itself from their logs.
+ */
+function CommitmentsSection({ now, onCount }: { now: number; onCount: () => void }) {
   const { theme } = useReedTheme();
-  const commitments = useQuery(api.commitments.listMine, {});
-  if (!commitments?.length) return null;
+  const commitments = useQuery(api.commitments.listMine, { now });
+  const countAction = (
+    <HapticPressable accessibilityRole="button" onPress={onCount} style={({ pressed }) => [styles.countAction, getTapScaleStyle(pressed)]}>
+      <Ionicons color={String(theme.colors.inkMuted)} name="add" size={16} />
+      <ReedText tone="muted" variant="caption">Count something from your logs</ReedText>
+    </HapticPressable>
+  );
+  if (commitments === undefined) return null;
   const sections = [
     { label: 'Running', items: commitments.filter(item => item.status === 'active') },
     { label: 'Waiting on you', items: commitments.filter(item => item.status === 'proposed') },
     { label: 'Finished', items: commitments.filter(item => item.status === 'completed' || item.status === 'partly').slice(0, RECENT_PROOFS_SHOWN) },
   ].filter(section => section.items.length > 0);
-  if (!sections.length) return null;
+  if (!sections.length) return countAction;
   return (
     <View style={{ gap: theme.spacing.lg }}>
       {sections.map(section => (
@@ -274,16 +290,18 @@ function CommitmentsSection() {
           {section.items.map(item => <CommitmentView commitment={item} key={item._id} />)}
         </View>
       ))}
+      {countAction}
     </View>
   );
 }
 
-function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journey: MapJourney; onToggle: () => void }) {
+function JourneyRow({ expanded, journey, onToggle, onTrackNumber }: { expanded: boolean; journey: MapJourney; onToggle: () => void; onTrackNumber: () => void }) {
   const { theme } = useReedTheme();
   const setStatus = useMutation(api.journeys.setJourneyStatus);
   const confirmProposal = useMutation(api.journeys.confirmJourneyProposal);
   const dismissProposal = useMutation(api.journeys.dismissJourneyProposal);
   const updateBelief = useMutation(api.journeys.updateJourneyBelief);
+  const clearTarget = useMutation(api.journeys.clearJourneyTarget);
 
   const [beliefDraft, setBeliefDraft] = useState(journey.beliefLine);
   const [limiterDraft, setLimiterDraft] = useState(journey.limiter ?? '');
@@ -340,6 +358,7 @@ function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journe
         {journey.limiter ? (
           <ReedText tone="muted" variant="caption">Limiter: {journey.limiter}</ReedText>
         ) : null}
+        {journey.target ? <TargetLine target={journey.target} /> : null}
       </HapticPressable>
 
       {journey.proposedStatus ? (
@@ -434,6 +453,17 @@ function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journe
             />
           </View>
 
+          <View style={styles.rowActions}>
+            <HapticPressable accessibilityRole="button" disabled={busy} onPress={onTrackNumber} style={({ pressed }) => [styles.quietButton, getTapScaleStyle(pressed)]}>
+              <ReedText style={{ color: theme.colors.accentInk }} variant="caption">{journey.target ? 'Change the number' : 'Track a number'}</ReedText>
+            </HapticPressable>
+            {journey.target ? (
+              <HapticPressable accessibilityRole="button" disabled={busy} onPress={() => void run(() => clearTarget({ slug: journey.slug }))} style={({ pressed }) => [styles.quietButton, getTapScaleStyle(pressed)]}>
+                <ReedText tone="muted" variant="caption">Stop tracking</ReedText>
+              </HapticPressable>
+            ) : null}
+          </View>
+
           {journey.beliefs.length > 0 ? (
             <View style={{ gap: theme.spacing.xxs }}>
               <ReedText tone="muted" variant="micro">Related beliefs</ReedText>
@@ -470,6 +500,26 @@ function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journe
   );
 }
 
+/** "Bench 100 kg · 92.5 / 100 kg", then by when, or that it was reached. */
+function TargetLine({ target }: { target: NonNullable<MapJourney['target']> }) {
+  const { theme } = useReedTheme();
+  const when = target.reached ? 'Reached' : target.ended ? `Ended ${formatDay(target.endsOn)}` : target.endsOn ? `By ${formatDay(target.endsOn)}` : null;
+  return (
+    <View style={styles.targetLine}>
+      <Ionicons color={String(target.reached ? theme.colors.accentInk : theme.colors.inkMuted)} name={target.reached ? 'checkmark-circle' : 'flag-outline'} size={14} />
+      <ReedText numberOfLines={2} style={styles.shrink} tone="secondary" variant="caption">
+        {target.title} · {target.label}{when ? ` · ${when}` : ''}
+      </ReedText>
+    </View>
+  );
+}
+
+function formatDay(isoDay: string | null) {
+  if (!isoDay) return '';
+  // A local day, formatted in UTC so it never shifts (as the commitment card does).
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${isoDay}T12:00:00Z`));
+}
+
 const styles = StyleSheet.create({
   addPanel: {
     gap: 12,
@@ -480,6 +530,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 6,
     minHeight: 44,
+  },
+  countAction: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: 6,
+    minHeight: 40,
   },
   content: {
     gap: 20,
@@ -570,6 +627,13 @@ const styles = StyleSheet.create({
   },
   shrink: {
     flexShrink: 1,
+  },
+  targetLine: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 2,
+    minWidth: 0,
   },
   titleLeft: {
     alignItems: 'center',

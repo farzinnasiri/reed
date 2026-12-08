@@ -2,7 +2,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import schema from './schema';
-import { api, internal } from './_generated/api';
+import { api } from './_generated/api';
 
 const modules = import.meta.glob('./**/*.ts');
 const DAY = 86_400_000;
@@ -30,13 +30,6 @@ async function fixture(status: 'active' | 'ended' = 'ended') {
 
 test('backdating an ended workout moves its sets, calendar evidence and history together', async () => {
   const f = await fixture();
-  const goal = await f.t.run(ctx => ctx.db.insert('trainingTargets', {
-    createdAt: Date.now(), updatedAt: Date.now(), profileId: f.profileId, title: 'Train today', previewText: 'One day', startsAt: Date.now() - DAY, endsAt: Date.now() + DAY,
-    status: 'completed', completionSource: 'verified', completedAt: Date.now(),
-    rule: { cadence: 'total', exerciseCatalogId: null, metricKind: 'trainingDays', threshold: 1, thresholdUnit: 'days' },
-    progressSummary: { current: 1, currentLabel: '1 day', required: 1, requiredLabel: '1 day' },
-    verifiedSnapshot: { evaluatedAt: Date.now(), evidenceActivityLogIds: [f.logId], summary: '1 day' },
-  }));
   const newStart = f.startedAt - 7 * DAY;
   await f.owner.mutation(api.liveSessions.setSessionTiming, { sessionId: f.sessionId, startedAt: newStart, durationSeconds: 2400 });
   const { session, log, exercise } = await f.t.run(async ctx => ({ session: await ctx.db.get(f.sessionId), log: await ctx.db.get(f.logId), exercise: await ctx.db.get(f.exerciseId) }));
@@ -53,8 +46,6 @@ test('backdating an ended workout moves its sets, calendar evidence and history 
   expect(thisWeek.count).toBe(0);
   expect(lastWeek.count).toBe(1);
   expect(lastWeek.days[4]).toBe('done');
-  await f.t.mutation(internal.trainingTargets.refreshAfterSessionDeleted, { profileId: f.profileId });
-  expect((await f.t.run(ctx => ctx.db.get(goal)))?.status).toBe('active');
 });
 
 test('active backdating leaves capture clocks intact, then moves evidence on finish', async () => {

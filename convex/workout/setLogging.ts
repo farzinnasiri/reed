@@ -2,7 +2,6 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { isBodyweightLoadRecipeKey } from '../../domains/workout/bodyweight-load-factors';
 import { roundMetric, summarizeMetrics, validateRecipeMetrics } from '../../domains/workout/recipes';
-import { evaluateActiveTargetsForProfile } from '../trainingTargets';
 
 type SessionExerciseWithRecipe = Doc<'liveSessionExercises'> & {
   recipeKey: NonNullable<Doc<'liveSessionExercises'>['recipeKey']>;
@@ -103,7 +102,6 @@ export async function insertLiveSessionSetActivity(
     warmup: args.warmup,
   });
 
-  await evaluateActiveTargetsForProfile(ctx, args.profileId, args.loggedAt);
   return activityLogId;
 }
 
@@ -138,7 +136,6 @@ export async function patchLiveSessionSetActivity(
     setOutcomeDetails: args.setOutcomeDetails,
     warmup: args.warmup,
   });
-  await evaluateActiveTargetsForProfile(ctx, args.profileId, args.loggedAt);
 }
 
 export async function deleteLiveSessionSetActivity(
@@ -160,7 +157,6 @@ export async function deleteLiveSessionSetActivity(
   }
 
   await ctx.db.delete(setLog._id);
-  await evaluateActiveTargetsForProfile(ctx, setLog.profileId, Date.now());
 
   return {
     deletedSetNumber: setLog.setNumber,
@@ -191,7 +187,6 @@ export async function insertQuickLogActivity(
     warmup: false,
   });
 
-  await evaluateActiveTargetsForProfile(ctx, args.profileId, args.loggedAt);
   return activityLogId;
 }
 

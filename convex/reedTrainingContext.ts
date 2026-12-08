@@ -6,7 +6,7 @@ import { resolveReedTimeRange } from './reedContextTime';
 import { summarizeTrainingWindow } from '../domains/trainingKnowledge/trainingHistory';
 import { buildBodyweightTrend } from '../domains/trainingKnowledge/bodyStatus';
 import { formatSetOutcomeDetails } from '../domains/workout/modifier-formatting';
-import { displayedGoalUnit } from '../domains/goals/target-evaluation';
+import { listGoalProgress, type GoalProgress } from './goals';
 import { summarizeMetrics, type RecipeKey } from '../domains/workout/recipes';
 
 export async function summarizeTrainingWindowContext(ctx: QueryCtx, args: {
@@ -190,189 +190,66 @@ export async function exercisePerformanceHistoryContext(ctx: QueryCtx, args: {
   };
 }
 
+type GoalFilter = 'all' | 'active' | 'completed' | 'missed' | 'archived';
+
+// The tool keeps its old status words; goals now live as journey numbers and commitments that count themselves.
+const COMMITMENTS_FOR: Record<GoalFilter, Array<Doc<'commitments'>['status']>> = {
+  all: ['active', 'proposed', 'completed', 'partly', 'released'],
+  active: ['active', 'proposed'],
+  completed: ['completed'],
+  missed: ['partly', 'released'],
+  archived: ['released'],
+};
+const JOURNEY_STATES_FOR: Record<GoalFilter, Array<GoalProgress['status']>> = {
+  all: ['open', 'reached', 'ended'],
+  active: ['open'],
+  completed: ['reached'],
+  missed: ['ended'],
+  archived: [],
+};
+
+/**
+ * What they're working toward, counted from their logs: the number each journey tracks, and
+ * commitments that count themselves. Commitments counted by hand are in Reed's memory instead.
+ */
 export async function trainingGoalsContext(ctx: QueryCtx, args: {
   limit?: number;
+  now: number;
   profileId: Id<'profiles'>;
-  status?: 'all' | 'active' | 'completed' | 'missed' | 'archived';
+  status?: GoalFilter;
 }): Promise<ReedContextBlock> {
   const status = args.status ?? 'all';
   const limit = Math.max(1, Math.min(args.limit ?? 30, 50));
-  const targets = await loadTrainingTargetsForContext(ctx, args.profileId, status, limit);
-  const exerciseIds = targets.flatMap(target => target.rule.exerciseCatalogId ? [target.rule.exerciseCatalogId] : []);
-  const exercises = await loadExerciseMap(ctx, getUniqueIds(exerciseIds));
-  const goals = targets.map(target => {
-    const exercise = target.rule.exerciseCatalogId ? exercises.get(target.rule.exerciseCatalogId) : null;
-    return {
-      id: target._id,
-      title: target.title,
-      preview: target.previewText,
-      status: target.status,
-      notes: target.notes ?? null,
-      timing: {
-        startsAt: target.startsAt,
-        endsAt: target.endsAt,
-        dueLabel: formatDateForContext(target.endsAt),
-      },
-      exercise: exercise ? {
-        id: exercise._id,
-        name: exercise.name,
-      } : null,
-      rule: {
-        cadence: target.rule.cadence,
-        metricKind: target.rule.metricKind,
-        threshold: target.rule.threshold,
-        thresholdUnit: displayedGoalUnit(target.rule),
-        periodCount: target.rule.periodCount ?? null,
-        minLoadKg: target.rule.minLoadKg ?? null,
-        minReps: target.rule.minReps ?? null,
-        minDurationSeconds: target.rule.minDurationSeconds ?? null,
-      },
-      progress: {
-        current: target.progressSummary.current,
-        currentLabel: target.progressSummary.currentLabel,
-        currentPeriod: target.progressSummary.currentPeriod ?? null,
-        overall: target.progressSummary.overall ?? null,
-        required: target.progressSummary.required,
-        requiredLabel: target.progressSummary.requiredLabel,
-        satisfiedPeriods: target.progressSummary.satisfiedPeriods ?? null,
-        totalPeriods: target.progressSummary.totalPeriods ?? null,
-        lastEvaluatedAt: target.lastEvaluatedAt ?? null,
-      },
-      completion: {
-        completedAt: target.completedAt ?? null,
-        completionSource: target.completionSource ?? null,
-        missedAt: target.missedAt ?? null,
-        archivedAt: target.archivedAt ?? null,
-      },
-    };
-  });
-  const counts = {
-    active: targets.filter(target => target.status === 'active').length,
-    completed: targets.filter(target => target.status === 'completed').length,
-    missed: targets.filter(target => target.status === 'missed').length,
-    archived: targets.filter(target => target.status === 'archived').length,
-  };
-
-  return {
-    title: `Training goals (${status})`,
-    content: formatTrainingGoalsForContext({ counts, goals, status }),
-  };
+  const goals = (await listGoalProgress(ctx, args.profileId, args.now, COMMITMENTS_FOR[status]))
+    .filter(goal => goal.kind === 'commitment' || JOURNEY_STATES_FOR[status].includes(goal.status))
+    .slice(0, limit);
+  return { title: `Training goals (${status})`, content: formatTrainingGoalsForContext(goals, status) };
 }
 
-function formatTrainingGoalsForContext(args: {
-  counts: { active: number; archived: number; completed: number; missed: number };
-  goals: Array<{
-    completion: {
-      archivedAt: number | null;
-      completedAt: number | null;
-      completionSource: 'verified' | 'manual' | null;
-      missedAt: number | null;
-    };
-    exercise: { id: Id<'exerciseCatalog'>; name: string } | null;
-    notes: string | null;
-    preview: string;
-    progress: {
-      current: number;
-      currentLabel: string;
-      currentPeriod: { current: number; label: string; required: number; valueLabel: string } | null;
-      lastEvaluatedAt: number | null;
-      overall: { current: number; label: string; required: number; valueLabel: string } | null;
-      required: number;
-      requiredLabel: string;
-      satisfiedPeriods: number | null;
-      totalPeriods: number | null;
-    };
-    status: 'active' | 'archived' | 'completed' | 'missed';
-    timing: { dueLabel: string; endsAt: number; startsAt: number };
-    title: string;
-  }>;
-  status: 'all' | 'active' | 'completed' | 'missed' | 'archived';
-}) {
-  if (args.goals.length === 0) {
-    return args.status === 'all'
-      ? 'The user has no concrete training goals recorded.'
-      : `The user has no ${args.status} concrete training goals recorded.`;
+const GOAL_STATUS_WORDS: Record<GoalProgress['status'], string> = {
+  open: 'open',
+  reached: 'reached',
+  ended: 'end date passed without reaching it',
+  proposed: 'proposed, not started',
+  active: 'running',
+  completed: 'completed',
+  partly: 'ended partly done',
+  released: 'let go',
+};
+
+function formatTrainingGoalsForContext(goals: GoalProgress[], status: GoalFilter) {
+  if (goals.length === 0) {
+    return status === 'all' ? 'The user has no goals counted from their logs.' : `The user has no ${status} goals counted from their logs.`;
   }
-
-  const header = [
-    args.status === 'all'
-      ? 'Concrete training goals available to Reed, read-only.'
-      : `${capitalize(args.status)} concrete training goals available to Reed, read-only.`,
-    `Returned ${args.goals.length} goal${args.goals.length === 1 ? '' : 's'}: ${args.counts.active} active, ${args.counts.completed} completed, ${args.counts.missed} missed, ${args.counts.archived} archived.`,
-  ].join(' ');
-
-  const lines = args.goals.map((goal, index) => {
-    const statusSentence = formatGoalStatusSentence(goal);
-    const periodSentence = goal.progress.totalPeriods
-      ? `Period progress is ${goal.progress.satisfiedPeriods ?? 0} of ${goal.progress.totalPeriods} required periods.`
-      : null;
-    const currentPeriodSentence = goal.progress.currentPeriod
-      ? `Current ${goal.progress.currentPeriod.label.toLowerCase()}: ${goal.progress.currentPeriod.valueLabel}.`
-      : null;
-    const overallSentence = goal.progress.overall
-      ? `Overall: ${goal.progress.overall.valueLabel}.`
-      : `Progress: ${goal.progress.currentLabel} toward ${goal.progress.requiredLabel}.`;
-    const exerciseSentence = goal.exercise ? `Exercise: ${goal.exercise.name}.` : null;
-    const notesSentence = goal.notes ? `User note: ${goal.notes}` : null;
-
-    return [
-      `${index + 1}. ${goal.preview}`,
-      statusSentence,
-      currentPeriodSentence,
-      overallSentence,
-      periodSentence,
-      exerciseSentence,
-      notesSentence,
-    ].filter(Boolean).join(' ');
-  });
-
+  const header = `Goals counted from their logs, read-only: ${goals.length}. A journey's number is set or cleared on The Map; commitments are in your memory too.`;
+  const lines = goals.map((goal, index) => [
+    `${index + 1}. ${goal.title}`,
+    goal.kind === 'journey' ? '(the number a journey tracks)' : '(commitment that counts itself)',
+    `Status: ${GOAL_STATUS_WORDS[goal.status]}.`,
+    `Progress: ${goal.label}.`,
+    goal.endsOn ? `From ${goal.startsOn} to ${goal.endsOn}.` : `Since ${goal.startsOn}.`,
+  ].join(' '));
   return [header, ...lines].join('\n');
-}
-
-function formatGoalStatusSentence(goal: {
-  completion: {
-    archivedAt: number | null;
-    completedAt: number | null;
-    completionSource: 'verified' | 'manual' | null;
-    missedAt: number | null;
-  };
-  status: 'active' | 'archived' | 'completed' | 'missed';
-  timing: { dueLabel: string };
-}) {
-  if (goal.status === 'active') {
-    return `Status: active; due ${goal.timing.dueLabel}.`;
-  }
-  if (goal.status === 'completed') {
-    const source = goal.completion.completionSource === 'manual' ? 'marked complete manually' : 'completed from logged evidence';
-    return `Status: completed; ${source}${goal.completion.completedAt ? ` on ${formatDateForContext(goal.completion.completedAt)}` : ''}.`;
-  }
-  if (goal.status === 'missed') {
-    return `Status: missed; deadline was ${goal.timing.dueLabel}${goal.completion.missedAt ? ` and it was marked missed on ${formatDateForContext(goal.completion.missedAt)}` : ''}.`;
-  }
-  return `Status: archived${goal.completion.archivedAt ? ` on ${formatDateForContext(goal.completion.archivedAt)}` : ''}.`;
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-async function loadTrainingTargetsForContext(
-  ctx: QueryCtx,
-  profileId: Id<'profiles'>,
-  status: 'all' | 'active' | 'completed' | 'missed' | 'archived',
-  limit: number,
-) {
-  if (status === 'all') {
-    return await ctx.db
-      .query('trainingTargets')
-      .withIndex('by_profile_id_and_ends_at', q => q.eq('profileId', profileId))
-      .take(limit);
-  }
-
-  return await ctx.db
-    .query('trainingTargets')
-    .withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', status))
-    .take(limit);
 }
 
 const EXERCISE_CANDIDATES = 25;

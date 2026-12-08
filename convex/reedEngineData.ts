@@ -24,6 +24,8 @@ import { MAX_ACTIVE_COMMITMENTS, RECENTLY_RESOLVED_DAYS, type CommitmentRecord }
 import { beliefAsNote } from './beliefs';
 import { loadActivityEvidence } from './evidence';
 import { loadPersonModel } from './personModels';
+import { withCount } from './commitments';
+import { journeyTargetProgress } from './countedProgress';
 import { kindOfBelief, scoreFromConfidence, strengthOfJourneyStatus } from './memoryModelValues';
 
 // Read-only data behind the engine's tools and context. Every query is scoped to one profile and
@@ -78,7 +80,7 @@ export const runDataTool = internalQuery({
         return { title: block.title, trend: block.content };
       }
       case 'goals': {
-        const block = await trainingGoalsContext(ctx, { profileId, status: request.status });
+        const block = await trainingGoalsContext(ctx, { profileId, now, status: request.status });
         return { title: block.title, goals: block.content };
       }
       case 'listSessions':
@@ -321,7 +323,7 @@ const RESOLVED_PER_STATUS_IN_CONTEXT = 3;
  * Their commitments for Reed's context: what is running, what is waiting on a yes, and the newest
  * resolved ones of each outcome from the last two weeks (for one calm line on return, or the proof).
  */
-async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<CommitmentRecord[]> {
+async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: number, zone: string): Promise<CommitmentRecord[]> {
   const byStatus = (status: Doc<'commitments'>['status'], take: number) => ctx.db.query('commitments')
     .withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', status)).order('desc').take(take);
   const [active, proposed, completed, partly, released] = await Promise.all([
@@ -333,7 +335,9 @@ async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: nu
   ]);
   const since = now - (RECENTLY_RESOLVED_DAYS + 1) * 86_400_000;
   const resolved = [...completed, ...partly, ...released].filter(row => (row.resolvedAt ?? 0) >= since);
-  return [...active, ...proposed, ...resolved].map(row => ({
+  // Open ones that count themselves are counted from their logs now.
+  const counted = await Promise.all([...active, ...proposed].map(row => withCount(ctx, row, now, zone)));
+  return [...counted, ...resolved].map(row => ({
     title: row.title,
     finishLine: row.finishLine,
     dose: row.dose,
@@ -348,6 +352,7 @@ async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: nu
     ...(row.leverUsed ? { leverUsed: row.leverUsed } : {}),
     ...(row.resolutionSummary ? { resolutionSummary: row.resolutionSummary } : {}),
     ...(row.resolvedAt !== undefined ? { resolvedAt: row.resolvedAt } : {}),
+    ...(row.rule ? { countsItself: true } : {}),
   }));
 }
 
@@ -365,8 +370,11 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
     ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
     ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
     readJournal(),
-    readCommitments(ctx, profileId, now),
+    readCommitments(ctx, profileId, now, zone),
   ]);
+  // The number a journey tracks, counted from their logs ("Number: Bench 100 kg, at 92.5 / 100 kg").
+  const targets = new Map(await Promise.all(journeys.flatMap(journey => journey.target && journey.status !== 'archived' ? [journeyTargetProgress(ctx, profileId, journey.target, zone, now).then(progress =>
+    [journey._id, `Number: ${progress.title}, at ${progress.label}${progress.reached ? ' (reached)' : progress.ended ? ` (end date ${progress.endsOn} passed)` : progress.endsOn ? ` by ${progress.endsOn}` : ''}.`] as const)] : [])));
   // Short-lived beliefs whose day has passed are history already, even before cleanup marks them.
   const current = active.filter(belief => !belief.until || belief.until >= today);
   const summary = person?.summary.trim() || null;
@@ -383,7 +391,7 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
       status: journey.status,
       strength: strengthOfJourneyStatus(journey.status),
       confidence: scoreFromConfidence(journey.confidence),
-      summary: [journey.beliefLine, journey.limiter ? `Limiter: ${journey.limiter}.` : null, journey.trackingMetric ? `Tracked by: ${journey.trackingMetric}.` : null].filter(Boolean).join(' '),
+      summary: [journey.beliefLine, journey.limiter ? `Limiter: ${journey.limiter}.` : null, journey.trackingMetric ? `Tracked by: ${journey.trackingMetric}.` : null, targets.get(journey._id) ?? null].filter(Boolean).join(' '),
       ...(journey.proposedStatus ? { proposedStatus: journey.proposedStatus } : {}),
       updatedAt: journey.updatedAt,
     })),

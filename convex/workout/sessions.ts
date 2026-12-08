@@ -346,8 +346,6 @@ export const deleteEndedSession = mutation({
     }
     await deleteSessionPhoto(ctx, sessionId);
     await ctx.db.delete(sessionId);
-    // Goal evidence reads every log in each goal window. That stays out of this delete.
-    await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
     await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId: profile._id, trigger: 'session_ended' });
     await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, { profileId: profile._id, reason: 'session_ended' });
     return null;
@@ -588,7 +586,6 @@ export const finishSession = mutation({
       profileId: profile._id,
       reason: 'session_ended',
     });
-    if (delta !== 0) await ctx.scheduler.runAfter(0, internal.trainingTargets.refreshAfterSessionDeleted, { profileId: profile._id });
     // Training answers any recent message from Reed. Two minutes later the speaking gate decides whether a note follows.
     await recordUserAction(ctx, profile._id, finishedAt);
     await ctx.scheduler.runAfter(2 * 60 * 1000, internal.speakingGateAgent.onTrigger, {

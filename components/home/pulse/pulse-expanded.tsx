@@ -1,12 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { GestureDetector, type GestureType } from 'react-native-gesture-handler';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
-import { appViewRoutes } from '../app-routes';
-import { GoalsHomeCard } from '../goals-home-card';
 import { formatCurrentWeekRange, ProfileDashboardCards } from '../profile-surface';
 
 type PulseExpandedProps = {
@@ -45,7 +42,6 @@ export function PulseExpanded({ closeGesture, onClose, onOpenSessions }: PulseEx
         showsVerticalScrollIndicator={false}
       >
         <ProfileDashboardCards afterCoachNote={<SessionsRow onPress={onOpenSessions} />} />
-        <GoalsHomeCard onOpenGoals={() => router.push(appViewRoutes.goals)} />
       </ScrollView>
     </View>
   );

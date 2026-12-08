@@ -36,7 +36,7 @@ A shared subdomain, not just auth. Read by Workout, Reed, and analytics.
 | Identity | Email, name, avatar, onboarding state | `profiles` |
 | Fitness status | Baseline, constraints, recovery | `trainingProfiles`, `bodyMeasurements` |
 | Performance anchors | Strength/cardio benchmarks | `strengthAssessments`, `cardioAssessments` |
-| Goals | Training-day and exercise targets | `trainingTargets` |
+| Goals | A journey's tracked number, and commitments that count themselves | `journeys.target`, `commitments.rule` |
 | Training history | All logged activities, PRs, trends | `activityLogs` |
 
 ---
@@ -146,7 +146,7 @@ Sources:
 - `activityLogs` for performed work
 - `bodyMeasurements` for body status trends
 - `trainingProfiles` for constraints and baseline
-- `trainingTargets` for goals
+- `journeys.target` and `commitments.rule` for goals, counted from `activityLogs`
 - `strengthAssessments` / `cardioAssessments` for anchors
 - future PR ledgers for materialized performance bests
 
@@ -221,9 +221,12 @@ Rest alerts belong to the active session and remain scheduled across screen navi
 
 ## Goals
 
-Living and user-editable. They are separate from the onboarding snapshot. Some have timelines.
+Living and user-editable. They are separate from the onboarding snapshot. A goal is one of two things, both counted from what they log and never typed in:
 
-A training-day goal counts distinct local days. New goals use metric kind `trainingDays` and the unit `days`. `sessionCount` is the legacy alias for the same count, and both display as days. An exercise goal names an exercise. A training-day goal does not.
+- **The number a journey tracks**: one outcome ("Bench 100 kg"), the best qualifying log since it was set, optionally by a day. Set or cleared on The Map.
+- **A commitment that counts itself**: a daily or weekly dose ("4 training days a week") or a total ("40 km of swimming"), at most 90 days, with no +1.
+
+There is no Goals page; goals live on The Map. A training-day goal counts distinct local days, including activities they told Reed about. New goals use metric kind `trainingDays` and the unit `days`. `sessionCount` is the legacy alias for the same count, and both display as days. An exercise goal names an exercise. A training-day goal does not.
 
 ---
 

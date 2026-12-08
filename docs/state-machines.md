@@ -61,24 +61,9 @@ Stored on `plannedSessions.status`: `ready | started | completed | dismissed | e
 
 `dismissPlannedSession` ignores a started plan. A started or expired plan cannot be revised: `prepareChatPlan` requires `ready`. The sweep reads ready rows by `by_status_and_scheduled_for_at_and_updated_at` (scheduled ones already past in UTC, unscheduled ones older than a week), 100 at a time, and decides each scheduled one on its owner's calendar; a plan for today in a western time zone stays `ready` until the next run. A full batch continues itself only while it expired something.
 
-## 3. Training goal
+## 3. Training goal (removed)
 
-Stored on `trainingTargets.status`: `active | completed | missed | archived`.
-
-The timestamps (`completedAt`, `missedAt`, `archivedAt`) and `completionSource` (`verified | manual`) are a second record of the same fact. They are not always cleared together.
-
-| From | To | Guard | Where |
-| --- | --- | --- | --- |
-| — | `active` | Input validates. Evaluation may move it before the mutation returns | `create` |
-| `active` | `completed` | Logs meet the threshold, or the person marks it. `completeManually` no-ops for every other status | `evaluateTarget`, `completeManually` |
-| `active` | `missed` | Not complete and `now` is past the effective end | `evaluateTarget` |
-| `completed` (verified) | `active` | Cited logs are gone and the window is still open | `refreshAfterSessionDeleted` |
-| `completed` (verified) | `missed` | Cited logs are gone and the window has closed | same |
-| `completed` (manual) | — | Evaluation returns the row unchanged | `evaluateTarget` |
-| `missed` | — | Evaluation returns the row unchanged. The card does not offer Recompute | `recompute` |
-| any except `archived` | `archived` | Already archived is a no-op and does not move `archivedAt` | `archive` |
-
-Visible lists select by `status`, not by `archivedAt`. `completeManually` will not turn an archived row into `completed`, which is what used to put it back on the list.
+`trainingTargets` was retired on 2026-12-08. A goal is now the number a journey tracks (`journeys.target`, §9) or a commitment that counts itself (`commitments.rule`, §18). Both are counted from the logs when read, so nothing has to be re-evaluated after a set is logged, edited or deleted. The dev rows were moved with `placeGoal` (`convex/goals.ts`): open outcome goals became journey numbers; open doses became counted commitments (a window over 90 days clipped to start that day); finished ones became resolved commitments.
 
 ## 4. Reed reply
 
@@ -222,6 +207,8 @@ The legacy memory tables (`reedMemoryNotes`, `reedCoachMentalModels`, `reedCoach
 
 A reflection older than the stored evidence changes nothing (the `saveReconciliation` guard). A dismissed proposal can come back with the next reflection over new evidence.
 
+A journey can track one number, `journeys.target`: a title, a `once` rule (domains/goals/target-evaluation.ts) and local `startsOn`/optional `endsOn` days. It has no status of its own. `journeyTargetProgress` counts the best qualifying log since `startsOn` (up to `endsOn`) when the Map, the Pulse or Reed's context reads it, and reports `reached` and `ended`. The person sets it (`setJourneyTarget`, counted from their today, replacing any earlier one, sets `editedByPerson`) or clears it (`clearJourneyTarget`). A weekly or total dose is refused there: that is a commitment.
+
 ### Person model
 
 At most one `personModels` row per profile, created empty (`summary: ''`, `sourceRevision: 0`) by the first write that needs it (`ensurePersonModel`: a reflection or the person's edit). Reads treat a missing row as an empty picture. Reflection replaces `summary` (and bumps `sourceRevision`) only while `editedByPerson` is unset; any person edit sets it.
@@ -310,7 +297,8 @@ Home mode (`chat | today`) is chosen once messages and presence have loaded (`us
 | — | `active` | Same, after resolving the profile's ended rows, and fewer than two `active` | `createCommitment` |
 | — | `proposed` | Reed's `propose_commitment` in a chat reply: same draft rules, fewer than three `proposed` waiting; saved with the reply as its `commitment` card, or the reply says it didn't save | `completeAssistantMessage` → `insertProposedCommitmentForReply` |
 | `proposed` | `active` | End date not past, fewer than two `active` (same mutation). `active` again is a no-op | `acceptCommitment` |
-| `active` | `active` | `completedCount` + delta (1–20); `usedSkips` + 1 only while `usedSkips < reserveSkips`. Both append a dated entry to `log` (newest 120) | `recordProgress`, `useReserveSkip` |
+| — | `active` | A count rule (daily, weekly or total; never `once`), today to `endsOn` (≤ 90 days), fewer than two `active`. `reserveSkips` 2, or 0 for a total | `createCountedCommitment` |
+| `active` | `active` | `completedCount` + delta (1–20); `usedSkips` + 1 only while `usedSkips < reserveSkips`. Both append a dated entry to `log` (newest 120). `recordProgress` refuses a row with a `rule` | `recordProgress`, `useReserveSkip` |
 | `active` | `completed` | `completeIfTargetMet` and the target is met (completed + used skips ≥ target with at least one done) | `recordProgress` |
 | `active` | `completed` or `partly` | The person says so | `completeCommitment` |
 | `proposed` or `active` | `released` | The person lets it go. `released` again is a no-op | `releaseCommitment` |
@@ -318,6 +306,8 @@ Home mode (`chat | today`) is chosen once messages and presence have loaded (`us
 | `proposed` | `released` | Their local today is after `endsOn` | `resolveExpiredForProfile` |
 
 The resolver runs from the daily cron (`resolveExpiredCommitments`, 00:20 UTC). It reads `active` and `proposed` rows by `by_status_and_ends_on` with `endsOn` before the latest local day on Earth (UTC + 14 h), 100 at a time, and resolves each owner's rows on that owner's calendar. A row whose local day has not turned stays `active` until the next run, so a commitment in a western time zone can stay open for most of the day after its end; progress logged then still counts. `createCommitment` and `acceptCommitment` run the same resolver first so an ended commitment never holds a slot. A full batch continues itself only while it resolved something. Summaries are blame-free by construction (`summarizeResolution`). `leverUsed` is stored for Reed to learn from; nothing writes a lever belief automatically.
+
+A commitment with a `rule` counts itself (`convex/countedProgress.ts`). While `proposed` or `active`, every read (`listMine`, `getById`, Reed's context, the Pulse) recounts it from the logs over its days: periods hit for a daily or weekly dose (`targetCount` is the number of periods), the running total for a total (`targetCount` is the threshold). Training days include activities they told Reed about (`evidence`). The stored `completedCount` is only the count at creation until it closes: the resolver, `completeCommitment` and `releaseCommitment` count it once more and write that count with the resolution, and it never changes after. Queries take the client's five-minute `now` (AGENTS.md invariant 10).
 
 ## 19. What was checked and is not a current bug
 

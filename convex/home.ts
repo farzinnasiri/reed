@@ -8,9 +8,9 @@ import { resolveWeeklyActiveDaysTarget } from './weeklyTrainingTarget';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { localDayBounds, localDayNumber, localWeekDayNumbers, resolveHomeNow } from './homeTime';
 import { selectNearestGoal } from './homePulse';
+import { listGoalProgress } from './goals';
 import { deriveTodayCards, RECOVERY_TRAINING_DAYS, selectTodayPresetKeys } from './homeTodayCards';
 
-const ACTIVE_TARGET_LIMIT = 100;
 const ENABLED_PRESET_LIMIT = 100;
 const QUICK_LOG_USAGE_LIMIT = 200;
 
@@ -30,19 +30,17 @@ export const getPulse = query({
     }),
     bodyweight: bodyweightValidator,
     nearestGoal: v.union(v.null(), v.object({
-      targetId: v.id('trainingTargets'), label: v.string(), current: v.number(), goal: v.number(), unit: v.string(),
+      key: v.string(), label: v.string(), current: v.number(), goal: v.number(), unit: v.string(),
     })),
   }),
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
     const now = resolveHomeNow(args.now, Date.now());
-    const [timeZone, trainingProfile, bodyweight, targets] = await Promise.all([
+    const [timeZone, trainingProfile, bodyweight, goals] = await Promise.all([
       loadProfileTimeZone(ctx, profile._id),
       ctx.db.query('trainingProfiles').withIndex('by_profile_id', q => q.eq('profileId', profile._id)).unique(),
       loadLatestBodyweight(ctx, profile._id),
-      ctx.db.query('trainingTargets')
-        .withIndex('by_profile_id_and_status_and_updated_at', q => q.eq('profileId', profile._id).eq('status', 'active'))
-        .order('desc').take(ACTIVE_TARGET_LIMIT),
+      listGoalProgress(ctx, profile._id, now, ['active']),
     ]);
 
     const today = localDayNumber(now, timeZone);
@@ -54,7 +52,7 @@ export const getPulse = query({
     return {
       week: { days, count: days.filter(day => day === 'done').length, target },
       bodyweight,
-      nearestGoal: selectNearestGoal(targets),
+      nearestGoal: selectNearestGoal(goals),
     };
   },
 });

@@ -115,11 +115,13 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - `getRecordHighlights` looks back five years; journey snapshot records use 365 days from profile creation.
 - `getForSession` returns `null` (not ended/not found) vs `undefined` (loading); the insights sheet shows both.
 - Profile edits merge one field via `onboarding.updateField`; never resubmit a stale onboarding snapshot. App readiness needs `onboardingVersion === 2` and the completion timestamp.
+- Goals are `journeys.target` (one number) and `commitments.rule` (a daily, weekly or total dose), counted from logs whenever they are read (`convex/countedProgress.ts`). Nothing stores progress to refresh after a set is logged, edited or deleted; a closed commitment keeps the count it closed with. A journey number counts from the day it was set, so an earlier best does not count. Weekly periods start on the local Monday of the start week, so a commitment started midweek has a short first week. Seeds create goals through `placeGoal` (`convex/goals.ts`). `trainingTargets` and the Goals page are gone.
 
 ### Convex
 - `convex/_generated/` exists only after `pnpm exec convex codegen` or `convex dev` against a deployment.
 - `pnpm run convex:codegen` uploads for analysis but does not publish functions. Sync backend changes with `pnpm run convex:dev --once --env-file .env.dev` before QA.
 - Removing a schema field needs widen, migrate, narrow: dev data may still hold the old field.
+- A table removed from the schema leaves an empty shell on the deployment; the CLI cannot drop it, only the dashboard can.
 - `@convex-dev/migrations` dry runs log whole documents (including message text); summarize, don't paste.
 - `convex-test` omits `contentType` from stored blobs; tests must supply it. The root `tsconfig` excludes `convex/` (generated types); codegen typechecks it.
 

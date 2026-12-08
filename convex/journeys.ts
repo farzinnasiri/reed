@@ -4,6 +4,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
 import { confidenceFromScore, journeyStatus, journeyStatusFromLegacy, type JourneyStatus, type LegacyJourneyStatus } from './memoryModelValues';
 import { beliefKey } from './beliefs';
+import { journeyTargetProgress, type JourneyTarget } from './countedProgress';
+import { journeyTargetValidator } from './targetValidators';
+import { loadProfileTimeZone } from './profileTimeZone';
+import { normalizeTimeZone } from './localCalendar';
+import { isTrainingDayMetric } from '../domains/goals/target-evaluation';
 
 // Journeys: the long-running threads of a person's movement life (wakeboarding, handstand,
 // body composition), shown to them as the Map. Reed keeps one line of belief about each, the
@@ -93,9 +98,12 @@ export const getMap = query({
     const shown = journeys
       .filter(journey => includeArchived || journey.status !== 'archived')
       .sort((a, b) => MAP_ORDER.indexOf(a.status) - MAP_ORDER.indexOf(b.status) || b.updatedAt - a.updatedAt);
+    const zone = await loadProfileTimeZone(ctx, profile._id);
+    const targets = await Promise.all(shown.map(journey => journey.target ? journeyTargetProgress(ctx, profile._id, journey.target, zone, now) : null));
     return {
-      journeys: shown.map(journey => ({
+      journeys: shown.map((journey, index) => ({
         ...showJourney(journey),
+        target: targets[index],
         beliefs: beliefs.filter(belief => belief.journeySlug === journey.slug).map(belief => ({ key: belief.key, statement: belief.statement, confidence: belief.confidence, editedByPerson: belief.editedByPerson ?? false })),
         recentActivityCount: activities.filter(row => sameThread(row.activityType, journey.slug)).length,
       })),
@@ -189,5 +197,45 @@ export const createOrUpdateJourney = mutation({
     if (existing) await ctx.db.patch(existing._id, fields);
     else await ctx.db.insert('journeys', { profileId: profile._id, slug, status: 'not_started', beliefLine: title, confidence: 'confident', lastEvidenceAt: now, createdAt: now, ...fields });
     return { slug };
+  },
+});
+
+function localToday(timeZone: string, now: number) {
+  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: normalizeTimeZone(timeZone) }).format(new Date(now));
+}
+
+/** Checks a tracked number: a once-off outcome, counted from `startsOn`, optionally by `endsOn`. */
+export function checkJourneyTarget(target: JourneyTarget): JourneyTarget {
+  const title = clean(target.title, 80);
+  if (!title) throw new ConvexError('Name the number, e.g. "Bench 100 kg".');
+  if (target.rule.cadence !== 'once') throw new ConvexError('A journey tracks one number. A weekly or total dose is a commitment.');
+  if (!Number.isFinite(target.rule.threshold) || target.rule.threshold <= 0) throw new ConvexError('The target must be more than zero.');
+  if (isTrainingDayMetric(target.rule.metricKind) === Boolean(target.rule.exerciseCatalogId)) throw new ConvexError('Exercise targets need an exercise; training days cannot have one.');
+  if (target.endsOn !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(target.endsOn) && target.endsOn >= target.startsOn)) throw new ConvexError('The end day must be a real date after it starts.');
+  return { ...target, title };
+}
+
+/** The person sets the number a journey tracks, counted from today. Replaces any earlier one. */
+export const setJourneyTarget = mutation({
+  args: { slug: v.string(), title: v.string(), rule: journeyTargetValidator.fields.rule, endsOn: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const journey = await ownJourney(ctx, args.slug);
+    const now = Date.now();
+    const startsOn = localToday(await loadProfileTimeZone(ctx, journey.profileId), now);
+    const target = checkJourneyTarget({ title: args.title, rule: args.rule, startsOn, ...(args.endsOn ? { endsOn: args.endsOn } : {}) });
+    await ctx.db.patch(journey._id, { target, editedByPerson: true, updatedAt: now });
+    return null;
+  },
+});
+
+export const clearJourneyTarget = mutation({
+  args: { slug: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { slug }) => {
+    const journey = await ownJourney(ctx, slug);
+    if (!journey.target) return null;
+    await ctx.db.patch(journey._id, { target: undefined, editedByPerson: true, updatedAt: Date.now() });
+    return null;
   },
 });

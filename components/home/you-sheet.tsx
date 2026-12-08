@@ -106,7 +106,7 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
   }
   function open(section: ProfileSection) { setError(null); setSection(section); }
   function edit(id: ProfileEditorId) { if (editDraft) { setError(null); setEditor({ id, draft: editDraft }); } }
-  function openGoals() { pendingActionRef.current = () => router.push(appViewRoutes.goals); sheetRef.current?.dismiss(); }
+  function openGoals() { pendingActionRef.current = () => router.push(appViewRoutes.map); sheetRef.current?.dismiss(); }
   async function save(change: ProfileChange) {
     setIsWorking(true);
     try { await updateField({ change }); haptics.saved(); saved(); setEditor(null); }

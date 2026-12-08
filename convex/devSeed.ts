@@ -2,8 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id, TableNames } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from './_generated/server';
-import { evaluateActiveTargetsForProfile } from './trainingTargets';
-import { emptyTargetProgress } from '../domains/goals/target-evaluation';
+import { placeGoal } from './goals';
 import { ATHLETE_GOALS, athleteProfile, buildAthleteYear, SEED_EXERCISES, type PlannedSession } from './devSeedAthlete';
 
 // Development only. Replaces one account's training history with a hard, realistic year (see
@@ -65,6 +64,7 @@ const BY_PROFILE: Array<[TableNames, string]> = [
   ['beliefs', 'by_profile_id_and_key'],
   ['journeys', 'by_profile_id_and_slug'],
   ['personModels', 'by_profile_id'],
+  ['commitments', 'by_profile_id_and_status'],
   ['reedJournalEntries', 'by_profile_id_and_day'],
   ['coachingAgreements', 'by_profile_id'],
   ['coachingAgreementChanges', 'by_profile_id_and_at'],
@@ -84,7 +84,6 @@ const BY_PROFILE: Array<[TableNames, string]> = [
   ['bodyMeasurements', 'by_profile_id_and_observed_at'],
   ['strengthAssessments', 'by_profile_id_and_observed_at'],
   ['cardioAssessments', 'by_profile_id_and_observed_at'],
-  ['trainingTargets', 'by_profile_id_and_ends_at'],
 ];
 
 type LooseQuery = { withIndex: (index: string, range: (q: { eq: (field: string, value: unknown) => unknown }) => unknown) => { take: (count: number) => Promise<Array<{ _id: Id<TableNames>; storageId?: Id<'_storage'> }>> } };
@@ -214,7 +213,7 @@ export const insertQuickLogs = internalMutation({
   },
 });
 
-/** Goals (one met, two missed, two open), then everything derived from the data. */
+/** Goals (one met, two missed, two open) as journey numbers and commitments, then everything derived from the data. */
 export const finish = internalMutation({
   args: { profileId: v.id('profiles'), now: v.number() },
   returns: v.null(),
@@ -222,9 +221,9 @@ export const finish = internalMutation({
     assertAllowed();
     for (const { exercise, ...goal } of ATHLETE_GOALS) {
       const rule = { ...goal.rule, exerciseCatalogId: exercise ? (await catalogRow(ctx, exercise))._id : null };
-      await ctx.db.insert('trainingTargets', { ...goal, rule, createdAt: goal.startsAt, profileId, progressSummary: emptyTargetProgress(rule), status: 'active', timeZone: 'Europe/Rome', updatedAt: now });
+      // The logs decide: met ones close as completed, past ones as partly or released, open ones run.
+      await placeGoal(ctx, profileId, { ...goal, rule }, now, 'Europe/Rome');
     }
-    await evaluateActiveTargetsForProfile(ctx, profileId, now);
     await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId, trigger: 'onboarding_updated' });
     return null;
   },

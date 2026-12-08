@@ -55,7 +55,6 @@ export default function AuthenticatedAppLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="progress" />
                 <Stack.Screen name="you" />
-                <Stack.Screen name="goals" />
                 <Stack.Screen name="map" />
               </Stack>
               <SessionMascotHost />

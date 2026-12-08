@@ -33,6 +33,8 @@ export type CommitmentRecord = {
   leverUsed?: CommitmentLever;
   resolutionSummary?: string;
   resolvedAt?: number;
+  /** Counted from what they log (a rule on the row), never by hand. */
+  countsItself?: boolean;
 };
 
 export const MAX_ACTIVE_COMMITMENTS = 2;
@@ -244,7 +246,7 @@ export function formatCommitmentsForPrompt(commitments: CommitmentRecord[], toda
     const left = daysBetween(todayIso, item.endsOn);
     const timing = left < 0 ? `ended ${item.endsOn}, wrapping up` : left === 0 ? 'ends today' : `ends ${item.endsOn} (${plural(left, 'day')} left)`;
     const skipsLeft = Math.max(0, item.reserveSkips - item.usedSkips);
-    lines.push(`- Active: ${item.title}. Finish line: ${item.finishLine}. Dose: ${item.dose}. Progress ${progressText(item)}; ${plural(skipsLeft, 'reserve skip')} left; ${timing}${lever}.`);
+    lines.push(`- Active: ${item.title}. Finish line: ${item.finishLine}. Dose: ${item.dose}. Progress ${progressText(item)}${item.countsItself ? ' (counted from their logs)' : ''}; ${plural(skipsLeft, 'reserve skip')} left; ${timing}${lever}.`);
     if (item.woop?.ifThen) lines.push(`  If-then: ${item.woop.ifThen}`);
     if (item.woop?.obstacle) lines.push(`  Obstacle they named: ${item.woop.obstacle}`);
   }

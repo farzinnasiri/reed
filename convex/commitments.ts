@@ -6,11 +6,15 @@ import { requireViewerProfile } from './profiles';
 import { normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { commitmentDraftValidator, commitmentStatus, type CommitmentDraft } from './commitmentValues';
+import { countRuleValidator } from './targetValidators';
+import { countCommitment, type CountRule } from './countedProgress';
+import { isTrainingDayMetric } from '../domains/goals/target-evaluation';
 import {
   buildProofSummary,
   canUseReserveSkip,
   checkCommitmentDraft,
   COMMITMENT_TEXT_LIMITS,
+  DEFAULT_RESERVE_SKIPS,
   evaluateCommitmentResolution,
   evaluateProposalExpiry,
   isResolved,
@@ -86,6 +90,23 @@ async function ownCommitment(ctx: QueryCtx | MutationCtx, commitmentId: Id<'comm
   return { profile, commitment };
 }
 
+type CountedRow = Doc<'commitments'> & { progressLabel?: string };
+
+/**
+ * A commitment as of `now`: one that counts itself and is still open gets its count from what
+ * they logged (convex/countedProgress.ts); everything else is as stored. Resolved rows keep the
+ * count they closed with.
+ */
+export async function withCount(ctx: QueryCtx | MutationCtx, row: Doc<'commitments'>, now: number, timeZone?: string): Promise<CountedRow> {
+  if (!row.rule || isResolved(row.status)) return row;
+  const zone = timeZone ?? await loadProfileTimeZone(ctx, row.profileId);
+  const counted = await countCommitment(ctx, { ...row, rule: row.rule }, zone, now);
+  return { ...row, completedCount: counted.completedCount, targetCount: counted.targetCount, progressLabel: counted.progressLabel };
+}
+
+/** The count a self-counting commitment closes with, written alongside its resolution. */
+const frozenCount = (row: CountedRow) => (row.rule ? { completedCount: row.completedCount, targetCount: row.targetCount } : {});
+
 /**
  * Closes this person's commitments whose end date has passed on their local calendar: active ones
  * resolve to completed, partly or released; proposals nobody accepted are released. Returns how
@@ -98,18 +119,26 @@ export async function resolveExpiredForProfile(ctx: MutationCtx, profileId: Id<'
     ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'proposed')).take(50),
   ]);
   let resolved = 0;
-  for (const row of [...active, ...proposed]) {
+  for (const stored of [...active, ...proposed]) {
+    if (!(evaluateCommitmentResolution(stored, today) ?? evaluateProposalExpiry(stored, today))) continue;
+    // Counted again at the close, so the last days' training is in it.
+    const row = await withCount(ctx, stored, now);
     const outcome = evaluateCommitmentResolution(row, today) ?? evaluateProposalExpiry(row, today);
     if (!outcome) continue;
-    await ctx.db.patch(row._id, { status: outcome.status, resolutionSummary: outcome.summary, resolvedAt: now, resolvedBy: 'auto', updatedAt: now });
+    await ctx.db.patch(row._id, { status: outcome.status, resolutionSummary: outcome.summary, resolvedAt: now, resolvedBy: 'auto', ...frozenCount(row), updatedAt: now });
     resolved += 1;
   }
   return resolved;
 }
 
-function showCommitment(row: Doc<'commitments'>) {
+function showCommitment(row: CountedRow) {
   return {
     _id: row._id,
+    /** Counted from what they log; no +1 taps. */
+    countsItself: Boolean(row.rule),
+    /** How a self-counting one counts: hits per day or week, or a running total. */
+    cadence: row.rule?.cadence ?? null,
+    progressLabel: row.progressLabel ?? null,
     title: row.title,
     finishLine: row.finishLine,
     dose: row.dose,
@@ -137,12 +166,17 @@ function showCommitment(row: Doc<'commitments'>) {
  * card for finished work). With `status`, only that status, newest first.
  */
 export const listMine = query({
-  args: { status: v.optional(commitmentStatus) },
-  handler: async (ctx, { status }) => {
+  // `now`: the client's clock rounded to five minutes (AGENTS.md invariant 10); it decides which
+  // week of a self-counting commitment is the current one.
+  args: { status: v.optional(commitmentStatus), now: v.optional(v.number()) },
+  handler: async (ctx, { status, now }) => {
     const profile = await requireViewerProfile(ctx);
+    const at = now ?? Date.now();
+    const zone = await loadProfileTimeZone(ctx, profile._id);
+    const show = async (rows: Array<Doc<'commitments'>>) => (await Promise.all(rows.map(row => withCount(ctx, row, at, zone)))).map(showCommitment);
     if (status) {
       const rows = await ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', status)).order('desc').take(50);
-      return rows.map(showCommitment);
+      return await show(rows);
     }
     const [active, proposed, recent] = await Promise.all([
       activeRows(ctx, profile._id),
@@ -150,18 +184,57 @@ export const listMine = query({
       ctx.db.query('commitments').withIndex('by_profile_id_and_ends_on', q => q.eq('profileId', profile._id)).order('desc').take(40),
     ]);
     const resolved = recent.filter(row => isResolved(row.status)).sort((a, b) => (b.resolvedAt ?? 0) - (a.resolvedAt ?? 0)).slice(0, RECENT_RESOLVED_SHOWN);
-    return [...active, ...proposed, ...resolved].map(showCommitment);
+    return await show([...active, ...proposed, ...resolved]);
   },
 });
 
 export const getById = query({
-  args: { commitmentId: v.id('commitments') },
-  handler: async (ctx, { commitmentId }) => {
+  args: { commitmentId: v.id('commitments'), now: v.optional(v.number()) },
+  handler: async (ctx, { commitmentId, now }) => {
     const profile = await requireViewerProfile(ctx);
     const row = await ctx.db.get(commitmentId);
-    return row && row.profileId === profile._id ? showCommitment(row) : null;
+    return row && row.profileId === profile._id ? showCommitment(await withCount(ctx, row, now ?? Date.now())) : null;
   },
 });
+
+/**
+ * A commitment that counts itself from what they log: a daily or weekly dose ("4 training days a
+ * week") or a total ("40 km of swimming"), from today to `endsOn` (at most 90 days). Starts active
+ * when a slot is free, so it counts from the first set.
+ */
+export const createCountedCommitment = mutation({
+  args: { title: v.string(), dose: v.string(), rule: countRuleValidator, endsOn: v.string() },
+  returns: v.id('commitments'),
+  handler: async (ctx, args) => {
+    const profile = await requireViewerProfile(ctx);
+    const now = Date.now();
+    const rule = checkCountRule(args.rule);
+    const today = await localTodayFor(ctx, profile._id, now);
+    const fields = validateCommitmentDraft({
+      title: args.title,
+      finishLine: args.dose,
+      dose: args.dose,
+      startsOn: today,
+      endsOn: args.endsOn,
+      // A skip stands in for a missed day or week; a running total has nothing to skip.
+      reserveSkips: rule.cadence === 'total' ? 0 : DEFAULT_RESERVE_SKIPS,
+    }, today);
+    await resolveExpiredForProfile(ctx, profile._id, now);
+    await requireRoomForActive(ctx, profile._id);
+    const counted = await countCommitment(ctx, { profileId: profile._id, startsOn: fields.startsOn, endsOn: fields.endsOn, rule }, await loadProfileTimeZone(ctx, profile._id), now);
+    return await ctx.db.insert('commitments', {
+      profileId: profile._id, ...fields, rule, status: 'active', completedCount: counted.completedCount, targetCount: counted.targetCount, usedSkips: 0, log: [], createdAt: now, updatedAt: now,
+    });
+  },
+});
+
+/** A rule a commitment can count by: a dose per day or week, or a total; the commitment's days are its window. */
+export function checkCountRule(rule: CountRule): CountRule {
+  if (rule.cadence === 'once') throw new ConvexError('A one-off number belongs on a journey, not a commitment.');
+  if (!Number.isFinite(rule.threshold) || rule.threshold <= 0) throw new ConvexError('The target must be more than zero.');
+  if (isTrainingDayMetric(rule.metricKind) === Boolean(rule.exerciseCatalogId)) throw new ConvexError('Exercise targets need an exercise; training days cannot have one.');
+  return rule;
+}
 
 /** A new commitment, proposed (the default) or active. Active ones respect the two-at-once cap. */
 export const createCommitment = mutation({
@@ -217,6 +290,7 @@ export const recordProgress = mutation({
   returns: v.object({ completedCount: v.number(), status: commitmentStatus }),
   handler: async (ctx, { commitmentId, delta, note, completeIfTargetMet }) => {
     const { profile, commitment } = await requireActive(ctx, commitmentId);
+    if (commitment.rule) throw new ConvexError('This one counts itself from what you log.');
     const count = requireWholeNumber(delta ?? 1, 1, MAX_PROGRESS_DELTA, 'Progress');
     const now = Date.now();
     const completedCount = Math.min(commitment.completedCount + count, MAX_TARGET_COUNT);
@@ -255,7 +329,8 @@ export const releaseCommitment = mutation({
     if (commitment.status === 'released') return null;
     if (commitment.status !== 'proposed' && commitment.status !== 'active') throw new ConvexError('That commitment is already closed.');
     const now = Date.now();
-    await ctx.db.patch(commitmentId, { status: 'released', resolutionSummary: cleanNote(note) ?? summarizeResolution(commitment, 'released', 'person'), resolvedAt: now, resolvedBy: 'person', updatedAt: now });
+    const counted = await withCount(ctx, commitment, now);
+    await ctx.db.patch(commitmentId, { status: 'released', resolutionSummary: cleanNote(note) ?? summarizeResolution(counted, 'released', 'person'), resolvedAt: now, resolvedBy: 'person', ...frozenCount(counted), updatedAt: now });
     return null;
   },
 });
@@ -267,7 +342,8 @@ export const completeCommitment = mutation({
   handler: async (ctx, { commitmentId, outcome, note }) => {
     const { commitment } = await requireActive(ctx, commitmentId);
     const now = Date.now();
-    await ctx.db.patch(commitmentId, { status: outcome, resolutionSummary: cleanNote(note) ?? summarizeResolution(commitment, outcome, 'person'), resolvedAt: now, resolvedBy: 'person', updatedAt: now });
+    const counted = await withCount(ctx, commitment, now);
+    await ctx.db.patch(commitmentId, { status: outcome, resolutionSummary: cleanNote(note) ?? summarizeResolution(counted, outcome, 'person'), resolvedAt: now, resolvedBy: 'person', ...frozenCount(counted), updatedAt: now });
     return null;
   },
 });

@@ -143,8 +143,7 @@ test('the offline ports read John through the production queries', { timeout: 60
   assert.match(fullWeight.trend, /next highest is 84\.2 kg/);
 
   const goals = await ports.data.goals('all') as { goals: string };
-  assert.match(goals.goals, /10 pull-ups in one set Status: completed; completed from logged evidence/);
-  assert.match(goals.goals, /Overall: 12 \/ 10 reps/);
+  assert.match(goals.goals, /10 strict pull-ups \(commitment that counts itself\) Status: completed\./);
 
   const deadlift = await ports.data.exerciseHistory({ exercise: 'Barbell Deadlift', range: { from: '2025-10-01', to: '2026-11-11' } }) as { history: string };
   assert.match(deadlift.history, /130 kg/);

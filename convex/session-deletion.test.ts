@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { api, internal } from './_generated/api';
+import { api } from './_generated/api';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -44,132 +44,33 @@ function catalog(name: string) {
   };
 }
 
-test('deleting a workout lets the remaining logs decide verified goals', async () => {
+test('deleting a workout takes its sets out of what counts itself', async () => {
+  vi.setSystemTime(new Date('2026-06-10T12:00:00Z'));
   const { t, profileId, viewer } = await owner();
   const now = Date.now();
-  const { keptId, sessionId } = await t.run(async ctx => {
+  const { exerciseCatalogId, sessionId } = await t.run(async ctx => {
     const exerciseCatalogId = await ctx.db.insert('exerciseCatalog', catalog('Bench press'));
-    const otherExerciseId = await ctx.db.insert('exerciseCatalog', { ...catalog('Row'), canonicalFamily: 'row', exerciseId: 'row' });
-    const sessionId = await ctx.db.insert('liveSessions', {
-      activeProcess: null,
-      endedAt: now - 1_000,
-      profileId,
-      startedAt: now - 60_000,
-      status: 'ended',
-    });
-    const keptSessionId = await ctx.db.insert('liveSessions', {
-      activeProcess: null,
-      endedAt: now - 1_000,
-      profileId,
-      startedAt: now - 120_000,
-      status: 'ended',
-    });
-    const provedId = await ctx.db.insert('activityLogs', {
-      exerciseCatalogId,
-      loggedAt: now - 30_000,
-      metrics: { reps: 10 },
-      profileId,
-      recipeKey: 'standard_load',
-      sessionId,
-      setNumber: 1,
-      source: 'live_session',
-      warmup: false,
-    });
-    const keptId = await ctx.db.insert('activityLogs', {
-      exerciseCatalogId: otherExerciseId,
-      loggedAt: now - 90_000,
-      metrics: { reps: 10 },
-      profileId,
-      recipeKey: 'standard_load',
-      sessionId: keptSessionId,
-      setNumber: 1,
-      source: 'live_session',
-      warmup: false,
-    });
-    const goal = (title: string, threshold: number, patch: Record<string, unknown>) => ctx.db.insert('trainingTargets', {
-      createdAt: now,
-      endsAt: now + 86_400_000,
-      previewText: title,
-      profileId,
-      progressSummary: { current: 10, currentLabel: '10 reps', required: threshold, requiredLabel: `${threshold} reps` },
-      rule: {
-        cadence: 'total',
-        exerciseCatalogId,
-        metricKind: 'exerciseTotalReps',
-        threshold,
-        thresholdUnit: 'reps',
-      },
-      startsAt: now - 86_400_000,
-      status: 'active',
-      title,
-      updatedAt: now,
-      ...patch,
-    });
-    await goal('Open', 10, {
-      completedAt: now,
-      completionSource: 'verified',
-      status: 'completed',
-      verifiedSnapshot: { evaluatedAt: now, evidenceActivityLogIds: [provedId], summary: '10 / 10 reps' },
-    });
-    await goal('By hand', 10, {
-      completedAt: now,
-      completionSource: 'manual',
-      status: 'completed',
-      verifiedSnapshot: { evaluatedAt: now, evidenceActivityLogIds: [provedId], summary: 'Marked' },
-    });
-    await goal('Still counting', 20, {});
-    await goal('Still met', 10, {
-      completedAt: now,
-      completionSource: 'verified',
-      rule: {
-        cadence: 'total',
-        exerciseCatalogId: otherExerciseId,
-        metricKind: 'exerciseTotalReps',
-        threshold: 10,
-        thresholdUnit: 'reps',
-      },
-      status: 'completed',
-      verifiedSnapshot: { evaluatedAt: now, evidenceActivityLogIds: [provedId, keptId], summary: '10 / 10 reps' },
-    });
-    await goal('Window closed', 10, {
-      completedAt: now,
-      completionSource: 'verified',
-      endsAt: now - 1_000,
-      status: 'completed',
-      verifiedSnapshot: { evaluatedAt: now - 1_000, evidenceActivityLogIds: [provedId], summary: '10 / 10 reps' },
-    });
-    return { keptId, sessionId };
+    const session = (startedAt: number) => ctx.db.insert('liveSessions', { activeProcess: null, endedAt: startedAt + 30_000, profileId, startedAt, status: 'ended' });
+    const sessionId = await session(now - 60_000);
+    const keptSessionId = await session(now - 120_000);
+    for (const [id, reps] of [[sessionId, 10], [keptSessionId, 5]] as const) {
+      await ctx.db.insert('activityLogs', {
+        exerciseCatalogId, loggedAt: now - 30_000, metrics: { reps, weight_kg: 60 }, profileId, recipeKey: 'standard_load',
+        sessionId: id, setNumber: 1, source: 'live_session', warmup: false,
+      });
+    }
+    return { exerciseCatalogId, sessionId };
   });
+  const commitmentId = await viewer.mutation(api.commitments.createCountedCommitment, {
+    title: 'Bench volume', dose: 'Bench sets', endsOn: '2026-06-30',
+    rule: { cadence: 'total', metricKind: 'exerciseTotalReps', exerciseCatalogId, threshold: 100, thresholdUnit: 'reps' },
+  });
+  const count = async () => (await viewer.query(api.commitments.getById, { commitmentId, now: Date.now() }))?.completedCount;
+  expect(await count()).toBe(15);
 
   await viewer.mutation(api.liveSessions.deleteEndedSession, { sessionId });
-  const before = await viewer.query(api.trainingTargets.list, {});
-  expect(before.find(goal => goal.title === 'Open')).toMatchObject({ status: 'completed' });
-  const scheduled = await t.run(async ctx => {
-    const jobs = await ctx.db.system.query('_scheduled_functions').collect();
-    return jobs.map(job => job.name);
-  });
-  expect(scheduled).toContain('trainingTargets:refreshAfterSessionDeleted');
-
-  await t.mutation(internal.trainingTargets.refreshAfterSessionDeleted, { profileId });
-  const after = await viewer.query(api.trainingTargets.list, {});
-  const byTitle = new Map(after.map(goal => [goal.title, goal]));
-  const open = byTitle.get('Open');
-  expect(open?.status).toBe('active');
-  expect(open?.completionSource).toBeUndefined();
-  expect(open?.verifiedSnapshot).toBeUndefined();
-  expect(open?.progressSummary.current).toBe(0);
-  expect(byTitle.get('By hand')).toMatchObject({ completionSource: 'manual', status: 'completed' });
-  expect(byTitle.get('Still counting')?.status).toBe('active');
-  expect(byTitle.get('Still counting')?.progressSummary.current).toBe(0);
-  expect(byTitle.get('Still met')).toMatchObject({
-    completionSource: 'verified',
-    status: 'completed',
-    verifiedSnapshot: { evidenceActivityLogIds: [keptId] },
-  });
-  const closed = byTitle.get('Window closed');
-  expect(closed?.status).toBe('missed');
-  expect(closed?.completionSource).toBeUndefined();
-  expect(closed?.verifiedSnapshot).toBeUndefined();
+  // Counted when read, so nothing has to be re-evaluated after a delete.
+  expect(await count()).toBe(5);
 });
 
 test('deleting a workout removes its sets and leaves the conversation and other training', async () => {
@@ -228,7 +129,6 @@ test('deleting a workout removes its sets and leaves the conversation and other 
   expect(left.scheduled.sort()).toEqual([
     'profileInsight:markStale',
     'reedJourney:rebuildLatest',
-    'trainingTargets:refreshAfterSessionDeleted',
   ]);
 });
 

@@ -4,10 +4,11 @@ import { internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { SPEAKING_GATE_SOURCE } from './speakingGate';
+import { listGoalProgress } from './goals';
 
 const HISTORY_WINDOW_MS = 28 * 24 * 60 * 60 * 1000;
 const SESSION_LIMIT = 12;
-const TARGET_LIMIT = 8;
+const GOAL_LIMIT = 8;
 /** Messages Reed sent first: the speaking gate, and the poll and post-workout path it replaced. */
 const PROACTIVE_SOURCES = new Set([SPEAKING_GATE_SOURCE, 'coach_outreach_agent', 'session_feedback_agent']);
 
@@ -16,7 +17,7 @@ export const snapshot = internalQuery({
   handler: async (ctx, args) => {
     const now = Date.now();
     const historyStart = now - HISTORY_WINDOW_MS;
-    const [profile, trainingProfile, journey, sessions, targets, recentOutbound] = await Promise.all([
+    const [profile, trainingProfile, journey, sessions, goals, recentOutbound] = await Promise.all([
       ctx.db.get(args.profileId),
       ctx.db.query('trainingProfiles').withIndex('by_profile_id', q => q.eq('profileId', args.profileId)).unique(),
       ctx.db
@@ -31,10 +32,7 @@ export const snapshot = internalQuery({
         )
         .order('desc')
         .take(SESSION_LIMIT),
-      ctx.db
-        .query('trainingTargets')
-        .withIndex('by_profile_id_and_status', q => q.eq('profileId', args.profileId).eq('status', 'active'))
-        .take(TARGET_LIMIT),
+      listGoalProgress(ctx, args.profileId, now, ['active']),
       ctx.db
         .query('outboundMessages')
         .withIndex('by_profile_id_and_created_at', q => q.eq('profileId', args.profileId))
@@ -61,11 +59,12 @@ export const snapshot = internalQuery({
           status: message.status,
         })),
       sessions: sessions.map(sessionSummary),
-      targets: targets.map(target => ({
-        endsAt: target.endsAt,
-        previewText: target.previewText,
-        progressSummary: target.progressSummary,
-        title: target.title,
+      // What they're working toward, counted from their logs: journey numbers and self-counting commitments.
+      goals: goals.filter(goal => goal.status === 'open' || goal.status === 'active').slice(0, GOAL_LIMIT).map(goal => ({
+        endsOn: goal.endsOn,
+        kind: goal.kind,
+        progress: goal.label,
+        title: goal.title,
       })),
       trainingProfile: trainingProfile ? { onboarding: trainingProfile.onboarding } : null,
       windowDays: Math.round(HISTORY_WINDOW_MS / (24 * 60 * 60 * 1000)),

@@ -43,7 +43,7 @@ export function ProfileDetails({ section, data, onEdit, onGoals, practiceTab, on
     {practiceTab === 'practices' ? <View style={{ gap: theme.spacing.md }}>
       <View style={gridStyle}>{answers.practices.map(practice => <View key={practice.id} style={gridCell}><LevelTile label={practice.label} level={practice.level} onOpen={() => onEdit(`world:${practice.world}`)} /></View>)}</View>
       <ReedButton label="Add or change practices" variant="soft" onPress={() => onEdit('worlds')} />
-      <ProfileRow title="Your goals" icon="flag-outline" detail="Dates, milestones and progress" onPress={onGoals} />
+      <ProfileRow title="Your goals" icon="flag-outline" detail="Numbers and commitments, on your Map" onPress={onGoals} />
     </View> : <View style={{ gap: theme.spacing.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><ReedText variant="headline">Your priorities</ReedText><ReedButton accessibilityLabel="Edit priorities" label="Edit" variant="quiet" onPress={() => onEdit('values')} /></View>
       {answers.values.length ? answers.values.map((id, index) => {

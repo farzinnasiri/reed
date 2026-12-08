@@ -11,6 +11,7 @@ import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import * as haptics from '@/design/haptics';
+import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 import { WidgetCard } from './widget-card';
 
 export type CommitmentRow = NonNullable<FunctionReturnType<typeof api.commitments.getById>>;
@@ -18,10 +19,11 @@ export type CommitmentRow = NonNullable<FunctionReturnType<typeof api.commitment
 /**
  * A commitment Reed proposed in chat (M3). Reads it live, so the same card follows it from
  * proposal (Start it / Not now) to running (+1, skips) to its proof card, or a one-line receipt
- * when it was let go.
+ * when it was let go. One that counts itself from their logs has no +1.
  */
 export function CommitmentCard({ commitmentId }: { commitmentId: Id<'commitments'> }) {
-  const commitment = useQuery(api.commitments.getById, { commitmentId });
+  const now = useFiveMinuteNow();
+  const commitment = useQuery(api.commitments.getById, { commitmentId, now });
   return commitment ? <CommitmentView commitment={commitment} /> : null;
 }
 
@@ -95,7 +97,12 @@ function ActiveCommitment({ commitment }: { commitment: CommitmentRow }) {
   const release = useMutation(api.commitments.releaseCommitment);
   const { busy, error, run } = useCommitmentAction();
   const skipsLeft = Math.max(0, commitment.reserveSkips - commitment.usedSkips);
-  const progress = commitment.targetCount ? `${commitment.completedCount} of ${commitment.targetCount}` : `${commitment.completedCount} done`;
+  const counted = commitment.countsItself;
+  const periodic = commitment.cadence === 'daily' || commitment.cadence === 'weekly';
+  // A dose per day or week shows periods hit, then where this one stands; a total shows the running total.
+  const progress = counted && commitment.progressLabel && !periodic
+    ? commitment.progressLabel
+    : commitment.targetCount ? `${commitment.completedCount} of ${commitment.targetCount}${counted && periodic ? ` ${commitment.cadence === 'weekly' ? 'weeks' : 'days'} hit` : ''}` : `${commitment.completedCount} done`;
 
   return (
     <WidgetCard meta={`Ends ${shortDay(commitment.endsOn)}`} title={commitment.title}>
@@ -104,20 +111,25 @@ function ActiveCommitment({ commitment }: { commitment: CommitmentRow }) {
           <ReedText accessibilityLabel={`Progress: ${progress}`} variant="bodyStrong">{progress}</ReedText>
           <ReedText numberOfLines={2} style={styles.shrink} tone="secondary" variant="caption">{commitment.dose}</ReedText>
         </View>
-        <ReedText tone="muted" variant="caption">{skipsLeft ? `${skipsLabel(skipsLeft, 'reserve skip')} left` : 'No reserve skips left'}</ReedText>
+        {counted && periodic && commitment.progressLabel ? <ReedText tone="secondary" variant="caption">{commitment.progressLabel}</ReedText> : null}
+        <ReedText tone="muted" variant="caption">
+          {[counted ? 'Counts itself from your logs' : null, commitment.reserveSkips === 0 ? null : skipsLeft ? `${skipsLabel(skipsLeft, 'reserve skip')} left` : 'No reserve skips left'].filter(Boolean).join(' · ')}
+        </ReedText>
         <IfThen text={commitment.woop?.ifThen} />
         {error ? <ReedText accessibilityRole="alert" tone="danger" variant="caption">{error}</ReedText> : null}
         <View style={[styles.actions, { gap: theme.spacing.sm }]}>
-          <ReedButton
-            disabled={busy}
-            hapticTap
-            label="+1 done"
-            onPress={() => void run(
-              () => recordProgress({ commitmentId: commitment._id, completeIfTargetMet: true }),
-              result => (result.status === 'completed' ? haptics.success() : haptics.saved()),
-            )}
-            variant="soft"
-          />
+          {counted ? null : (
+            <ReedButton
+              disabled={busy}
+              hapticTap
+              label="+1 done"
+              onPress={() => void run(
+                () => recordProgress({ commitmentId: commitment._id, completeIfTargetMet: true }),
+                result => (result.status === 'completed' ? haptics.success() : haptics.saved()),
+              )}
+              variant="soft"
+            />
+          )}
           {skipsLeft > 0 ? <ReedButton disabled={busy} hapticTap label="Use skip" onPress={() => void run(() => spendSkip({ commitmentId: commitment._id }), () => haptics.selection())} variant="quiet" /> : null}
           <TextAction disabled={busy} label="Let it go" onPress={() => void run(() => release({ commitmentId: commitment._id }), () => haptics.selection())} />
         </View>

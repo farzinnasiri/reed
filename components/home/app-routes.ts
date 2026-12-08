@@ -7,7 +7,6 @@ export const appModeRoutes = {
 
 // Focused views pushed over the tabs. They hide the dock and return with Back.
 export const appViewRoutes = {
-  goals: '/(app)/goals',
   map: '/(app)/map',
 } as const;
 
