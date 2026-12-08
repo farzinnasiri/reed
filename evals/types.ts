@@ -1,6 +1,6 @@
 import type { AthleteYear } from '../convex/devSeedAthlete';
 import type { OnboardingAnswers } from '../domains/profile/onboarding';
-import type { CoachingAgreement, ConversationMessage, MemoryNote, TurnContext, TurnEffects } from '../reed-engine';
+import type { CoachingAgreement, ConversationMessage, MemoryNote, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
 
 // Shapes shared by the eval harness: personas (a fixed world to talk to), cases (what to say to
 // it and what good looks like), and what a run records.
@@ -102,12 +102,19 @@ export type LlmCallRecord = {
   model: string;
   latencyMs: number;
   inputTokens: number;
+  /** Prompt tokens served from cache. Absent in runs recorded before 2026-12-08. */
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
   outputTokens: number;
   reasoningTokens: number;
   costUsd: number | null;
   costSource: 'openrouter' | 'price-table' | 'unknown';
   error?: string;
 };
+
+export type PhaseName = 'thinking' | 'voice' | 'firstSignal' | 'firstMessage' | 'final';
+
+export type TokenTotals = { calls: number; input: number; cached: number; output: number; reasoning: number; cacheHitRate: number | null; latencyMs: number };
 
 export type CheckResult = { name: string; pass: boolean; detail: string };
 
@@ -136,6 +143,8 @@ export type TurnRecordOut = {
   llmCalls: LlmCallRecord[];
   effects: TurnEffects;
   widget: string | null;
+  /** Where the time went (absent in runs recorded before 2026-12-08). */
+  timings?: TurnTimings;
 };
 
 export type CaseResult = {
@@ -168,7 +177,11 @@ export type RunSummary = {
     casesPassingHardChecks: number;
     judge: { scored: number; overallPass: number; grounding: number | null; usefulness: number | null; brevity: number | null; tone: number | null };
     latencyMs: { p50: number | null; p95: number | null };
-    costUsd: { total: number; perTurn: number | null; judge: number };
+    /** Per-phase latency percentiles. Absent in runs recorded before 2026-12-08. */
+    phases?: Record<PhaseName, { p50: number | null; p95: number | null }>;
+    /** Prompt, cache and output tokens per role (thinker, voice, holding, specialists). */
+    tokens?: Record<string, TokenTotals>;
+    costUsd: { total: number; perTurn: number | null; judge: number; byRole?: Record<string, number> };
   };
   cases: CaseResult[];
 };

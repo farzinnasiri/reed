@@ -251,4 +251,19 @@ export type TurnResult = {
   toolCalls: string[];
   /** The thinking ran out of time; the reply says so. */
   timedOut: boolean;
+  /** Where the time went, in ms from the start of the engine run. Replies to the person only. */
+  timings?: TurnTimings;
+};
+
+/** Where a reply's time went, in ms from the start of the engine run. */
+export type TurnTimings = {
+  /** Gathering and reasoning: thinker rounds, tools and specialists. */
+  thinkingMs: number;
+  /** Writing the message (including a shortening pass). */
+  voiceMs: number;
+  totalMs: number;
+  /** The first honest progress the person could see (a stage change); null when none was shown. */
+  firstSignalMs: number | null;
+  /** The first message the person could read: the holding line, or the reply itself. */
+  firstMessageMs: number;
 };

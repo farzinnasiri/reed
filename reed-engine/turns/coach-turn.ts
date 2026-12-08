@@ -10,6 +10,7 @@ import { renderMoment, renderPerson, withMoment } from '../prompts/context';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
 import { singleCoachPrompt, thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
 import type { EngineTracer } from '../tracing/tracer';
+import { cacheHitRate, meteredTracer, totalUsage, UsageMeter } from '../tracing/usage';
 import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
 import { contextTool, memoryTools } from '../tools/memory';
@@ -51,16 +52,15 @@ export function defaultCoachMode(env: Record<string, string | undefined> = proce
   return env.REED_ENGINE_MODE === 'single' ? 'single' : 'split';
 }
 
-export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
-  const { context, ports, surface } = input;
-  const mode = input.mode ?? defaultCoachMode();
-  const record = new TurnRecord();
+/** The tools a reply's thinking gets on each surface. Shared with the prompt audit (evals/prompt-audit.ts). */
+export function coachTools(args: { surface: CoachSurface; context: TurnContext; ports: EnginePorts; record: TurnRecord; reactionAllowed: boolean }) {
+  const { surface, context, ports, record } = args;
   const inWorkout = surface === 'workout';
-  const tools = [
+  return [
     ...dataTools(ports.data),
     ...memoryTools(record, ports.memory),
     contextTool(record),
-    ...presentationTools(record, context, { reactionAllowed: input.reactionAllowed && surface !== 'intake' }),
+    ...presentationTools(record, context, { reactionAllowed: args.reactionAllowed && surface !== 'intake' }),
     bodyweightTool(record),
     activityTool(record),
     ...photoTools(ports.photos, context.images.length > 0 || context.recentMessages.some(message => message.attached?.includes('photo-'))),
@@ -68,6 +68,21 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     ...(inWorkout ? workoutTools(ports.data, ports.actions, record) : []),
     ...(inWorkout ? [] : backgroundTools(ports.actions, record)),
   ];
+}
+
+export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
+  const startedAt = Date.now();
+  const meter = new UsageMeter();
+  const tracer = meteredTracer(input.tracer, meter);
+  return await coachTurn({ ...input, tracer }, startedAt, meter);
+}
+
+async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageMeter): Promise<TurnResult> {
+  const { context, ports, surface } = input;
+  const mode = input.mode ?? defaultCoachMode();
+  const record = new TurnRecord();
+  const inWorkout = surface === 'workout';
+  const tools = coachTools({ surface, context, ports, record, reactionAllowed: input.reactionAllowed });
   const person = renderPerson(context);
   const wordBudget = surface === 'chat' ? Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]) : WORD_BUDGET[surface];
   const thinkingDeadline = input.deadlineAt - VOICE_RESERVE_MS;
@@ -79,6 +94,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   let brief: string;
   let toolCalls: string[];
   let timedOut: boolean;
+  let thoughtAt = startedAt;
 
   if (mode === 'single') {
     const systemPrompt = singleCoachPrompt({ surface, uiPrompt: null, wordBudget });
@@ -100,6 +116,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
+    thoughtAt = Date.now();
     if (thought.timedOut) {
       brief = await timeoutBrief(record, input);
       text = await speak({
@@ -145,6 +162,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
     brief = thought.timedOut ? await timeoutBrief(record, input) : thought.brief;
+    thoughtAt = Date.now();
     text = await speak({
       name: `reed.${surface}.voice`,
       wordBudget,
@@ -169,8 +187,26 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
   });
   if (!isActiveContextEmpty(activeContext) || context.activeContext) record.effects.activeContext = activeContext;
 
+  const finishedAt = Date.now();
+  const timings = { thinkingMs: thoughtAt - startedAt, voiceMs: finishedAt - thoughtAt, totalMs: finishedAt - startedAt, firstSignalMs: null, firstMessageMs: finishedAt - startedAt };
   const presentation = record.presentation;
+  const usage = meter.byRole();
+  const all = totalUsage(meter.calls);
   input.tracer.capture('reed_engine_turn', {
+    thinking_ms: timings.thinkingMs,
+    voice_ms: timings.voiceMs,
+    total_ms: timings.totalMs,
+    first_signal_ms: timings.firstSignalMs,
+    first_message_ms: timings.firstMessageMs,
+    model_calls: all.calls,
+    input_tokens: all.inputTokens,
+    cached_input_tokens: all.cachedInputTokens,
+    cache_write_tokens: all.cacheWriteTokens,
+    output_tokens: all.outputTokens,
+    reasoning_tokens: all.reasoningTokens,
+    cache_hit_rate: cacheHitRate(all),
+    cost_usd: all.costUsd,
+    usage_by_role: usage,
     mode,
     surface,
     tool_calls: toolCalls.length,
@@ -186,7 +222,7 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
     mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
-  return { text, presentation, effects: record.effects, brief, toolCalls, timedOut };
+  return { text, presentation, effects: record.effects, brief, toolCalls, timedOut, timings };
 }
 
 /**

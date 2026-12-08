@@ -152,7 +152,7 @@ async function main() {
   writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
   writeFileSync(join(dir, 'report.md'), report(summary));
   for (const result of results) writeFileSync(join(dir, 'transcripts', `${result.id}.md`), transcript(result));
-  console.log(`\n${report(summary).split('\n').slice(4, 10).join('\n')}\n\nWrote ${dir}`);
+  console.log(`\n${report(summary).split('\n').slice(4, 12).join('\n')}\n\nWrote ${dir}`);
 }
 
 main().catch(error => {

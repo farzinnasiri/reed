@@ -38,6 +38,7 @@
     "engine:assets": "node scripts/build-reed-engine-assets.mjs",
     "evals": "tsx evals/run.ts",
     "evals:diff": "tsx evals/diff.ts",
+    "evals:audit": "tsx evals/prompt-audit.ts",
     "evals:pull": "tsx scripts/pull-eval-flags.ts"
   },
   "dependencies": {

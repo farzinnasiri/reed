@@ -3,6 +3,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { LLMResult } from '@langchain/core/outputs';
 import type { Serialized } from '@langchain/core/load/serializable';
 import type { EngineTracer } from '../reed-engine';
+import { roleOfSpan, usageOfResult } from '../reed-engine/tracing/usage';
 import type { LlmCallRecord, ToolCallRecord } from './types';
 
 // Records every model and tool call of one turn in memory, for transcripts and cost. It replaces
@@ -25,18 +26,17 @@ export const PRICE_PER_MILLION: Record<string, { input: number; output: number }
   'google/gemini-3.1-flash-lite': { input: 0.1, output: 0.4 },
 };
 
-export function estimateCost(model: string, inputTokens: number, outputTokens: number) {
+/** Cached prompt tokens are billed at about a quarter of the input price (OpenRouter, OpenAI and Gemini). */
+const CACHE_READ_FACTOR = 0.25;
+
+export function estimateCost(model: string, inputTokens: number, outputTokens: number, cachedInputTokens = 0) {
   const price = PRICE_PER_MILLION[model] ?? PRICE_PER_MILLION[Object.keys(PRICE_PER_MILLION).find(name => model.startsWith(name)) ?? ''];
-  return price ? (inputTokens * price.input + outputTokens * price.output) / 1_000_000 : null;
+  if (!price) return null;
+  const fresh = Math.max(0, inputTokens - cachedInputTokens);
+  return (fresh * price.input + cachedInputTokens * price.input * CACHE_READ_FACTOR + outputTokens * price.output) / 1_000_000;
 }
 
-/** thinker, voice, or the specialist a `task` call handed work to. */
-export function roleOfSpan(span: string) {
-  if (/thinker/.test(span)) return 'thinker';
-  if (/voice/.test(span)) return 'voice';
-  if (/judge/.test(span)) return 'judge';
-  return span;
-}
+export { roleOfSpan };
 
 type Pending = { started: number; role: string; span: string };
 
@@ -91,25 +91,20 @@ class EvalCallbackHandler extends BaseCallbackHandler {
     const pending = this.sink.models.get(runId);
     if (!pending) return;
     this.sink.models.delete(runId);
-    const generation = output.generations?.[0]?.[0] as { message?: { usage_metadata?: { input_tokens?: number; output_tokens?: number; output_token_details?: { reasoning?: number } }; response_metadata?: Record<string, unknown> } } | undefined;
-    const usage = generation?.message?.usage_metadata;
-    const metadata = generation?.message?.response_metadata ?? {};
-    const raw = (metadata.usage ?? {}) as { cost?: unknown };
-    const model = typeof metadata.model_name === 'string' && metadata.model_name ? metadata.model_name : pending.model;
-    const inputTokens = usage?.input_tokens ?? 0;
-    const outputTokens = usage?.output_tokens ?? 0;
-    const reported = typeof raw.cost === 'number' && Number.isFinite(raw.cost) ? raw.cost : null;
-    const estimated = reported === null ? estimateCost(pending.model, inputTokens, outputTokens) : null;
+    const usage = usageOfResult(output);
+    const estimated = usage.costUsd === null ? estimateCost(pending.model, usage.inputTokens, usage.outputTokens, usage.cachedInputTokens) : null;
     this.sink.llmCalls.push({
       role: pending.role,
       span: pending.span,
-      model,
+      model: usage.model ?? pending.model,
       latencyMs: Date.now() - pending.started,
-      inputTokens,
-      outputTokens,
-      reasoningTokens: usage?.output_token_details?.reasoning ?? 0,
-      costUsd: reported ?? estimated,
-      costSource: reported !== null ? 'openrouter' : estimated !== null ? 'price-table' : 'unknown',
+      inputTokens: usage.inputTokens,
+      cachedInputTokens: usage.cachedInputTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
+      outputTokens: usage.outputTokens,
+      reasoningTokens: usage.reasoningTokens,
+      costUsd: usage.costUsd ?? estimated,
+      costSource: usage.costUsd !== null ? 'openrouter' : estimated !== null ? 'price-table' : 'unknown',
     });
   }
 
@@ -117,7 +112,7 @@ class EvalCallbackHandler extends BaseCallbackHandler {
     const pending = this.sink.models.get(runId);
     if (!pending) return;
     this.sink.models.delete(runId);
-    this.sink.llmCalls.push({ role: pending.role, span: pending.span, model: pending.model, latencyMs: Date.now() - pending.started, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, costUsd: null, costSource: 'unknown', error: error.message.slice(0, 300) });
+    this.sink.llmCalls.push({ role: pending.role, span: pending.span, model: pending.model, latencyMs: Date.now() - pending.started, inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0, costUsd: null, costSource: 'unknown', error: error.message.slice(0, 300) });
   }
 
   override handleToolStart(tool: Serialized, input: string, runId: string, parentRunId?: string, _tags?: string[], _metadata?: Record<string, unknown>, runName?: string) {

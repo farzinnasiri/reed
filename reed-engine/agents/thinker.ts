@@ -59,7 +59,7 @@ export function thinkingTools<T extends StructuredToolInterface>(tools: T[], onR
 }
 
 /** Stable parts first, so the cached prefix is as long as possible. */
-function composeSystemPrompt(systemPrompt: string, person = '') {
+export function composeSystemPrompt(systemPrompt: string, person = '') {
   return [systemPrompt, skillsIndex(REED_SKILLS), person].filter(Boolean).join('\n\n');
 }
 
@@ -139,7 +139,7 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   }
 }
 
-function subagentMiddleware(model: BaseChatModel, subagents: SubAgent[]) {
+export function subagentMiddleware(model: BaseChatModel, subagents: SubAgent[]) {
   const taskDescription = [
     'Hand one focused piece of work to a specialist and get its report back. The person never sees the report; use it in your brief.',
     'Each specialist starts with nothing but what you write, so give it the exact question, the dates and what you want back. Independent tasks can run at the same time.',

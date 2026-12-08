@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { summarize } from './report';
 import type { CaseResult, RunSummary } from './types';
 
 // pnpm run evals:diff <runA> <runB>
@@ -35,6 +36,31 @@ export function diffRuns(a: RunSummary, b: RunSummary) {
   add('engine cost total ($)', ta.costUsd.total, tb.costUsd.total, 4);
   add('engine cost per turn ($)', ta.costUsd.perTurn, tb.costUsd.perTurn, 4);
   add('errors', ta.errors, tb.errors, 0);
+
+  // Phases, tokens and cache come from the cases, so runs recorded before they were summed still
+  // compare (their phases fall back to model-call latency sums; their cache counts are zero).
+  const xa = summarize(a.cases);
+  const xb = summarize(b.cases);
+  const turnsA = Math.max(1, a.cases.reduce((total, result) => total + result.turns.length, 0));
+  const turnsB = Math.max(1, b.cases.reduce((total, result) => total + result.turns.length, 0));
+  for (const phase of ['thinking', 'voice', 'firstSignal', 'firstMessage', 'final'] as const) {
+    for (const p of ['p50', 'p95'] as const) {
+      const left = xa.phases?.[phase][p] ?? null;
+      const right = xb.phases?.[phase][p] ?? null;
+      add(`${phase} ${p} (s)`, left === null ? null : left / 1000, right === null ? null : right / 1000, 1);
+    }
+  }
+  const roles = [...new Set([...Object.keys(xa.tokens ?? {}), ...Object.keys(xb.tokens ?? {})])].sort((x, y) => (x === 'all' ? -1 : y === 'all' ? 1 : x.localeCompare(y)));
+  for (const role of roles) {
+    const left = xa.tokens?.[role];
+    const right = xb.tokens?.[role];
+    add(`${role}: calls per turn`, left ? left.calls / turnsA : null, right ? right.calls / turnsB : null, 1);
+    add(`${role}: input tokens per turn`, left ? left.input / turnsA : null, right ? right.input / turnsB : null, 0);
+    add(`${role}: cache hit`, left?.cacheHitRate == null ? null : left.cacheHitRate * 100, right?.cacheHitRate == null ? null : right.cacheHitRate * 100, 1, '%');
+    add(`${role}: output tokens per turn`, left ? left.output / turnsA : null, right ? right.output / turnsB : null, 0);
+    add(`${role}: reasoning tokens per turn`, left ? left.reasoning / turnsA : null, right ? right.reasoning / turnsB : null, 0);
+    if (role !== 'all') add(`${role}: cost per turn ($)`, xa.costUsd.byRole?.[role] !== undefined ? xa.costUsd.byRole[role] / turnsA : null, xb.costUsd.byRole?.[role] !== undefined ? xb.costUsd.byRole[role] / turnsB : null, 4);
+  }
 
   const byId = new Map(a.cases.map(result => [result.id, result]));
   const changes: Array<{ id: string; direction: 'better' | 'worse'; what: string[] }> = [];

@@ -60,6 +60,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
         message, now, reply: turn.text, brief: turn.brief, words: wordCount(turn.text), latencyMs, timedOut: turn.timedOut,
         costUsd: costs.reduce((a, b) => a + b, 0), toolCalls: tracer.toolCalls, llmCalls: tracer.llmCalls, effects: turn.effects,
         widget: turn.presentation.widget?.kind ?? null,
+        ...(turn.timings ? { timings: turn.timings } : {}),
       };
       result.turns.push(record);
       const surfaceWordBudget = Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]);

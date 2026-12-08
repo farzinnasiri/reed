@@ -1,4 +1,4 @@
-import type { CaseResult, RunSummary } from './types';
+import type { CaseResult, LlmCallRecord, PhaseName, RunSummary, TokenTotals, TurnRecordOut } from './types';
 
 // Turns results into what a person reads: one transcript per case, a report for the run, and
 // the totals in summary.json that `evals:diff` compares.
@@ -15,6 +15,7 @@ export function percentile(values: number[], p: number) {
 const mean = (values: number[]) => (values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100 : null);
 const usd = (value: number | null) => (value === null ? 'n/a' : `$${value.toFixed(4)}`);
 const seconds = (ms: number | null) => (ms === null ? 'n/a' : `${(ms / 1000).toFixed(1)} s`);
+const percent = (rate: number | null) => (rate === null ? 'n/a' : `${Math.round(rate * 100)}%`);
 
 export function caseCost(result: CaseResult) {
   return result.turns.reduce((total, turn) => total + turn.costUsd, 0);
@@ -24,12 +25,50 @@ export function hardChecksPass(result: CaseResult) {
   return !result.error && result.checks.every(check => check.pass);
 }
 
+const PHASES: PhaseName[] = ['thinking', 'voice', 'firstSignal', 'firstMessage', 'final'];
+
+/**
+ * One turn's phases in ms. Runs recorded before timings existed fall back to model-call latency
+ * sums (thinking = every non-voice call, voice = voice calls), which overstate parallel work.
+ */
+export function turnPhases(turn: TurnRecordOut): Record<PhaseName, number | null> {
+  if (turn.timings) {
+    return { thinking: turn.timings.thinkingMs, voice: turn.timings.voiceMs, firstSignal: turn.timings.firstSignalMs, firstMessage: turn.timings.firstMessageMs, final: turn.latencyMs };
+  }
+  const sum = (calls: LlmCallRecord[]) => calls.reduce((total, call) => total + call.latencyMs, 0);
+  const voice = turn.llmCalls.filter(call => call.role === 'voice');
+  return { thinking: sum(turn.llmCalls.filter(call => call.role !== 'voice')), voice: sum(voice), firstSignal: null, firstMessage: turn.latencyMs, final: turn.latencyMs };
+}
+
+export function tokenTotals(calls: LlmCallRecord[]): TokenTotals {
+  const input = calls.reduce((total, call) => total + call.inputTokens, 0);
+  const cached = calls.reduce((total, call) => total + (call.cachedInputTokens ?? 0), 0);
+  return {
+    calls: calls.length,
+    input,
+    cached,
+    output: calls.reduce((total, call) => total + call.outputTokens, 0),
+    reasoning: calls.reduce((total, call) => total + call.reasoningTokens, 0),
+    // Runs recorded before cache counts existed have no field at all: unknown, not 0%.
+    cacheHitRate: input && calls.some(call => call.cachedInputTokens !== undefined) ? cached / input : null,
+    latencyMs: calls.reduce((total, call) => total + call.latencyMs, 0),
+  };
+}
+
+/** Totals per role, plus `all`. */
+export function tokensByRole(calls: LlmCallRecord[]): Record<string, TokenTotals> {
+  const roles = [...new Set(calls.map(call => call.role))].sort();
+  return { all: tokenTotals(calls), ...Object.fromEntries(roles.map(role => [role, tokenTotals(calls.filter(call => call.role === role))])) };
+}
+
 export function summarize(cases: CaseResult[]): RunSummary['totals'] {
   const checks = cases.flatMap(result => result.checks);
   const judged = cases.flatMap(result => (result.judge ? [result.judge] : []));
   const latencies = cases.flatMap(result => result.turns.map(turn => turn.latencyMs));
   const turns = cases.reduce((total, result) => total + result.turns.length, 0);
   const engineCost = cases.reduce((total, result) => total + caseCost(result), 0);
+  const allTurns = cases.flatMap(result => result.turns);
+  const calls = allTurns.flatMap(turn => turn.llmCalls);
   return {
     cases: cases.length,
     errors: cases.filter(result => result.error).length,
@@ -41,7 +80,17 @@ export function summarize(cases: CaseResult[]): RunSummary['totals'] {
       ...Object.fromEntries(DIMENSIONS.map(dimension => [dimension, mean(judged.map(judge => judge[dimension].score))])) as Record<(typeof DIMENSIONS)[number], number | null>,
     },
     latencyMs: { p50: percentile(latencies, 50), p95: percentile(latencies, 95) },
-    costUsd: { total: engineCost, perTurn: turns ? engineCost / turns : null, judge: judged.reduce((total, judge) => total + (judge.costUsd ?? 0), 0) },
+    phases: Object.fromEntries(PHASES.map(phase => {
+      const values = allTurns.map(turn => turnPhases(turn)[phase]).filter((value): value is number => value !== null);
+      return [phase, { p50: percentile(values, 50), p95: percentile(values, 95) }];
+    })) as Record<PhaseName, { p50: number | null; p95: number | null }>,
+    tokens: tokensByRole(calls),
+    costUsd: {
+      total: engineCost,
+      perTurn: turns ? engineCost / turns : null,
+      judge: judged.reduce((total, judge) => total + (judge.costUsd ?? 0), 0),
+      byRole: Object.fromEntries([...new Set(calls.map(call => call.role))].sort().map(role => [role, calls.filter(call => call.role === role).reduce((total, call) => total + (call.costUsd ?? 0), 0)])),
+    },
   };
 }
 
@@ -74,9 +123,10 @@ export function transcript(result: CaseResult) {
       turn.widget ? `widget: ${turn.widget}` : '',
     ].filter(Boolean);
     if (effects.length) lines.push(`Effects: ${effects.join('; ')}`, '');
-    lines.push('### Model calls', '', '| role | model | ms | in | out | reasoning | cost |', '| --- | --- | ---: | ---: | ---: | ---: | ---: |');
-    for (const call of turn.llmCalls) lines.push(`| ${call.role} | ${call.model} | ${call.latencyMs} | ${call.inputTokens} | ${call.outputTokens} | ${call.reasoningTokens} | ${usd(call.costUsd)}${call.costSource === 'price-table' ? ' (est.)' : ''}${call.error ? ` error: ${call.error}` : ''} |`);
-    lines.push('', `Turn: ${seconds(turn.latencyMs)}, ${turn.words} words, ${usd(turn.costUsd)}${turn.timedOut ? ', thinking timed out' : ''}.`, '');
+    lines.push('### Model calls', '', '| role | model | ms | in | cached | out | reasoning | cost |', '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |');
+    for (const call of turn.llmCalls) lines.push(`| ${call.role} | ${call.model} | ${call.latencyMs} | ${call.inputTokens} | ${call.cachedInputTokens ?? 0} | ${call.outputTokens} | ${call.reasoningTokens} | ${usd(call.costUsd)}${call.costSource === 'price-table' ? ' (est.)' : ''}${call.error ? ` error: ${call.error}` : ''} |`);
+    const phases = turnPhases(turn);
+    lines.push('', `Turn: ${seconds(turn.latencyMs)}, ${turn.words} words, ${usd(turn.costUsd)}${turn.timedOut ? ', thinking timed out' : ''}. Thinking ${seconds(phases.thinking)}, voice ${seconds(phases.voice)}, first signal ${seconds(phases.firstSignal)}, first message ${seconds(phases.firstMessage)}.`, '');
   }
 
   lines.push('## Hard checks', '');
@@ -103,6 +153,8 @@ export function report(summary: RunSummary) {
     totals.judge.scored ? `- Judge: ${totals.judge.overallPass} / ${totals.judge.scored} pass; grounding ${totals.judge.grounding}, usefulness ${totals.judge.usefulness}, brevity ${totals.judge.brevity}, tone ${totals.judge.tone}.` : '- Judge: not run.',
     `- Latency per turn: p50 ${seconds(totals.latencyMs.p50)}, p95 ${seconds(totals.latencyMs.p95)}.`,
     `- Cost: ${usd(totals.costUsd.total)} for the engine (${usd(totals.costUsd.perTurn)} a turn), ${usd(totals.costUsd.judge)} for the judge.`,
+    totals.phases ? `- Phases (p50 / p95): ${(['thinking', 'voice', 'firstSignal', 'firstMessage', 'final'] as const).map(phase => `${phase} ${seconds(totals.phases![phase].p50)} / ${seconds(totals.phases![phase].p95)}`).join(', ')}.` : '',
+    totals.tokens ? `- Tokens: ${Object.entries(totals.tokens).map(([role, t]) => `${role} ${t.input} in (${percent(t.cacheHitRate)} cached), ${t.output} out (${t.reasoning} reasoning)`).join('; ')}.` : '',
     '',
     '| case | hard checks | judge | g | u | b | t | s | $ |',
     '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
