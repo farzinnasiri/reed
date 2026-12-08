@@ -11,7 +11,7 @@ so the file is bundled into `assets.generated.ts`; a test fails when it's stale)
 ## How a reply is made
 
 ```
-person's message
+person's message(s): everything sent in a 1.5 s burst, answered as one
    │
    ▼
 thinker (LangChain agent, GPT, medium reasoning)
@@ -21,16 +21,50 @@ thinker (LangChain agent, GPT, medium reasoning)
    - can hand focused work to specialists through Deep Agents' `task` tool:
      analyst (data), researcher (web). No generic helper agent, no filesystem, no shell.
    - records what it wants to change (notes, a plan, a job) instead of changing it
+   - takes in messages they send meanwhile, before each model round and as the loop ends
    - ends with a plain-text brief
    │
    ▼
-voice (the admin-configured speaking model, OpenRouter)
-   - writes Reed's message from the brief, in character
+voice (Gemini 4 Neon, OpenRouter)
+   - writes Reed's message from the brief, in character, as one to three bubbles (split on `---`)
    │
    ▼
-one mutation saves the message (text, card, generated interface, replies, reaction)
+one mutation saves the reply (bubbles, card, generated interface, replies, reaction)
 together with everything the turn recorded: notes, a plan or swap, a bodyweight, activities, a job
 ```
+
+## The person in the loop
+
+A chat reply is a pending row that the person watches move through **received → reading →
+looking → writing → sent | failed** (`docs/state-machines.md` §4; server side `convex/reedReplies.ts`,
+engine side `turns/reply-progress.ts` through the optional `TurnPort`):
+
+- **Burst window.** The run starts 1.5 s after the message, and takes every message sent since the
+  thread's watermark (`takenThrough`), so a burst gets one reply.
+- **Honest progress.** Each tool that starts sets the label the person sees (`turns/activity.ts`:
+  "Looking at your squat"); the vision step says "Looking at your photo". Nothing estimates time.
+- **Double texting.** Messages sent while Reed thinks are folded into the same reply (before each
+  model round, and up to twice more as the loop ends); the voice reads them under "Then, while you
+  were looking into it, they added". Once the reply is writing, new messages wait for a follow-up
+  reply that starts the moment this one is sent or fails. Sending never waits for Reed.
+- **Holding line.** About 8 s in (`HOLDING_LINE_AFTER_MS`), the holding role (DeepSeek Flash, no
+  reasoning, latency-sorted, no backup) writes one short "on it" line from their message and the
+  current label. It is sent as a real message unless the reply is already writing; the voice is
+  told it went out, so the reply doesn't repeat it.
+- **Bubbles.** The voice may split a chat reply into up to three bubbles with a `---` line; the card
+  and chips go under the last. The app shows later bubbles one at a time.
+
+Evals and tests run without a `TurnPort` (nobody watching) or with `evalTurnPort` (`evals/ports.ts`).
+
+### Latency budget (chat)
+
+| Moment | Target | How |
+| --- | --- | --- |
+| Sign of life | immediately | The message appears and the mascot hops on send (client only) |
+| First stage line | ≤ 2 s | Reading after 400 ms; Thinking once the run starts (after the 1.5 s burst window) |
+| Honest progress | each tool | Label from the running tool |
+| First message from Reed | ≤ 10 s | The reply, or the holding line at about 8 s |
+| Full reply | p50 ≤ 15 s, p95 ≤ 40 s | Fewer thinker rounds, routed skills, cheaper voice prefix; measured by `pnpm run evals` (phases `firstSignal`, `firstMessage`, `final`) |
 
 A turn that fails, times out or is replaced by a retry changes nothing: the effects ride on the
 message. Each reply carries an attempt number; a result from an older attempt is discarded.
@@ -103,6 +137,23 @@ Most stable first, so the cached prefix is as long as possible: the soul and rol
 journal), then the conversation, and the moment (time, gap, momentum, app state, photos) last,
 inside the final message. History carries a day heading and a time on every message.
 
+What keeps the prefix the same from one turn to the next:
+- The person block is stable across a day: commitments count against the local day, not the minute.
+  It changes when Reed's memory of them changes.
+- The history window is anchored (`reedThreads.historyFrom`): it starts at the same message turn
+  after turn and only grows, until it passes 30 rows and jumps forward to the newest 20.
+- Coach models carry one opaque OpenRouter `session_id` per person (`withSessionAffinity`), so
+  calls stay with the host that holds the cached prefix.
+- `REED_VOICE_CACHE=explicit` also marks the end of the voice's stable prefix (system prompt plus
+  history) with a `cache_control` breakpoint; tested to reach OpenRouter intact.
+
+The thinker caches well because its tool schemas (about 4.8k tokens) lead every request. The voice
+request is only 2.7k to 3.5k tokens (`pnpm run evals:audit`), and the part before the person block
+is about 1.3k. Gemini caches nothing below its minimum prefix, so the voice may show no cache hits
+on short conversations whatever we do; it starts to once an anchored history pushes the stable
+prefix past that minimum. Compare `cached` for the voice row in `report.md` before and after
+`REED_VOICE_CACHE=explicit`.
+
 ## Photos
 
 The vision step returns a typed reading (kind, exact text and numbers, description, sensitive).
@@ -140,13 +191,21 @@ private messages, so they are only sent when `REED_TRACE_CONTENT=1` (use it on d
 
 ## Models
 
-Every model goes through OpenRouter. The voice is Gemini 4 Neon (`google/gemini-4-neon`, low
-reasoning); every other role is GPT-6.1 Terra (`openai/gpt-6.1-terra`): medium for the thinker,
-analyst and researcher, low for memory, summaries and vision. GLM 5.3 Flash is the one backup,
-except for vision, which falls back to Gemini Flash-Lite because it needs image input.
-Defaults live in `models/roles.ts`. Override a role on the Convex deployment only when needed:
-models with `REED_VOICE_MODEL`, `REED_THINKER_MODEL`, `REED_ANALYST_MODEL`, `REED_RESEARCH_MODEL`,
-`REED_WEB_SEARCH_MODEL`, `REED_COACHING_MEMORY_MODEL`, `REED_SUMMARY_MODEL`, `REED_IMAGE_ANALYSIS_MODEL`,
-`REED_IMAGE_ANALYSIS_BACKUP_MODEL` and `REED_BACKUP_MODEL`; effort with `REED_VOICE_`, `REED_THINKER_`,
-`REED_ANALYST_`, `REED_RESEARCH_`, `REED_MEMORY_`, `REED_SUMMARY_` or `REED_IMAGE_ANALYSIS_REASONING_EFFORT`.
-Note polish and profile insight use Terra at low effort (`REED_NOTE_POLISH_MODEL`, `REED_PROFILE_INSIGHT_MODEL`).
+Every model goes through OpenRouter; the table is in [`docs/ai-models.md`](../docs/ai-models.md) and the
+defaults in `models/roles.ts`. Every role reads the same five variables with its prefix
+(`VOICE`, `THINKER`, `ANALYST`, `RESEARCH`, `MEMORY`, `SUMMARY`, `IMAGE_ANALYSIS`, `HOLDING`,
+`PROFILE_INSIGHT`):
+
+| Variable | Values |
+| --- | --- |
+| `REED_<P>_MODEL` | an OpenRouter id |
+| `REED_<P>_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high`, `max` |
+| `REED_<P>_PROVIDER_ORDER` | hosts to try first, comma separated |
+| `REED_<P>_PROVIDER_ONLY` | hosts allowed, comma separated |
+| `REED_<P>_PROVIDER_SORT` | `throughput`, `latency` or `price` |
+
+Also: `REED_BACKUP_MODEL` (every backup but vision's), `REED_IMAGE_ANALYSIS_BACKUP_MODEL`,
+`REED_WEB_SEARCH_MODEL`, `REED_COACHING_MEMORY_MODEL` (older name for the memory model),
+`REED_VOICE_CACHE=explicit` and `REED_ENGINE_MODE=single`. Analyst and researcher follow
+`REED_THINKER_MODEL` (and its hosts) unless set on their own. Set them on the deployment only when
+needed; they apply on the next turn.

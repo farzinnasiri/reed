@@ -109,8 +109,27 @@ Fix the classes of bugs, not instances. In order:
 1. **Sheets.** Seven traps come from `@gorhom/bottom-sheet`. Evaluate a native sheet (Expo Router `formSheet` presentation, or `@expo/ui`'s bottom sheet on SDK 58) for the simple sheets, keeping gorhom only where a sheet must host complex scrolling content. Goal: delete the guards that exist only to work around it.
 2. **The mascot.** Reed is drawn once in a portal and positioned by measured "slots" across screens, which produced seven traps (double mascots, stale anchors, shaking). Prototype rendering the mascot inside each owner (home hero, dock, workout header) with a shared animation state, and transitioning between owners with a shared-element-style handoff. Keep the portal only if that fails on the phone.
 3. **Thread scrolling.** Replace the hand-kept web anchoring with an inverted list or a list library that maintains position (verify FlashList v2 on SDK 58 for web support) so loading older pages never jumps.
-4. **Reply latency UX.** Until M1 lands faster turns, show progress honestly: the first message as soon as it exists, then follow-ups.
+4. **Reply latency UX.** Folded into the Conversation feel track below.
 5. **Short phone QA script — Done (2026-12-08):** [docs/phone-qa.md](phone-qa.md) covers cold start, sign-in, Home/Map, chat/probes/activity evidence/commitments, on-device dictation, camera markup, workout logger, rest timer, and background/resume.
+
+### Conversation feel (2026-12-08, backend and UI landed; phone QA and A/B evals pending)
+
+Goal: a chat turn feels like texting a person who is on it, without changing who Reed is. Gemini 4 Neon stays the voice; no token streaming.
+
+- **The turn is a state machine** (`docs/state-machines.md` §4): received → reading → looking → writing → sent | failed, one pending reply per thread. A burst of messages gets one reply; messages sent while Reed thinks steer that reply; ones sent while he writes get a follow-up. Sending never waits.
+- **Honest progress:** the line beside Reed is the stage and the running tool's own words. After about 8 s, one holding line as a real message. Replies can be two or three bubbles, paced like typing.
+- **Cheaper, faster turns:** fewer thinker rounds (routed skills, repeated reads answered with a pointer, trimmed schemas), background writing on DeepSeek Flash, per-person OpenRouter sessions and an anchored history so prompts cache.
+
+Latency budget (chat), measured by `pnpm run evals` phases:
+
+| Moment | Target |
+| --- | --- |
+| Sign of life (message shows, mascot hops) | immediate |
+| First stage line | ≤ 2 s |
+| First message from Reed (reply or holding line) | ≤ 10 s |
+| Full reply | p50 ≤ 15 s, p95 ≤ 40 s |
+
+Next: live evals before and after (`docs/ai-models.md`, "Candidates to A/B": voice at minimal reasoning, thinker on DeepSeek Flash on fast hosts, voice explicit caching), then phone QA of the chat (double texting, bubbles, holding line, Retry).
 
 ## Smaller cleanups worth doing
 

@@ -104,6 +104,9 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - iOS Fabric `TextInput` grows by intrinsic height with min/max bounds; Return is `submitBehavior="newline"`, `blurOnSubmit=false`. Don't restore an empty `InputAccessoryView`.
 - Keyboard progress owns the composer's dismissal; extinguish the halo on blur before the frame changes. Drafts rest as a one-line preview.
 - `fontVariant: ['tabular-nums']` does nothing on Android with Figtree: live numbers also need a fixed-width container.
+- A reply's row moves: a sent or failed reply's `createdAt` jumps to where it ended (after its holding line and anything sent meanwhile), so key assistant rows by server id, never by position. At most one reply is pending per thread; `sendMessage` returns `assistantMessageId: null` when the message joined a running reply. Never block sending on a pending reply.
+- `replyOf` means two things: a row *before* its reply's final `createdAt` is the holding line (an ordinary message); one *after* is a later bubble. `domains/reed/reply-flow.ts` (`markBubbles`) is the one place that tells them apart; later bubbles are paced client-side and get no haptic of their own.
+- The presence line is the server's stage (`replyStage`/`replyActivity`), not authored copy; only recovery lines rotate.
 
 ### Workouts and data
 - `listEndedSummaries` pages by `startedAt`; only the newest page is live. `useWorkoutHistory` dedupes by id and drops deleted ids.
@@ -118,7 +121,8 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - Goals are `journeys.target` (one number) and `commitments.rule` (a daily, weekly or total dose), counted from logs whenever they are read (`convex/countedProgress.ts`). Nothing stores progress to refresh after a set is logged, edited or deleted; a closed commitment keeps the count it closed with. A journey number counts from the day it was set, so an earlier best does not count. Weekly periods start on the local Monday of the start week, so a commitment started midweek has a short first week. Seeds create goals through `placeGoal` (`convex/goals.ts`). `trainingTargets` and the Goals page are gone.
 
 ### Convex
-- `convex/_generated/` exists only after `pnpm exec convex codegen` or `convex dev` against a deployment.
+- `convex/_generated/` exists only after `pnpm exec convex codegen` or `convex dev` against a deployment. A fresh worktree has no env file, so codegen fails ("No CONVEX_DEPLOYMENT set"); copy `_generated/` from a checkout whose `convex/` modules match, and say so.
+- A fresh worktree also lacks the gitignored `expo-env.d.ts` (`/// <reference types="expo/types" />`, written by `expo start`). Without it `pnpm run typecheck` fails on web-only types (`touchAction` styles, `hovered` on `PressableStateCallbackType`). Copy it from the main checkout; don't cast around it.
 - `pnpm run convex:codegen` uploads for analysis but does not publish functions. Sync backend changes with `pnpm run convex:dev --once --env-file .env.dev` before QA.
 - Removing a schema field needs widen, migrate, narrow: dev data may still hold the old field.
 - A table removed from the schema leaves an empty shell on the deployment; the CLI cannot drop it, only the dashboard can.
