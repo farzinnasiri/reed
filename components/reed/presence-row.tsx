@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
   useAnimatedStyle,
@@ -8,7 +9,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { ReedText } from "@/components/ui/reed-text";
-import { reedMotion, reedSprings } from "@/design/motion";
+import {
+  FloatingGlassBackdrop,
+  useFloatingGlass,
+} from "@/components/ui/floating-glass";
+import { getTapScaleStyle, reedMotion, reedSprings } from "@/design/motion";
 import { useReedTheme } from "@/design/provider";
 import {
   reedSuggestionMetrics as metrics,
@@ -24,6 +29,7 @@ import { PendingStatus } from "./presence/pending-status";
 export const PRESENCE_ROW_HEIGHT = 104;
 export const PRESENCE_MASCOT_LEFT = 8;
 const CONTENT_LEFT = PRESENCE_MASCOT_LEFT + mascotSizes.corner + 12;
+const LATEST_HEIGHT = 40;
 
 /** Keep the row mounted when a draft sets it aside, including its scroll position. */
 export function PresenceRow({
@@ -47,6 +53,7 @@ export function PresenceRow({
 }) {
   const { theme } = useReedTheme();
   const reduced = useReedReducedMotion();
+  const glass = useFloatingGlass();
   const visible = !aside && !reading && !hint;
   const progress = useSharedValue(visible ? 1 : 0);
   const [fadeAtEdge, setFadeAtEdge] = useState(false);
@@ -167,13 +174,29 @@ export function PresenceRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Jump to the latest message"
-          hitSlop={12}
+          hitSlop={4}
           onPress={onLatest}
-          style={[styles.status, placement === "sheet" && { left: 0 }]}
+          style={({ pressed }) => [
+            styles.latest,
+            {
+              backgroundColor: glass ? "transparent" : theme.colors.surface,
+              borderRadius: theme.radii.pill,
+              gap: theme.spacing.xxs,
+              paddingHorizontal: theme.spacing.sm,
+            },
+            placement === "sheet" && { left: 0 },
+            getTapScaleStyle(pressed),
+          ]}
         >
+          {glass ? <FloatingGlassBackdrop radius={LATEST_HEIGHT / 2} /> : null}
           <ReedText variant="caption" tone="secondary">
-            Latest ↓
+            Latest
           </ReedText>
+          <Ionicons
+            color={String(theme.colors.inkSecondary)}
+            name="arrow-down"
+            size={14}
+          />
         </Pressable>
       ) : hint ? (
         <View style={styles.status}>
@@ -187,6 +210,15 @@ const styles = StyleSheet.create({
   chips: { flex: 1, minWidth: 0 },
   fade: { position: "absolute", right: 0, top: 0, bottom: 0 },
   status: { position: "absolute", left: CONTENT_LEFT, right: 14 },
+  // Sized to its label, so the rest of the row never reads as one wide button.
+  latest: {
+    alignItems: "center",
+    flexDirection: "row",
+    height: LATEST_HEIGHT,
+    left: CONTENT_LEFT,
+    overflow: "hidden",
+    position: "absolute",
+  },
   row: {
     alignItems: "center",
     flexDirection: "row",

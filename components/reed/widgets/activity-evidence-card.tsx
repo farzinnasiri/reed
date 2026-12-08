@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     gap: 4,
-    minHeight: 36,
+    minHeight: 40,
     paddingVertical: 6,
   },
 });

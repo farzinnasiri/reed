@@ -23,6 +23,7 @@ import { PULSE_STRIP_HEIGHT } from '@/components/home/pulse/pulse-strip';
 import { QuickLogSheet } from '@/components/home/quick-log-sheet';
 import { YouSheet } from '@/components/home/you-sheet';
 import { ReedText } from '@/components/ui/reed-text';
+import { FloatingGlassBackdrop, useFloatingGlass } from '@/components/ui/floating-glass';
 import { ComposerMenu } from './composer-menu';
 import { WorkoutMenu } from './workout-menu';
 import { ReedComposer, type ComposerMenuAnchor } from './reed-composer';
@@ -51,6 +52,7 @@ const ANDROID_KEYBOARD_COMPOSER_CLEARANCE = 12;
 // The Pulse has lg breathing room below the real safe area; chat dissolves beneath it over 46px.
 const TOP_CHROME_FADE_HEIGHT = 46;
 const COLUMN_MAX_WIDTH = 720;
+const BACK_TO_TODAY_HEIGHT = 44;
 
 export function ReedSurface(props: ReedSurfaceProps) {
   return (
@@ -66,6 +68,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const insets = useSafeAreaInsets();
   const { activeWorkout } = useAppShell();
   const stageStyle = useStageRecedeStyle();
+  const glass = useFloatingGlass();
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   // Set when a widget tile opened the sheet, so it starts on that preset.
   const [quickLogPresetKey, setQuickLogPresetKey] = useState<string | null>(null);
@@ -450,8 +453,11 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             </Animated.View>
           ) : null}
 
-          {!isTodayMode && mode ? <Animated.View style={[threadStyle, { position: 'absolute', top: topChromeHeight, left: columnLeft + theme.spacing.gutter, zIndex: 2 }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to Today" onPress={() => {  presence.touch(); enterToday(); }} style={({ pressed }) => [{ minHeight: 44, paddingHorizontal: theme.spacing.sm, borderRadius: theme.radii.pill, backgroundColor: theme.colors.canvas, flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xxs }, getTapScaleStyle(pressed)]}>
+          {/* Shown with the thread it belongs to: before the thread is ready its opacity is still 0,
+              and an invisible pill must not take taps. Its edge lines up with the Pulse above. */}
+          {!isTodayMode && mode && isThreadReady ? <Animated.View style={[threadStyle, { position: 'absolute', top: topChromeHeight, left: columnLeft + theme.spacing.chromeGutter, zIndex: 2 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to Today" onPress={() => { presence.touch(); enterToday(); }} style={({ pressed }) => [styles.backToToday, { height: BACK_TO_TODAY_HEIGHT, paddingLeft: theme.spacing.xs, paddingRight: theme.spacing.sm, borderRadius: theme.radii.pill, backgroundColor: glass ? 'transparent' : theme.colors.canvas, gap: theme.spacing.xxs }, getTapScaleStyle(pressed)]}>
+              {glass ? <FloatingGlassBackdrop radius={BACK_TO_TODAY_HEIGHT / 2} /> : null}
               <Ionicons name="chevron-back" size={16} color={String(theme.colors.inkSecondary)} /><ReedText variant="caption" tone="secondary">Today</ReedText>
             </Pressable>
           </Animated.View> : null}

@@ -150,9 +150,9 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
           onPress: toggleAdd,
         }}
       >
-        <Pressable accessibilityRole="button" onPress={goBack} style={({ pressed }) => [styles.backRow, getTapScaleStyle(pressed)]}>
+        <Pressable accessibilityHint="Returns home." accessibilityLabel="Map, back" accessibilityRole="button" onPress={goBack} style={({ pressed }) => [styles.backRow, getTapScaleStyle(pressed)]}>
           <Ionicons color={String(theme.colors.inkMuted)} name="chevron-back" size={20} />
-          <ReedText variant="title">Map</ReedText>
+          <ReedText numberOfLines={1} variant="title">Map</ReedText>
         </Pressable>
       </ScreenHeader>
 
@@ -332,9 +332,9 @@ function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journe
             {journey.status === 'leading' ? (
               <View style={[styles.leadingDot, { backgroundColor: theme.colors.accent }]} />
             ) : null}
-            <ReedText variant="headline">{journey.title}</ReedText>
+            <ReedText style={styles.shrink} variant="headline">{journey.title}</ReedText>
           </View>
-          <ReedText tone="muted" variant="caption">{metaBits.join(' · ')}</ReedText>
+          <ReedText numberOfLines={1} style={styles.meta} tone="muted" variant="caption">{metaBits.join(' · ')}</ReedText>
         </View>
         <ReedText tone="secondary" variant="body">{journey.beliefLine}</ReedText>
         {journey.limiter ? (
@@ -465,7 +465,7 @@ function JourneyRow({ expanded, journey, onToggle }: { expanded: boolean; journe
         </View>
       ) : null}
 
-      {error ? <ReedText accessibilityRole="alert" tone="danger" variant="caption">{error}</ReedText> : null}
+      {error ? <ReedText accessibilityRole="alert" style={styles.rowError} tone="danger" variant="caption">{error}</ReedText> : null}
     </View>
   );
 }
@@ -561,14 +561,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
+  meta: {
+    flexShrink: 0,
+    maxWidth: '45%',
+  },
+  rowError: {
+    marginTop: 8,
+  },
+  shrink: {
+    flexShrink: 1,
+  },
   titleLeft: {
     alignItems: 'center',
     flexDirection: 'row',
     flexShrink: 1,
     gap: 8,
+    minWidth: 0,
   },
   titleRow: {
-    alignItems: 'baseline',
+    // Center, not baseline: the leading dot has no baseline to align.
+    alignItems: 'center',
     flexDirection: 'row',
     gap: 12,
     justifyContent: 'space-between',

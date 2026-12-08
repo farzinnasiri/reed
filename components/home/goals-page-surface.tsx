@@ -61,16 +61,14 @@ export function GoalsPageSurface({ onBack }: { onBack: () => void }) {
       style={[styles.root, { backgroundColor: theme.colors.canvas }]}
     >
       <ScreenHeader variant="identity" action={{ accessibilityLabel: 'Create goal', iconName: 'add', onPress: openCreateGoal }}>
-        <Pressable onPress={goBack} style={({ pressed }) => [styles.backRow, getTapScaleStyle(pressed)]}>
+        <Pressable accessibilityHint="Returns home." accessibilityLabel="Goals, back" accessibilityRole="button" onPress={goBack} style={({ pressed }) => [styles.backRow, getTapScaleStyle(pressed)]}>
           <Ionicons color={String(theme.colors.inkMuted)} name="chevron-back" size={20} />
           <ReedText variant="title">Goals</ReedText>
         </Pressable>
       </ScreenHeader>
 
-      <Surface style={styles.card}>
-        <View style={styles.leadBlock}>
-          <ReedText variant="headline">Your goals</ReedText>
-        </View>
+      {/* The header already names the page: the filters sit on the canvas, not in a titled card. */}
+      <View style={styles.filters}>
         <SegmentedControl<StatusFilter>
           compact
           onChange={setStatusFilter}
@@ -91,7 +89,7 @@ export function GoalsPageSurface({ onBack }: { onBack: () => void }) {
           ]}
           value={sortOrder}
         />
-      </Surface>
+      </View>
 
       {targets === undefined ? (
         <View style={styles.loadingRow}><ActivityIndicator color={String(theme.colors.accent)} /><ReedText tone="muted">Loading goals.</ReedText></View>
@@ -250,7 +248,8 @@ function statusLabel(status: TrainingTarget['status']) {
 
 const styles = StyleSheet.create({
   actionRow: { alignItems: 'center', alignSelf: 'flex-end', flexDirection: 'row', gap: 16, paddingTop: 2 },
-  backRow: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  // Matches the Map header: a 44pt target level with the + button.
+  backRow: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 44 },
   card: { borderRadius: reedRadii.card },
   archivedGoalCard: { opacity: 0.72 },
   content: { gap: 14 },
@@ -262,7 +261,7 @@ const styles = StyleSheet.create({
   goalProgressStack: { gap: 10 },
   goalTitle: { flex: 1 },
   goalTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  leadBlock: { gap: 3 },
+  filters: { gap: 8 },
   loadingRow: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 72 },
   metaRow: { flexDirection: 'row', gap: 12, justifyContent: 'space-between' },
   root: { flex: 1 },

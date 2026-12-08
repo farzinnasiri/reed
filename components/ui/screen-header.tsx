@@ -93,7 +93,7 @@ export function ScreenHeader(props: ScreenHeaderProps) {
         >
           <Ionicons color={String(theme.colors.ink)} name="arrow-back" size={16} />
         </ReedIconButton>
-        <ReedText style={styles.detailTitle} variant="bodyStrong">{props.title}</ReedText>
+        <ReedText numberOfLines={1} style={styles.detailTitle} variant="bodyStrong">{props.title}</ReedText>
         {props.action ? (
           <ReedIconButton
             accessibilityLabel={props.action.accessibilityLabel}
@@ -128,9 +128,11 @@ const styles = StyleSheet.create({
   copy: {
     flex: 1,
     gap: 8,
+    minWidth: 0,
   },
   modalTitle: {
     flex: 1,
+    minWidth: 0,
     textAlign: 'center',
   },
   detailRow: {
@@ -140,6 +142,7 @@ const styles = StyleSheet.create({
   },
   detailTitle: {
     flex: 1,
+    minWidth: 0,
   },
   slot: {
     height: 44,

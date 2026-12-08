@@ -8,6 +8,7 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { withColorAlpha } from '@/design/system';
 import { useReedTheme } from '@/design/provider';
+import { FloatingGlassBackdrop, useFloatingGlass } from '@/components/ui/floating-glass';
 import { useStripMorph } from '@/design/use-strip-morph';
 import { appModeRoutes, workoutRouteForIntent } from '../app-routes';
 import { useAppShell } from '../app-shell-context';
@@ -53,13 +54,15 @@ export function Pulse({ onOpenRequestHandled, onOpenYou, openRequested, onOpenCh
     weekday: 'short', month: 'short', day: 'numeric',
   }).format(now), [now, viewer?.timeZone]);
   const isLive = activeWorkout !== null;
+  // Glass sits under the collapsed strip only; the expanded panel stays a solid sheet.
+  const glass = useFloatingGlass();
 
   const collapsedTop = insets.top + theme.spacing.lg;
   const expandedTop = Math.max(insets.top - 2, EXPANDED_INSET);
   const expandedHeight = windowHeight - expandedTop - (insets.bottom + EXPANDED_BOTTOM_MARGIN);
   // While a session is open the strip is the live activity and does not expand.
   const morph = useStripMorph({
-    collapsed: { top: collapsedTop, left: CHROME_GUTTER, right: STRIP_RIGHT_INSET, height: PULSE_STRIP_HEIGHT, radius: COLLAPSED_RADIUS, color: String(theme.colors.surface) },
+    collapsed: { top: collapsedTop, left: CHROME_GUTTER, right: STRIP_RIGHT_INSET, height: PULSE_STRIP_HEIGHT, radius: COLLAPSED_RADIUS, color: glass ? withColorAlpha(String(theme.colors.surface), 0) : String(theme.colors.surface) },
     expanded: { top: expandedTop, left: EXPANDED_INSET, right: EXPANDED_INSET, height: expandedHeight, radius: EXPANDED_RADIUS, color: String(theme.colors.sheet) },
     enabled: !isLive,
   });
@@ -108,17 +111,22 @@ export function Pulse({ onOpenRequestHandled, onOpenYou, openRequested, onOpenCh
               style={[
                 styles.liveStrip,
                 {
-                  backgroundColor: theme.colors.accentSoft,
+                  // accent-soft is translucent: lay it over a solid surface (or glass) so the
+                  // thread scrolling underneath never shows through the live strip.
+                  backgroundColor: glass ? 'transparent' : theme.colors.surface,
                   borderColor: withColorAlpha(String(theme.colors.accent), LIVE_RING_ALPHA),
                   top: collapsedTop,
                 },
               ]}
             >
+              {glass ? <FloatingGlassBackdrop radius={COLLAPSED_RADIUS} /> : null}
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.accentSoft, pointerEvents: 'none' }]} />
               <LivePulseStrip dateLabel={dateLabel} workout={activeWorkout} />
             </Pressable>
           ) : (
             <Animated.View style={[styles.container, containerStyle]}>
               <Animated.View style={[styles.strip, stripStyle, { pointerEvents: isOpen ? 'none' : 'auto' }]}>
+                {glass ? <FloatingGlassBackdrop radius={COLLAPSED_RADIUS} /> : null}
                 <GestureDetector gesture={openGesture}>
                   <Pressable
                     accessibilityHint="Opens your progress."

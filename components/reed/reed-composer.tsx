@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { Image, Keyboard, LayoutAnimation, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type GestureResponderEvent, type TextInputInstance, type ViewInstance, type ViewStyle } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { ReedText } from '@/components/ui/reed-text';
+import { FloatingGlassBackdrop, useFloatingGlass } from '@/components/ui/floating-glass';
 import * as haptics from '@/design/haptics';
 import { getTapScaleStyle, reedMotion, reedReanimatedEasing, reedSprings } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
@@ -42,6 +43,8 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
   const { theme } = useReedTheme();
   const Input = interaction.sheet ? ReedSheetTextInput : TextInput;
   const reduced = useReedReducedMotion();
+  // Home's floating composer sits on glass; the sheet copy stays on the sheet's solid surface.
+  const glass = useFloatingGlass() && !interaction.sheet;
   const { fontScale } = useWindowDimensions();
   const lineHeight = metrics.inputLineHeight * fontScale;
   const text = draft.seed.text;
@@ -233,8 +236,9 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, waitin
     <Animated.View
       ref={cardRef}
       onLayout={e => { const { width, height } = e.nativeEvent.layout; setCardSize(current => current.width === width && current.height === height ? current : { width, height }); }}
-      style={[styles.composerCard, { backgroundColor: theme.colors.surface, borderRadius: radius }, cardStyle]}
+      style={[styles.composerCard, { backgroundColor: glass ? 'transparent' : theme.colors.surface, borderRadius: radius }, cardStyle]}
     >
+      {glass ? <FloatingGlassBackdrop radius={radius} /> : null}
       <View onLayout={e => setExtrasHeight(e.nativeEvent.layout.height)} style={{ gap: 6, display: (!restingDraft && attachments.items.length) || attachments.error ? 'flex' : 'none', marginBottom: (!restingDraft && attachments.items.length) || attachments.error ? 6 : 0 }}>
       {!restingDraft && attachments.items.length ? <AttachmentTray attachments={attachments.items} onRemoveAttachment={attachments.remove} /> : null}
       {attachments.error ? <ReedText tone="danger" variant="caption">{attachments.error}</ReedText> : null}

@@ -14,6 +14,8 @@ import type { PulseData } from './use-pulse';
 export const PULSE_STRIP_HEIGHT = 52;
 
 const DAY_COUNT = 7;
+// Below this strip width the live strip drops the date so the exercise and set stay readable.
+const LIVE_DATE_MIN_WIDTH = 400;
 const RING_SIZE = 18;
 const RING_STROKE = 3;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
@@ -61,9 +63,10 @@ export function PulseStrip({ pulse, dateLabel }: { pulse: PulseData | undefined;
 }
 
 // While a session is open the strip is the live activity: the session, how long it has run and
-// where you are in it.
+// where you are in it. Where you are wins over the date when the strip cannot fit both.
 export function LivePulseStrip({ workout, dateLabel }: { workout: ActiveWorkout; dateLabel: string }) {
   const { theme } = useReedTheme();
+  const [width, setWidth] = useState(0);
   const elapsedLabel = useCompactElapsedLabel(workout.startedAt, workout.manualDurationSeconds);
   const position = workout.currentExerciseName
     ? workout.currentSetNumber === null
@@ -71,16 +74,22 @@ export function LivePulseStrip({ workout, dateLabel }: { workout: ActiveWorkout;
       : `${workout.currentExerciseName} · set ${workout.currentSetNumber}`
     : null;
 
+  const showDate = !position || width >= LIVE_DATE_MIN_WIDTH;
+
   return (
-    <StripFrame chevron="chevron-forward">
+    <StripFrame chevron="chevron-forward" onWidth={setWidth}>
       <View style={[styles.row, { gap: theme.spacing.xs }]}>
         <View style={styles.item}>
           <LiveDot color={theme.colors.accent} />
           <ReedText tone="accent" variant="bodyStrong" style={styles.stripNumber}>Session</ReedText>
           <ReedText tone="accent" variant="bodyStrong" style={styles.stripNumber}>{elapsedLabel}</ReedText>
         </View>
-        <Separator />
-        <ReedText variant="caption" tone="secondary" numberOfLines={1} style={styles.date}>{dateLabel}</ReedText>
+        {showDate ? (
+          <>
+            <Separator />
+            <ReedText variant="caption" tone="secondary" numberOfLines={1} style={styles.date}>{dateLabel}</ReedText>
+          </>
+        ) : null}
         {position ? (
           <>
             <Separator />

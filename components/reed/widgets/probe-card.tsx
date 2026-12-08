@@ -262,6 +262,8 @@ function TextAction({ disabled, label, onPress }: { disabled?: boolean; label: s
     <HapticPressable
       accessibilityRole="button"
       disabled={disabled}
+      // The label stays aligned with the text above; the slop gives it a full-size target.
+      hitSlop={{ bottom: 2, left: 8, right: 8, top: 2 }}
       onPress={onPress}
       style={({ pressed }) => [styles.textAction, getTapScaleStyle(pressed)]}
     >
@@ -305,7 +307,7 @@ const styles = StyleSheet.create({
   },
   textAction: {
     alignSelf: 'flex-start',
-    minHeight: 36,
+    minHeight: 40,
     justifyContent: 'center',
     paddingVertical: 6,
   },

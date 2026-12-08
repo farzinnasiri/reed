@@ -76,7 +76,7 @@ function ProposedCommitment({ commitment }: { commitment: CommitmentRow }) {
     <WidgetCard meta={dateSpan(commitment.startsOn, commitment.endsOn)} title={commitment.title}>
       <View style={{ gap: theme.spacing.sm }}>
         <ReedText tone="secondary" variant="body">{commitment.finishLine}</ReedText>
-        <ReedText tone="muted" variant="caption">{details}</ReedText>
+        {details ? <ReedText tone="muted" variant="caption">{details}</ReedText> : null}
         <IfThen text={commitment.woop?.ifThen} />
         {error ? <ReedText accessibilityRole="alert" tone="danger" variant="caption">{error}</ReedText> : null}
         <View style={[styles.actions, { gap: theme.spacing.sm }]}>
@@ -167,6 +167,8 @@ function TextAction({ disabled, label, onPress }: { disabled?: boolean; label: s
     <HapticPressable
       accessibilityRole="button"
       disabled={disabled}
+      // The label stays aligned with the text above; the slop gives it a full-size target.
+      hitSlop={{ bottom: 2, left: 8, right: 8, top: 2 }}
       onPress={onPress}
       style={({ pressed }) => [styles.textAction, getTapScaleStyle(pressed)]}
     >
@@ -217,7 +219,7 @@ const styles = StyleSheet.create({
   textAction: {
     alignSelf: 'flex-start',
     justifyContent: 'center',
-    minHeight: 36,
+    minHeight: 40,
     paddingVertical: 6,
   },
 });

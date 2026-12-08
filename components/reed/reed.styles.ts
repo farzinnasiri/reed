@@ -35,6 +35,11 @@ export const styles = StyleSheet.create({
     right: 0,
     zIndex: 12,
   },
+  backToToday: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    overflow: 'hidden',
+  },
   todayLayer: {
     zIndex: 6,
   },
