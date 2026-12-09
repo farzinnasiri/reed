@@ -8,7 +8,7 @@
  * The app copies these into the shared app group at runtime (lib/live-activity/faces.native.ts).
  */
 import { mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import sharp from 'sharp';
 import {
   computeMascotFrame,
   createMascotRuntime,
@@ -18,7 +18,6 @@ import {
 } from '../components/reed/mascot/mascot-engine';
 import { WORKOUT_ACTIVITY_FACES } from '../lib/live-activity/workout-activity';
 
-const sharp = createRequire(import.meta.url)('sharp') as typeof import('sharp');
 // 64 pt at 3x: the largest size the activity draws (the lock-screen card).
 const SIZE = 192;
 const START = 1_000_000;

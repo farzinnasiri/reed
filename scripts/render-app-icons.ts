@@ -1,9 +1,8 @@
 /** Deterministic brand exports: keep the app's smile geometry instead of generating a new face. */
 import { writeFile, mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import sharp from 'sharp';
 import { computeMascotFrame, createMascotRuntime } from '../components/reed/mascot/mascot-engine';
 
-const sharp = createRequire(import.meta.url)('sharp') as typeof import('sharp');
 const frame = computeMascotFrame(createMascotRuntime('happy', 0), 0, true, 0);
 const arches = [frame.main, frame.second].map(eye => `<path d="${eye.d}" fill="none" stroke="white" stroke-linecap="round" stroke-width="${eye.width}"/>`).join('');
 const canvas = '#121110';
