@@ -183,7 +183,7 @@ test('the offline ports read John through the production queries', { timeout: 60
   assert.deepEqual(swims.map(set => set.at.slice(0, 10)), ['2026-10-06', '2026-10-24', '2026-10-31']);
   assert.ok(swims.every(set => set.sessionId === null), 'quick logs, not sessions');
 
-  // Search ranks like a deployment (BM25, patches/convex-test@0.0.60.patch) and only returns
+  // Search ranks like a deployment (BM25, patches/convex-test@0.0.76.patch) and only returns
   // candidates; findExercise ranks exact names, aliases and spellings first, then what he logs.
   const resolved = async (exercise: string) => ((await ports.data.listSets({ range: { from: '2025-10-01', to: '2025-10-01' }, exercise, includeWarmups: false, limit: 1 })) as { exercise?: string }).exercise;
   assert.equal(await resolved('Barbell Bench Press'), 'Barbell Bench Press');

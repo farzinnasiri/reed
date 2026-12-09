@@ -133,12 +133,15 @@ test('an outbound message that was skipped marks its candidate failed without ba
 });
 
 test('writing to Reed answers a message in its window and wakes Silent Standby', async () => {
+  // Setup commits a minute earlier: a deployment's clock never reads an instant at or before an earlier commit.
+  vi.setSystemTime(NOW - 60_000);
   const { t, viewer, profileId } = await fixture();
   await t.mutation(internal.speakingGate.recordDecision, { profileId, trigger: 'quiet_week', now: NOW - 2 * HOUR, decision: send });
   await deliver(t, (await candidates(t, profileId))[0]?.outboundMessageId, NOW - 2 * HOUR);
   const row = await budget(t, profileId);
   await t.run(ctx => ctx.db.patch(row!._id, { consecutiveIgnored: 2, standby: true, standbyEnteredAt: NOW - 30 * DAY, standbyPingSentAt: NOW - 2 * HOUR, weeklyAllowance: 1 }));
 
+  vi.setSystemTime(NOW);
   await viewer.mutation(api.reed.sendMessage, { content: 'Yes, still on.', source: 'typed' });
 
   expect((await candidates(t, profileId))[0]).toMatchObject({ outcome: 'replied', resolvedAt: NOW });

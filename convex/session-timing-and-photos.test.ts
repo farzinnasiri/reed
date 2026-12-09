@@ -55,6 +55,8 @@ test('active backdating leaves capture clocks intact, then moves evidence on fin
   expect(active?.startedAt).toBe(f.startedAt);
   expect(active?.recordedStartedAt).toBe(f.startedAt - DAY);
   expect(active?.manualDurationSeconds).toBeUndefined();
+  // Finish a minute later: a deployment's clock never reads an instant at or before an earlier commit.
+  vi.setSystemTime(Date.now() + 60_000);
   const finish = await f.owner.mutation(api.liveSessions.finishSession, {});
   expect(finish.deletedEmptySession).toBe(false);
   const ended = await f.t.run(ctx => ctx.db.get(f.sessionId));

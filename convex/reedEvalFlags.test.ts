@@ -5,7 +5,8 @@ import schema from './schema';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 const modules = import.meta.glob('./**/*.ts');
-beforeEach(() => vi.useFakeTimers());
+// The fixture commits at time zero, before the flag times the tests set: a deployment's clock never moves back past a commit.
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(0); });
 afterEach(() => vi.useRealTimers());
 
 async function fixture() {

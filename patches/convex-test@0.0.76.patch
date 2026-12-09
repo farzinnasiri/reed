@@ -1,8 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index a47e615f487430160d2539b7d5605e913ccefc9e..d524d2074d21a0ddee5a1b0417f9478c251b22e1 100644
+index 1dd2b94bc3a32e71627e72145a8f48f8cadba0e0..d16b834a7bdb27c788bfc963a57db552e2e21dac 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -459,11 +459,16 @@ class DatabaseFake {
+@@ -549,11 +549,16 @@ class DatabaseFake {
              }
              case "Search": {
                  const [tableName] = source.indexName.split(".");
@@ -20,10 +20,10 @@ index a47e615f487430160d2539b7d5605e913ccefc9e..d524d2074d21a0ddee5a1b0417f9478c
                  fieldPathsToSortBy = [];
                  order = "asc";
                  break;
-@@ -722,17 +727,41 @@ function evaluateSearchFilter(document, filter) {
-         case "Eq":
-             return compareValues(result, evaluateQueryValue(filter.value)) === 0;
-         case "Search": {
+@@ -837,16 +842,40 @@ function evaluateSearchFilter(document, filter) {
+             if (typeof result !== "string") {
+                 return false;
+             }
 -            const queryTerms = filter.value
 -                .toLowerCase()
 -                .split(/\s+/)
@@ -32,13 +32,15 @@ index a47e615f487430160d2539b7d5605e913ccefc9e..d524d2074d21a0ddee5a1b0417f9478c
 -                .split(/\s+/)
 -                .map((word) => word.toLowerCase());
 -            return queryTerms.some((queryTerm) => documentWords.some((word) => word.startsWith(queryTerm)));
+-        }
+-    }
 +            // Patched: tokenized as Convex does (see rankSearchMatches); any term may match.
 +            const queryTerms = searchTokens(filter.value);
 +            const documentWords = searchTokens(result);
 +            return queryTerms.some((queryTerm, index) => documentWords.some((word) => (index === queryTerms.length - 1 ? word.startsWith(queryTerm) : word === queryTerm)));
-         }
-     }
- }
++        }
++    }
++}
 +function searchTokens(text) {
 +    return String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
 +}
@@ -66,7 +68,6 @@ index a47e615f487430160d2539b7d5605e913ccefc9e..d524d2074d21a0ddee5a1b0417f9478c
 +    return matches.map((doc, index) => ({ doc, index, score: score(doc) }))
 +        .sort((a, b) => b.score - a.score || a.index - b.index)
 +        .map(({ doc }) => doc);
-+}
+ }
  function cosineSimilarity(vecA, vecB) {
      let dotProduct = 0.0;
-     let normA = 0.0;

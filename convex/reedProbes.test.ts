@@ -10,11 +10,13 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 const NOW = Date.parse('2026-11-11T12:00:00Z');
+// Setup commits a minute earlier: a deployment's clock never reads an instant at or before an earlier commit.
+const SETUP = NOW - 60_000;
 const NO_EFFECTS = { notes: [], retire: [], jobs: [] };
 const HOLD = { kind: 'quick_test' as const, prompt: 'Hold a hollow body as long as you can.', why: 'Tells core from shoulders.', testSpec: { mode: 'timed_hold' as const, label: 'Hollow hold', unit: 'kg' } };
 
 async function fixture() {
-  vi.setSystemTime(NOW);
+  vi.setSystemTime(SETUP);
   const t = convexTest(schema, modules);
   const ids = await t.run(async ctx => {
     const profileId = await ctx.db.insert('profiles', { authUserId: 'test|viewer', email: 'viewer@example.test', timeZone: 'Europe/Rome', updatedAt: 1 });
@@ -31,6 +33,7 @@ async function replyWith(f: Fixture, effects: Record<string, unknown>, widget?: 
     userMessageId: await ctx.db.insert('reedMessages', { profileId: f.profileId, threadId: f.threadId, role: 'user', source: 'typed', content: 'My handstand has been stuck at 20 seconds for months.', status: 'sent', createdAt: NOW - 2 }),
     assistantMessageId: await ctx.db.insert('reedMessages', { profileId: f.profileId, threadId: f.threadId, role: 'assistant', source: 'system', content: '', status: 'pending', attempt: 1, createdAt: NOW - 1 }),
   }));
+  vi.setSystemTime(NOW);
   await f.t.mutation(internal.reed.completeAssistantMessage, { assistantMessageId, threadId: f.threadId, userMessageId, attempt: 1, content: 'I can\'t see your line from sets. Time a hollow hold for me.', completedAt: NOW, effects: { ...NO_EFFECTS, ...effects }, ...(widget ? { widget } : {}) });
   return { assistantMessageId, message: await f.t.run(ctx => ctx.db.get(assistantMessageId)) };
 }
@@ -95,9 +98,10 @@ test('dismissing a probe keeps the reason as its receipt and records no evidence
   await replyWith(f, { probe: { kind: 'camera_markup', prompt: 'Side-on photo of your handstand: circle where it bends.' } }, { kind: 'probe' });
   await replyWith(f, { probe: { kind: 'choices', prompt: 'Where does it fail?', options: ['Wrists', 'Shoulders'] } }, { kind: 'probe' });
   const [camera, choices] = await probes(f);
+  vi.setSystemTime(NOW + 60_000);
   await f.viewer.mutation(api.reedProbes.dismissProbe, { probeId: camera._id, reason: 'Answered in chat' });
   await f.viewer.mutation(api.reedProbes.dismissProbe, { probeId: choices._id });
-  expect(await f.viewer.query(api.reedProbes.getById, { probeId: camera._id })).toMatchObject({ status: 'dismissed', responseSummary: 'Answered in chat', resolvedAt: NOW });
+  expect(await f.viewer.query(api.reedProbes.getById, { probeId: camera._id })).toMatchObject({ status: 'dismissed', responseSummary: 'Answered in chat', resolvedAt: NOW + 60_000 });
   expect(await f.viewer.query(api.reedProbes.getById, { probeId: choices._id })).toMatchObject({ status: 'dismissed', responseSummary: 'Skipped', options: ['Wrists', 'Shoulders'] });
   expect(await f.t.run(async ctx => (await ctx.db.query('evidence').take(5)).length)).toBe(0);
 });

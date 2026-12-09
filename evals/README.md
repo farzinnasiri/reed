@@ -30,7 +30,7 @@ Each run writes `evals/runs/<time>-<label>/` (gitignored): `summary.json` (total
 
 ## Known differences from the app
 
-- Full-text search is convex-test's, patched (`patches/convex-test@0.0.60.patch`) to rank by BM25 like Convex. The ranking is an approximation and hasn't been compared against a deployment.
+- Full-text search is convex-test's, patched (`patches/convex-test@0.0.76.patch`) to rank by BM25 like Convex. The ranking is an approximation and hasn't been compared against a deployment.
 - The exercise catalogue is the snapshot in `exports/exercise_catalog_live_raw.json`.
 - Between turns of one case, the turn's effects (notes, plans, jobs) are not written back; later turns see the conversation only.
 - Plan and swap checks (`checkPlan`, `checkWorkoutSwap`, `checkJob`) are simplified stand-ins for the real actions.

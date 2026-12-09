@@ -96,8 +96,8 @@ test('effects are saved with the reply, and a stale attempt saves nothing', asyn
 });
 
 test('a job is claimed once, and a run that dies is failed when its lease runs out', async () => {
-  const { t, profileId, threadId } = await fixture();
   vi.setSystemTime(1_000_000);
+  const { t, profileId, threadId } = await fixture();
   const jobId = await t.run(ctx => ctx.db.insert('reedEngineJobs', { profileId, threadId, kind: 'analysis', title: 'Weekday patterns', brief: 'Look at weekdays.', status: 'queued', createdAt: 1, updatedAt: 1 }));
   const claimed = await t.mutation(internal.reedEngineWrites.claimJob, { jobId });
   expect(claimed).toMatchObject({ status: 'running' });
@@ -127,8 +127,8 @@ test('deleting the account deletes what Reed wrote down and his pending work', a
 });
 
 test('notes can become history, short-lived ones end on their own, and recall finds the past', async () => {
-  const { t, viewer, profileId } = await fixture();
   vi.setSystemTime(Date.parse('2026-10-14T10:00:00Z'));
+  const { t, viewer, profileId } = await fixture();
   await t.mutation(internal.reedEngineWrites.applyQuietEffects, { profileId, effects: { ...NO_EFFECTS, notes: [
     note('left-knee', 'Patellar tendon pain in the left knee when running downhill.', 'user'),
     note('trip-lisbon', 'In Lisbon this week, hotel gym only.', 'user', { until: '2026-10-12' }),

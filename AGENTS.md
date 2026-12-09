@@ -128,6 +128,7 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - A table removed from the schema leaves an empty shell on the deployment; the CLI cannot drop it, only the dashboard can.
 - `@convex-dev/migrations` dry runs log whole documents (including message text); summarize, don't paste.
 - `convex-test` omits `contentType` from stored blobs; tests must supply it. The root `tsconfig` excludes `convex/` (generated types); codegen typechecks it.
+- `convex-test` pins `Date.now()` per transaction and, like a deployment, never reads at or before the last commit: under frozen fake timers a handler sees `NOW + 1` once two transactions have committed at `NOW`, and `vi.setSystemTime` to an earlier time is ignored inside handlers. Set the clock before the fixture runs, and move it forward for the action a test asserts the time of.
 
 ### Auth (Clerk)
 - Clerk sign-in can succeed while Convex stays unauthenticated unless the instance has a `convex` JWT template and `CLERK_JWT_ISSUER_DOMAIN` matches. Wait for `useConvexAuth().isAuthenticated` before profile mutations.
@@ -140,7 +141,7 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - Models: see `docs/ai-models.md`. Everything goes through OpenRouter; the voice is Gemini 4 Neon (forbid em dashes), the rest GPT-6.1 Terra. Replies can be content blocks: read them with `textOf`.
 - Talk to Reed without the app: `pnpm exec convex run reedEngineDev:converse '{"email":"...","message":"..."}'`. It writes to that person's chat and memory.
 - Evals: `pnpm run evals` runs the real coach turn against the John and Alex snapshots offline (convex-test, no deployment) and writes `evals/runs/<time>-<label>/`; `--dry-run` needs no key, live runs need `OPENROUTER_API_KEY` in the environment. Compare runs with `pnpm run evals:diff <a> <b>`. See `evals/README.md`.
-- `patches/convex-test@0.0.60.patch` makes convex-test rank full-text search like Convex (BM25); stock convex-test returns matches unranked, so `.take(1)` on a search picks the wrong row. Resolve an exercise name with `findExercise` (ranks exact name, alias, spelling, then what the person logs), never a bare search hit.
+- `patches/convex-test@0.0.76.patch` makes convex-test rank full-text search like Convex (BM25); stock convex-test returns matches unranked, so `.take(1)` on a search picks the wrong row. Resolve an exercise name with `findExercise` (ranks exact name, alias, spelling, then what the person logs), never a bare search hit.
 - Memory lives in `beliefs`, `journeys`, `personModels`, `evidence` and `commitments` (`docs/state-machines.md` §9, §10, §18). Write it only through `convex/beliefs.ts`, `journeys.ts`, `personModels.ts`, `evidence.ts` and `commitments.ts`. A profile may have no `personModels` row yet: reads treat that as an empty picture and writes create it with `ensurePersonModel`. The engine still says "notes"; they are beliefs. `reedJournalEntries` (Reed's daily journal), `reedJourneySnapshots` (the deterministic training profile computed from logs), `profileInsights` (the profile page's text) and `coachingAgreements` (Settings dials with consent) are live features, not legacy memory.
 
 ### Native platform

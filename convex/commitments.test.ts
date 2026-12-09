@@ -9,6 +9,8 @@ import type { CommitmentDraft } from './commitmentValues';
 const modules = import.meta.glob('./**/*.ts');
 // Tuesday 8 December 2026, 10:00 in Rome.
 const NOW = Date.parse('2026-12-08T09:00:00Z');
+// Setup commits a minute earlier: a deployment's clock never reads an instant at or before an earlier commit.
+const SETUP = NOW - 60_000;
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
 afterEach(() => vi.useRealTimers());
@@ -92,8 +94,10 @@ test('at most two active: create and accept both enforce the cap; proposals are 
 });
 
 test('an ended active commitment does not hold a slot: creating resolves it first', async () => {
+  vi.setSystemTime(SETUP);
   const { t, viewer, profileId } = await fixture();
   const ended = await insertRaw(t, profileId, { completedCount: 2 });
+  vi.setSystemTime(NOW);
   await viewer.mutation(api.commitments.createCommitment, { draft: draft({ status: 'active' }) });
   await viewer.mutation(api.commitments.createCommitment, { draft: draft({ status: 'active', title: 'Salsa' }) });
   expect(await row(t, ended)).toMatchObject({ status: 'partly', resolvedBy: 'auto', resolvedAt: NOW });
@@ -112,6 +116,7 @@ test('proposed → active on accept; accepting twice is a no-op; a closed one ca
 });
 
 test('recordProgress counts the dose, logs the local day, and completes on target only when asked', async () => {
+  vi.setSystemTime(SETUP);
   const { t, viewer } = await fixture();
   const id = await viewer.mutation(api.commitments.createCommitment, { draft: draft({ status: 'active', targetCount: 3 }) });
   expect(await viewer.mutation(api.commitments.recordProgress, { commitmentId: id, note: ' felt solid ' })).toEqual({ completedCount: 1, status: 'active' });
@@ -119,6 +124,7 @@ test('recordProgress counts the dose, logs the local day, and completes on targe
   expect((await row(t, id))?.log).toEqual([{ on: '2026-12-08', kind: 'progress', count: 1, note: 'felt solid' }, { on: '2026-12-08', kind: 'progress', count: 2 }]);
   await expect(viewer.mutation(api.commitments.recordProgress, { commitmentId: id, delta: 0 })).rejects.toThrow(/Progress must be a whole number/);
   await expect(viewer.mutation(api.commitments.recordProgress, { commitmentId: id, delta: 21 })).rejects.toThrow(/Progress/);
+  vi.setSystemTime(NOW);
   expect(await viewer.mutation(api.commitments.recordProgress, { commitmentId: id, completeIfTargetMet: true })).toEqual({ completedCount: 4, status: 'completed' });
   expect(await row(t, id)).toMatchObject({ status: 'completed', resolvedBy: 'person', resolvedAt: NOW, resolutionSummary: 'Finished "Handstand block": 4 of 3.' });
   await expect(viewer.mutation(api.commitments.recordProgress, { commitmentId: id })).rejects.toThrow(/not running/);
@@ -241,6 +247,7 @@ async function replyWith(t: T, profileId: Id<'profiles'>, effects: Record<string
       assistantMessageId: await ctx.db.insert('reedMessages', { profileId, threadId, role: 'assistant', source: 'system', content: '', status: 'pending', attempt: 1, createdAt: NOW - 1 }),
     };
   });
+  vi.setSystemTime(NOW);
   const saved = await t.mutation(internal.reed.completeAssistantMessage, { ...ids, attempt: 1, content: 'Two weeks, eight short sessions. Tap Start if it fits.', completedAt: NOW, effects: { ...NO_EFFECTS, ...effects }, ...(widget ? { widget } : {}) });
   return { saved, message: await t.run(ctx => ctx.db.get(ids.assistantMessageId)) };
 }
@@ -251,6 +258,7 @@ const engineDraft = (overrides: Partial<CommitmentDraft> = {}) => {
 };
 
 test('a commitment Reed proposes is saved as proposed with the reply, and the card points at it', async () => {
+  vi.setSystemTime(SETUP);
   const { t, profileId, viewer } = await fixture();
   const { message, saved } = await replyWith(t, profileId, { commitment: engineDraft({ status: 'active' }) }, { kind: 'commitment' });
   const rows = await t.run(ctx => ctx.db.query('commitments').take(5));

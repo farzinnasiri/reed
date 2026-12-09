@@ -16,7 +16,7 @@ import type { PersonaSnapshot } from './types';
 // the app would produce for the same data. Nothing here talks to a deployment.
 //
 // Known differences from a deployment: full-text search is an approximation of Convex's BM25
-// ranking (patches/convex-test@0.0.60.patch; plain convex-test returns matches unranked), and
+// ranking (patches/convex-test@0.0.76.patch; plain convex-test returns matches unranked), and
 // the exercise catalogue is the snapshot in exports/exercise_catalog_live_raw.json.
 
 type Backend = ReturnType<typeof convexTest>;
