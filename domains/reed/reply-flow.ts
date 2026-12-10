@@ -14,11 +14,13 @@ export function replyStageOf(row: PendingReplyRow): ReplyStage {
 /**
  * The status line beside Reed while a reply is pending. Every word is true: "Looking at your
  * squat" comes from the tool that is actually running, and nothing estimates progress or time.
+ * A reply running as Thinking (chosen, or escalated by Reed) says "Thinking it through" where a
+ * Fast one says "Thinking"; escalating also shows it as the label of the step that asked for it.
  */
-export function replyStageLabel(stage: ReplyStage, activity?: string | null): string {
-  if (stage === 'looking') return activity?.trim() || 'Looking into it';
+export function replyStageLabel(stage: ReplyStage, activity?: string | null, thinking = false): string {
+  if (stage === 'looking') return activity?.trim() || (thinking ? 'Thinking it through' : 'Looking into it');
   if (stage === 'writing') return 'Writing';
-  if (stage === 'reading') return 'Thinking';
+  if (stage === 'reading') return thinking ? 'Thinking it through' : 'Thinking';
   return 'Reading';
 }
 

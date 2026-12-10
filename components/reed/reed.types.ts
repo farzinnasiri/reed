@@ -76,6 +76,8 @@ export type ReedMessage = {
   /** While pending: how far the reply has got, and what Reed is doing (docs/state-machines.md §4). */
   replyStage?: Doc<'reedMessages'>['replyStage'];
   replyActivity?: string;
+  /** A reply running as Thinking: chosen with the composer's switch, or escalated by Reed's own thinking. */
+  replyThinking?: boolean;
   /** A holding line or a later bubble names the reply it belongs to (its server id). */
   replyOf?: string;
   /** A second or third bubble of a sent reply. */
@@ -99,6 +101,8 @@ export type ReplyStatus = {
   stage: import('@/domains/reed/reply-flow').ReplyStage;
   activity: string | null;
   recovery: Doc<'reedMessages'>['replyRecovery'] | null;
+  /** The reply runs as Thinking (chosen or escalated); the stage line says so. */
+  thinking: boolean;
 };
 
 export type VoiceComposerState = Partial<import('@/lib/speech/use-speech-draft').SpeechDraftState> & {

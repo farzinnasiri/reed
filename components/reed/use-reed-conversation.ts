@@ -11,6 +11,8 @@ import type { ReedMessageContext } from '@/convex/reedSessionContext';
 import { markBubbles, replyStageOf } from '@/domains/reed/reply-flow';
 import type { ComposerSource, ReedMessage, ReplyStatus } from './reed.types';
 import { useBubblePacing } from './thread/use-bubble-pacing';
+import { replyModeStore } from './use-reply-mode';
+import type { ReplyMode } from '@/domains/reed/reply-mode';
 
 import { useReedHistory, type ServerReedMessage } from './use-reed-history';
 
@@ -34,7 +36,7 @@ export function useReedConversation() {
   const retryReedAssistantMessage = useMutation(api.reed.retryAssistantMessage);
   const [optimisticMessages, setOptimisticMessages] = useState<ReedMessage[]>([]);
   const connection = useConvexConnectionState();
-  const attempts = useRef(new Map<string, { text: string; source: ComposerSource; attachments: Array<{ storageId: Id<'_storage'> }>; createdAt: number; context?: ReedMessageContext }>());
+  const attempts = useRef(new Map<string, { text: string; source: ComposerSource; attachments: Array<{ storageId: Id<'_storage'> }>; createdAt: number; context?: ReedMessageContext; replyMode: ReplyMode }>());
 
 
   const persistedMessages = useMemo<ReedMessage[]>(() => {
@@ -66,6 +68,7 @@ export function useReedConversation() {
         replyRecovery: message.replyRecovery,
         replyStage: message.replyStage,
         replyActivity: message.replyActivity,
+        replyThinking: message.replyMode === 'thinking' || message.replyEscalated === true,
         replyOf: message.replyOf,
         role: message.role,
         reaction: message.reaction,
@@ -109,9 +112,10 @@ export function useReedConversation() {
   const replyStage = pendingReply ? replyStageOf(pendingReply) : paced.holding ? 'writing' : sending ? 'received' : null;
   const replyActivity = pendingReply?.replyActivity ?? null;
   const replyRecovery = pendingReply?.replyRecovery ?? null;
+  const replyThinking = pendingReply?.replyThinking ?? false;
   const reply = useMemo<ReplyStatus | null>(
-    () => (replyStage ? { stage: replyStage, activity: replyActivity, recovery: replyRecovery } : null),
-    [replyActivity, replyRecovery, replyStage],
+    () => (replyStage ? { stage: replyStage, activity: replyActivity, recovery: replyRecovery, thinking: replyThinking } : null),
+    [replyActivity, replyRecovery, replyStage, replyThinking],
   );
 
   const [previousFetchedMessages, setPreviousFetchedMessages] = useState(fetchedMessages);
@@ -132,7 +136,7 @@ export function useReedConversation() {
     });
     void sendReedMessage({
       clientNonce: nonce, clientNow: Date.now(), clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      content: attempt.text, attachments: attempt.attachments, source: attempt.source, ...(attempt.context ? { context: attempt.context } : {}),
+      content: attempt.text, attachments: attempt.attachments, source: attempt.source, replyMode: attempt.replyMode, ...(attempt.context ? { context: attempt.context } : {}),
     }).then(() => {
       event.end({ 'send.step': 'saved' });
       attempts.current.delete(nonce);
@@ -154,7 +158,8 @@ export function useReedConversation() {
     if (!text && attachments.length === 0) return false;
     const now = Date.now();
     const nonce = `${now}-${Math.random().toString(36).slice(2)}`;
-    attempts.current.set(nonce, { text, source, attachments, createdAt: now, context });
+    // The mode is read as the message goes out; a resend of this message keeps it.
+    attempts.current.set(nonce, { text, source, attachments, createdAt: now, context, replyMode: replyModeStore.snapshot() });
     setOptimisticMessages(current => current.concat({
       createdAt: now, id: `optimistic-user-${nonce}`, role: 'user', source, status: 'pending',
       text: text || `Attached ${attachments.length} image${attachments.length === 1 ? '' : 's'}`,

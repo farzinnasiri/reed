@@ -17,6 +17,7 @@ import { styles } from './reed.styles';
 import type { ReedDraftAttachment, VoiceComposerState } from './reed.types';
 import { ComposerHalo } from './presence/composer-halo';
 import { ActionGlyph, FOLD_TIMER_WIDTH, FoldStrokes, KeyboardGlyph, PendingRing, useFoldGeometry } from './voice-fold';
+import { useReplyMode } from './use-reply-mode';
 
 import { composerTextHeight } from './composer-layout';
 import type { ComposerLayout } from './use-composer-layout';
@@ -298,6 +299,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
             <Animated.View style={plusStyle}><Ionicons color={String(theme.colors.inkSecondary)} name="add" size={22} /></Animated.View>
           </Pressable>
         )}
+        {expanded ? <ReplyModeToggle /> : null}
         </Animated.View>
         <Animated.View
           style={[styles.composerInputFrame, { minHeight: expanded ? 0 : metrics.control, height: restingDraft ? previewHeight : Platform.OS === 'web' ? (expanded ? inputHeight : Math.max(metrics.control, inputHeight)) : undefined }, expanded && { paddingHorizontal: theme.spacing.xs }]}
@@ -381,6 +383,34 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
       </View>
     </Animated.View>
     </View>
+  );
+}
+
+/**
+ * Fast or Thinking, as one quiet word in the open editor's toolbar. Tapping switches; the choice
+ * stays on this device and applies to the next message that starts a reply. Thinking reads in
+ * accent ink.
+ */
+function ReplyModeToggle() {
+  const { theme } = useReedTheme();
+  const { mode, setMode } = useReplyMode();
+  const thinking = mode === 'thinking';
+  return (
+    <HapticPressable
+      accessibilityRole="switch"
+      accessibilityLabel="Thinking mode"
+      accessibilityHint={thinking ? 'Reed takes longer and thinks harder before he replies.' : 'Reed replies quickly, and takes longer on his own when a question needs it.'}
+      accessibilityState={{ checked: thinking }}
+      hapticValue={thinking}
+      hitSlop={4}
+      onPressIn={retainComposerFocus}
+      onPress={() => setMode(thinking ? 'fast' : 'thinking')}
+      style={({ pressed }) => [styles.composerModeToggle, getTapScaleStyle(pressed)]}
+    >
+      <ReedText variant="caption" style={{ color: String(thinking ? theme.colors.accentInk : theme.colors.inkMuted) }}>
+        {thinking ? 'Thinking' : 'Fast'}
+      </ReedText>
+    </HapticPressable>
   );
 }
 

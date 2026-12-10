@@ -19,11 +19,13 @@ export const REED_RECOVERY_LINES = [
  * reported model failure switches at once to the rotating recovery lines. Hidden surfaces stop
  * scheduling; completion hides the line immediately.
  */
-export function usePendingPresence({ active, pending, stage, activity, recovering = false, transcribing }: {
+export function usePendingPresence({ active, pending, stage, activity, thinking = false, recovering = false, transcribing }: {
   active: boolean;
   pending: boolean;
   stage: ReplyStage;
   activity?: string | null;
+  /** The reply runs as Thinking (docs/state-machines.md §4). */
+  thinking?: boolean;
   recovering?: boolean;
   transcribing: boolean;
 }): { hint: string | null; expression: MascotExpression } {
@@ -67,6 +69,6 @@ export function usePendingPresence({ active, pending, stage, activity, recoverin
   const hint = !visible ? null
     : kind === 'transcribing' ? 'Transcribing'
       : kind === 'recovery' ? REED_RECOVERY_LINES[(tick.offset + step) % REED_RECOVERY_LINES.length]
-        : replyStageLabel(stage, activity);
+        : replyStageLabel(stage, activity, thinking);
   return { hint, expression: pending && !transcribing && !recovering ? replyStageExpression(stage) : 'thinking' };
 }

@@ -43,7 +43,7 @@ export function useReedPresence(input: PresenceInput) {
   const sharedState = useSharedValue(state);
   const wordAt = useSharedValue(0);
   const receivedAt = useSharedValue(0);
-  const pendingPresence = usePendingPresence({ active, pending: isReplyPending, stage: input.reply?.stage ?? 'received', activity: input.reply?.activity, recovering: Boolean(input.reply?.recovery), transcribing: input.voiceStatus === 'transcribing' });
+  const pendingPresence = usePendingPresence({ active, pending: isReplyPending, stage: input.reply?.stage ?? 'received', activity: input.reply?.activity, thinking: input.reply?.thinking, recovering: Boolean(input.reply?.recovery), transcribing: input.voiceStatus === 'transcribing' });
   const mascot = useMascot(state === 'thinking' ? pendingPresence.expression : presenceExpressions[state], { enabled: active });
   const { act, lookAt, play, react } = mascot;
 

@@ -1,5 +1,5 @@
 import { Platform, StyleSheet, type TextStyle } from 'react-native';
-import { reedRadii } from '@/design/system';
+import { reedRadii, reedTheme } from '@/design/system';
 
 export const styles = StyleSheet.create({
   stage: {
@@ -112,6 +112,14 @@ export const styles = StyleSheet.create({
     height: 40,
     justifyContent: 'center',
     width: 40,
+  },
+  // The Fast/Thinking word beside +: a 40px-tall target, no fill or outline.
+  composerModeToggle: {
+    alignItems: 'center',
+    borderRadius: reedRadii.pill,
+    height: 40,
+    justifyContent: 'center',
+    paddingHorizontal: reedTheme.spacing.xs,
   },
   composerVoiceButtonActive: {
     paddingHorizontal: 10,
