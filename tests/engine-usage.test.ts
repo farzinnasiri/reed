@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AIMessage } from '@langchain/core/messages';
-import { cacheHitRate, readUsage, roleOfSpan, totalUsage, UsageMeter } from '../reed-engine/tracing/usage';
+import { cacheHitRate, modelsUsed, readUsage, roleOfSpan, totalUsage, UsageMeter } from '../reed-engine/tracing/usage';
 import { estimateCost } from '../evals/tracer';
 import { summarize, turnPhases } from '../evals/report';
 import type { CaseResult, TurnRecordOut } from '../evals/types';
@@ -60,4 +60,22 @@ test('phases use recorded timings, and fall back to call latency for older runs'
   assert.equal(totals.tokens?.thinker.cacheHitRate, 0.9);
   assert.equal(totals.tokens?.voice.cacheHitRate, 0);
   assert.equal(summarize([result([legacy])]).tokens?.all.cacheHitRate, null, 'unknown for runs without cache counts');
+});
+
+test('models used names who answered the thinker and voice, and flags a backup', () => {
+  const primaries = { thinker: ['openai/gpt-6.1-terra'], voice: ['google/gemini-4-hydrogen'] };
+  const normal = modelsUsed([
+    { role: 'thinker', model: 'openai/gpt-6.1-terra-20261201' },
+    { role: 'thinker', model: 'openai/gpt-6.1-terra-20261201' },
+    { role: 'holding', model: 'google/gemini-4-hydrogen' },
+    { role: 'voice', model: 'google/gemini-4-hydrogen' },
+  ], primaries);
+  assert.deepEqual(normal, { thinker: ['openai/gpt-6.1-terra-20261201'], voice: ['google/gemini-4-hydrogen'], backupUsed: false, failedCalls: 0 });
+
+  const fellBack = modelsUsed([
+    { role: 'thinker', model: 'openai/gpt-6.1-terra' },
+    { role: 'voice', model: null, error: 'timeout' },
+    { role: 'voice', model: 'google/gemini-4-neon' },
+  ], primaries);
+  assert.deepEqual(fellBack, { thinker: ['openai/gpt-6.1-terra'], voice: ['google/gemini-4-neon'], backupUsed: true, failedCalls: 1 });
 });

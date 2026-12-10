@@ -274,6 +274,18 @@ export type TurnResult = {
   timings?: TurnTimings;
   /** Replies to the person only: the mode it started in, and why it escalated to Thinking, if it did. */
   thinking?: { mode: ReplyMode; escalatedFor: string | null };
+  /** Replies to the person only: which models answered the thinker and voice, for dev checks. */
+  models?: ModelsUsed;
+};
+
+/** Which models actually answered a turn's thinker and voice calls, and whether a backup stepped in. */
+export type ModelsUsed = {
+  thinker: string[];
+  voice: string[];
+  /** A thinker or voice call was answered by a model other than that role's primary. */
+  backupUsed: boolean;
+  /** Thinker or voice calls that failed (and were retried or handed to the backup). */
+  failedCalls: number;
 };
 
 /** Where a reply's time went, in ms from the start of the engine run. */

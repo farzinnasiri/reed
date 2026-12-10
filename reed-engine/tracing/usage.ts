@@ -1,5 +1,6 @@
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { LLMResult } from '@langchain/core/outputs';
+import type { ModelsUsed } from '../core/types';
 import type { EngineTracer } from './tracer';
 
 // What each model call cost in tokens and time, read the same way for traces and evals.
@@ -89,6 +90,24 @@ export function totalUsage(calls: readonly Omit<MeteredCall, 'model'>[]): UsageT
 /** Share of prompt tokens served from cache, 0 to 1; null with no prompt tokens. */
 export function cacheHitRate(totals: Pick<UsageTotals, 'inputTokens' | 'cachedInputTokens'>) {
   return totals.inputTokens ? totals.cachedInputTokens / totals.inputTokens : null;
+}
+
+/**
+ * Reads the meter against the primaries the turn planned to use (a Fast turn that escalated
+ * planned two thinkers). Providers may answer with a dated variant of the name, so a model
+ * that starts with a primary's name counts as that primary. Unreported models are left out.
+ */
+export function modelsUsed(calls: readonly Pick<MeteredCall, 'role' | 'model' | 'error'>[], primaries: { thinker: string[]; voice: string[] }): ModelsUsed {
+  const answered = (role: 'thinker' | 'voice') => [...new Set(calls.filter(call => call.role === role && !call.error && call.model).map(call => call.model!))];
+  const isPrimary = (model: string, role: 'thinker' | 'voice') => primaries[role].some(primary => model === primary || model.startsWith(primary));
+  const thinker = answered('thinker');
+  const voice = answered('voice');
+  return {
+    thinker,
+    voice,
+    backupUsed: thinker.some(model => !isPrimary(model, 'thinker')) || voice.some(model => !isPrimary(model, 'voice')),
+    failedCalls: calls.filter(call => (call.role === 'thinker' || call.role === 'voice') && call.error).length,
+  };
 }
 
 /** Collects every model call of one turn, so the turn event can say what it cost and how long. */

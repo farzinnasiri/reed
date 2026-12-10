@@ -13,7 +13,7 @@ import { renderMoment, renderPerson, withMoment } from '../prompts/context';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
 import { singleCoachPrompt, thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
 import type { EngineTracer } from '../tracing/tracer';
-import { cacheHitRate, meteredTracer, totalUsage, UsageMeter } from '../tracing/usage';
+import { cacheHitRate, meteredTracer, modelsUsed, totalUsage, UsageMeter } from '../tracing/usage';
 import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
 import { contextTool, memoryTools } from '../tools/memory';
@@ -300,7 +300,12 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
   const thinking = { mode: replyMode, escalatedFor: escalation?.reason ?? null };
-  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking };
+  // The primaries this turn meant to use; anything else that answered was a backup.
+  const answeredBy = modelsUsed(meter.calls, {
+    thinker: [models.thinker.primary.model, ...(escalation?.escalated ? [thinkingModels.thinker.primary.model] : [])],
+    voice: [...(mode === 'single' ? [models.voice.primary.model] : []), voiceModels().primary.model],
+  });
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy };
 }
 
 /**
