@@ -203,6 +203,11 @@ export type TurnContext = {
   recentMessages: ConversationMessage[];
   /** Plain sentences about their current rhythm (streaks, gaps), computed from their logs. */
   momentum: string[];
+  /**
+   * Plain sentences about their state: load lately against their usual, what they told you or
+   * noted about pain, sleep, illness or travel, bodyweight direction (reed-engine/analysis/state.ts).
+   */
+  state: string[];
   agreement: CoachingAgreement;
   /** Reactions they left lately on older messages that are no longer in `recentMessages`. */
   olderReactions: Array<{ reaction: string; excerpt: string }>;

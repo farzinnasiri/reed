@@ -239,7 +239,7 @@ At most one `personModels` row per profile, created empty (`summary: ''`, `sourc
 
 | — | `active` (kind `probe`) | The person answered an open probe | `answerProbe` via `insertProbeEvidence` |
 
-`active` and `corrected` activity evidence (kind `activity`) counts as active days and load (consistency, weekly load, momentum, summaries); `probe` evidence never does. `removed` is terminal and counts for nothing. A reply's `activity_evidence` card lists only evidence saved in that same mutation; with none saved, the card is dropped.
+`active` and `corrected` activity evidence (kind `activity`) counts as active days and load (consistency, weekly load, momentum, the moment's state summary, summaries); `probe` evidence never does. `removed` is terminal and counts for nothing. A reply's `activity_evidence` card lists only evidence saved in that same mutation; with none saved, the card is dropped.
 
 ### Probes
 

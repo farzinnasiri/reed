@@ -108,7 +108,7 @@ when a turn runs long.
 | `models/` | Model creation per provider, the role → model map, and resilience (retries with exponential backoff and jitter, then a backup model, before the person sees an error). |
 | `tracing/` | PostHog LLM tracing. One tracer per unit of work; every model and tool call lands under one trace. |
 | `tools/` | What the thinker can do. Data tools are read-only and bounded. Memory, proposal, bodyweight, activity, probe and job tools only record into the turn (`TurnRecord`); proposals are checked by the host first and still need the person's tap. |
-| `analysis/` | Deterministic analyses (weekly load, session times, set-order intensity, consistency). Numbers are computed in code, never estimated by a model. |
+| `analysis/` | Deterministic analyses (weekly load, session times, set-order intensity, consistency). Numbers are computed in code, never estimated by a model. `momentum.ts` and `state.ts` write the moment's rhythm and state lines every turn: days since, load in the last 7 and 28 days against their own usual (by body region when it shifted), whether they are already resting, recent notes and told activities about pain, sleep, illness, stress, travel or food, and bodyweight direction. The data is gathered in `convex/reedEngineData.ts` (`readState`); a line appears only when the data says something. |
 | `ui/` | Generated UI. The model writes OpenUI Lang; `catalog.ts` parses and validates it into the `ReedUi` tree in `types.ts`, which the app renders with its own components. |
 | `prompts/` | Thin prompts per part (thinker, voice) and the rendered context. Behaviour should come from the character, not from rules added here. |
 | `agents/` | The thinker loop, the voice, and the subagents. |
@@ -163,7 +163,7 @@ is told about, and the time he has, differ.
 
 Most stable first, so the cached prefix is as long as possible: the soul and role instructions
 (the same for everyone), the skills index, then the person (agreement, picture, notes, journeys,
-journal), then the conversation, and the moment (time, gap, momentum, app state, photos) last,
+journal), then the conversation, and the moment (time, gap, rhythm and state, app state, photos) last,
 inside the final message. History carries a day heading and a time on every message.
 
 What keeps the prefix the same from one turn to the next:

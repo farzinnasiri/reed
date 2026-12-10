@@ -7,7 +7,7 @@ import { agreementSection } from './agreement';
 // Renders the facts of a turn as plain text, in two parts, ordered for prompt caching:
 // - the person: who they are, how they want to be coached, what Reed knows. Changes a few
 //   times a day at most, so it sits in the system prompt behind the soul and caches.
-// - the moment: the time, the gap since they last spoke, momentum, what the app shows. Changes
+// - the moment: the time, the gap since they last spoke, rhythm and state, what the app shows. Changes
 //   every turn, so it goes at the very end, in the last message.
 
 const KIND_ORDER: MemoryNote['kind'][] = ['coaching_style', 'health', 'commitment', 'preference', 'fact', 'observation'];
@@ -131,7 +131,8 @@ export function renderMoment(context: TurnContext) {
     `It is ${formatLocalDateTime(now, zone)} for them, ${partOfDay(localHour(now, zone))}. Today is ${isoLocalDate(now, zone)}; use this for date ranges.`,
     continuity(context),
   ];
-  if (context.momentum.length) lines.push('', 'Their training rhythm:', ...context.momentum.map(line => `- ${line}`));
+  const where = [...context.momentum, ...context.state];
+  if (where.length) lines.push('', 'Their training rhythm and state (from their logs, what they told you and their weigh-ins):', ...where.map(line => `- ${line}`));
   lines.push('', `App right now: ${context.appState}`);
   if (context.timeline.length) {
     lines.push('Recent app activity:');

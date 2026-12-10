@@ -3,7 +3,7 @@ import { internalQuery, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { localDayNumber, normalizeTimeZone, getLocalParts } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
-import { getActiveThread, isInternalArtifactMessage, loadRecentAppTimeline, photoLines, toEngineMessage } from './reed';
+import { getActiveThread, isInternalArtifactMessage, loadRecentAppTimeline, photoLines, TIMELINE_ENDED_SESSIONS, toEngineMessage } from './reed';
 import { resolveReedTimeRange, type ResolvedReedTimeRange } from './reedContextTime';
 import {
   bodyweightTrendContext,
@@ -18,6 +18,7 @@ import { calculatePersonalRecords, calculateRecordHighlights } from '../domains/
 import type { RecipeKey } from '../domains/workout/recipes';
 import { consistency, exerciseFrequency, intensityBySetOrder, sessionTimes, weeklyLoad, type AnalysisSession, type AnalysisSet } from '../reed-engine/analysis/training';
 import { momentumLines } from '../reed-engine/analysis/momentum';
+import { regionOfMuscles, stateLines, STATE_WINDOW_DAYS } from '../reed-engine/analysis/state';
 import { DEFAULT_AGREEMENT } from '../reed-engine/prompts/agreement';
 import type { CoachingAgreement, PersonMemory } from '../reed-engine/core/types';
 import { MAX_ACTIVE_COMMITMENTS, RECENTLY_RESOLVED_DAYS, type CommitmentRecord } from '../reed-engine/commitments';
@@ -425,12 +426,12 @@ export const recall = internalQuery({
   },
 });
 
-/** What a reply needs besides the conversation: memory, rhythm and how they want to be coached. */
+/** What a reply needs besides the conversation: memory, rhythm, state and how they want to be coached. */
 export const loadTurnExtras = internalQuery({
   args: { profileId: v.id('profiles'), now: v.number() },
   handler: async (ctx, { profileId, now }) => {
-    const [memory, momentum, agreement] = await Promise.all([readMemory(ctx, profileId, now), readMomentum(ctx, profileId, now), readAgreement(ctx, profileId)]);
-    return { memory, momentum, agreement };
+    const [memory, { momentum, state }, agreement] = await Promise.all([readMemory(ctx, profileId, now), readState(ctx, profileId, now), readAgreement(ctx, profileId)]);
+    return { memory, momentum, state, agreement };
   },
 });
 
@@ -439,18 +440,58 @@ export const loadMemory = internalQuery({
   handler: async (ctx, { profileId, now }) => await readMemory(ctx, profileId, now ?? Date.now()),
 });
 
-/** Their current rhythm, from the days they trained in the last twelve weeks. */
-export async function readMomentum(ctx: QueryCtx, profileId: Id<'profiles'>, now: number) {
+/** Sets read for the state summary; a heavier twelve weeks than this leaves the oldest sets uncounted. */
+const MAX_STATE_SETS = 3_000;
+/** A workout longer than this was most likely left running; its time is not counted. */
+const MAX_COUNTED_WORKOUT_MINUTES = 360;
+
+/**
+ * Their rhythm (days since, weekly average, gaps, streaks) and their state (load against their
+ * usual, what they said lately, bodyweight direction), from the last twelve weeks of logs, the
+ * activities they told Reed about, and weigh-ins. Bounded reads, no model calls.
+ */
+export async function readState(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<{ momentum: string[]; state: string[] }> {
   const zone = normalizeTimeZone(await loadProfileTimeZone(ctx, profileId));
-  const from = now - 84 * 86_400_000;
-  const [sessions, quickLogs, activities] = await Promise.all([
-    ctx.db.query('liveSessions').withIndex('by_profile_id_and_status_and_started_at', q => q.eq('profileId', profileId).eq('status', 'ended').gte('startedAt', from)).take(300),
-    ctx.db.query('activityLogs').withIndex('by_profile_id_and_source_and_logged_at', q => q.eq('profileId', profileId).eq('source', 'quick_log').gte('loggedAt', from)).take(500),
+  const from = now - STATE_WINDOW_DAYS * 86_400_000;
+  const [sessions, active, logs, activities, weights, older] = await Promise.all([
+    ctx.db.query('liveSessions').withIndex('by_profile_id_and_status_and_started_at', q => q.eq('profileId', profileId).eq('status', 'ended').gte('startedAt', from).lte('startedAt', now)).order('desc').take(300),
+    ctx.db.query('liveSessions').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).first(),
+    ctx.db.query('activityLogs').withIndex('by_profile_id_and_logged_at', q => q.eq('profileId', profileId).gte('loggedAt', from).lte('loggedAt', now)).order('desc').take(MAX_STATE_SETS),
     loadActivityEvidence(ctx, profileId, from, now),
+    ctx.db.query('bodyMeasurements').withIndex('by_profile_id_and_metric_key_and_observed_at', q => q.eq('profileId', profileId).eq('metricKey', 'body_weight').gte('observedAt', from).lte('observedAt', now)).take(200),
+    ctx.db.query('activityLogs').withIndex('by_profile_id_and_logged_at', q => q.eq('profileId', profileId).lt('loggedAt', from)).first(),
   ]);
-  // A wakeboarding afternoon they told Reed about is an active day like a logged session.
-  const days = [...sessions.map(session => localDayNumber(session.startedAt, zone)), ...quickLogs.map(log => localDayNumber(log.loggedAt, zone)), ...activities.map(activity => localDayNumber(activity.observedAt, zone))];
-  return momentumLines(days, localDayNumber(now, zone));
+  const day = (timestamp: number) => localDayNumber(timestamp, zone);
+  const today = day(now);
+  const catalog = await Promise.all([...new Set(logs.map(log => log.exerciseCatalogId))].map(id => ctx.db.get(id)));
+  const regions = new Map(catalog.flatMap(row => row ? [[row._id, regionOfMuscles(row.mainMuscleGroups)] as const] : []));
+  const working = logs.filter(log => !log.warmup);
+  const minutesOf = (session: Doc<'liveSessions'>) => {
+    const minutes = session.endedAt ? sessionDurationSeconds(session, session.endedAt) / 60 : 0;
+    return minutes > 0 && minutes <= MAX_COUNTED_WORKOUT_MINUTES ? minutes : null;
+  };
+  // The newest workouts' notes are in the app timeline already.
+  const shownInTimeline = new Set(sessions.slice(0, TIMELINE_ENDED_SESSIONS).map(session => session._id));
+
+  // A wakeboarding afternoon they told Reed about is an active day like a logged session, and a
+  // workout in progress counts as today even before its first set.
+  const activeDays = [
+    ...sessions.map(session => day(session.startedAt)),
+    ...(active ? [day(active.startedAt)] : []),
+    ...logs.filter(log => log.source === 'quick_log').map(log => day(log.loggedAt)),
+    ...activities.map(activity => day(activity.observedAt)),
+  ];
+  const state = stateLines({
+    today,
+    workouts: [...sessions.map(session => ({ day: day(session.startedAt), minutes: minutesOf(session) })), ...(active ? [{ day: day(active.startedAt), minutes: null }] : [])],
+    sets: working.map(log => ({ day: day(log.loggedAt), region: regions.get(log.exerciseCatalogId) ?? null })),
+    setsCompleteFrom: logs.length < MAX_STATE_SETS ? day(from) : day(logs.at(-1)!.loggedAt) + 1,
+    loggedBefore: older !== null,
+    activities: activities.map(activity => ({ day: day(activity.observedAt), title: activity.title, minutes: activity.durationMinutes ?? null, load: activity.perceivedLoad ?? null, regions: activity.bodyRegions, summary: activity.summary })),
+    workoutNotes: sessions.flatMap(session => session.userNotes?.trim() && !shownInTimeline.has(session._id) ? [{ day: day(session.startedAt), text: session.userNotes }] : []),
+    weights: weights.filter(point => point.unit === 'kg').map(point => ({ day: day(point.observedAt), kg: point.value })),
+  });
+  return { momentum: momentumLines(activeDays, today), state };
 }
 
 /** How they asked to be coached. Before they set it, onboarding's push answer seeds it. */
@@ -478,7 +519,7 @@ export const loadPersonContext = internalQuery({
       : [];
     const journey = await ctx.db.query('reedJourneySnapshots').withIndex('by_profile_id_and_created_at', q => q.eq('profileId', profileId)).order('desc').first();
     const timeline = await loadRecentAppTimeline(ctx, profileId, now);
-    const [momentum, agreement] = await Promise.all([readMomentum(ctx, profileId, now), readAgreement(ctx, profileId)]);
+    const [{ momentum, state }, agreement] = await Promise.all([readState(ctx, profileId, now), readAgreement(ctx, profileId)]);
     const presets = await ctx.db.query('quickLogPresets').withIndex('by_enabled_and_sort_order', q => q.eq('isEnabled', true)).take(30);
     return {
       profileId,
@@ -492,6 +533,7 @@ export const loadPersonContext = internalQuery({
       timeline: timeline.events,
       widgetChoices: { sessions: timeline.widgetSessions, presets: presets.map(preset => ({ key: preset.key, label: preset.label })) },
       momentum,
+      state,
       agreement,
     };
   },

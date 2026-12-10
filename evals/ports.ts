@@ -73,6 +73,7 @@ export async function evalContext(backend: PersonaBackend, evalCase: Pick<EvalCa
     recentMessages,
     olderReactions: [],
     momentum: person.momentum,
+    state: person.state,
     agreement: { ...person.agreement, ...evalCase.agreement },
     workoutContext: null,
     images: [],

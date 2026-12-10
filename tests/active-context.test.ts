@@ -110,6 +110,7 @@ const context: TurnContext = {
   person: { displayName: 'Sam', timeZone: 'UTC', trainingProfile: null },
   memory: { mentalModel: null, mentalModelUpdatedOn: null, mentalModelRevisions: 0, journeys: [], notes: [], pastNoteCount: 0, journal: [] },
   momentum: [],
+  state: [],
   agreement: { push: 1, language: 'clean', depth: 1, warmth: 1, checkIns: 1, ownWords: null, setByPerson: false },
   appState: 'Chat open.',
   timeline: [],

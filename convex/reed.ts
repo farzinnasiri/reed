@@ -1061,6 +1061,9 @@ async function loadImageObservations(ctx: QueryCtx, messageId: Id<'reedMessages'
   return observations;
 }
 
+/** How many ended workouts the app timeline shows, with their notes; the state summary skips their notes. */
+export const TIMELINE_ENDED_SESSIONS = 3;
+
 export async function loadRecentAppTimeline(ctx: QueryCtx, profileId: Id<'profiles'>, now: number): Promise<{
   currentState: string;
   events: ReedAppTimelineEvent[];
@@ -1075,7 +1078,7 @@ export async function loadRecentAppTimeline(ctx: QueryCtx, profileId: Id<'profil
     .query('liveSessions')
     .withIndex('by_profile_id_and_status_and_started_at', q => q.eq('profileId', profileId).eq('status', 'ended'))
     .order('desc')
-    .take(3);
+    .take(TIMELINE_ENDED_SESSIONS);
 
   if (activeSession) {
     const activeSummary = await summarizeSessionForTimeline(ctx, activeSession);

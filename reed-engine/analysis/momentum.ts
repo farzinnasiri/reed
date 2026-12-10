@@ -40,8 +40,6 @@ export function momentumLines(activeDays: number[], today: number): string[] {
   let streak = 1;
   for (let index = days.length - 1; index > 0 && days[index] - days[index - 1] === 1; index -= 1) streak += 1;
   if (streak >= 3 && since <= 1) lines.push(`${streak} days in a row with training.`);
-
-  const recentWeeks = previous.slice(0, 2);
-  if (recentWeeks.every(count => count === 0) && now === 0 && average > 0) lines.push('Nothing logged in the last two weeks.');
+  // A long stretch with nothing is said by the state summary (analysis/state.ts), as resting.
   return lines;
 }

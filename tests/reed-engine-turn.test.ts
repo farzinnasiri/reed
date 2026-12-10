@@ -54,6 +54,7 @@ const context: TurnContext = {
   person: { displayName: 'Sam', timeZone: 'UTC', trainingProfile: null },
   memory: { mentalModel: null, mentalModelUpdatedOn: null, mentalModelRevisions: 0, journeys: [], notes: [], pastNoteCount: 0, journal: [{ day: '2026-10-12', weekday: 'Monday', text: 'Talked about his knee and the half marathon.' }] },
   momentum: ['Last trained yesterday.', 'This week so far: 2 active days; the last 8 weeks averaged 3.1 a week.'],
+  state: ['Last 7 days: 2 sessions, 34 working sets, 1 h 45 min.'],
   agreement: { push: 3, language: 'swearing', depth: 2, warmth: 0, checkIns: 2, ownWords: 'No check-ins on Sundays.', setByPerson: true },
   appState: 'Chat open.',
   timeline: [],
