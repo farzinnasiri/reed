@@ -127,6 +127,12 @@ components:
     textColor: "{colors.ink-muted}"
     rounded: "{rounded.pill}"
     height: 56px
+  composer-mode-toggle:
+    backgroundColor: transparent
+    textColor: "{colors.ink-muted}"
+    activeTextColor: "{colors.accent-ink}"
+    typography: caption
+    height: 40px
   session-button:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-text}"
@@ -487,6 +493,8 @@ Text uses the body font at 17/24 with system scaling and 4px vertical insets whe
 Focusing never scales the text. The workout button releases its slot as the composer collapses; on iOS that frame change uses the keyboard event curve, with a short native blur fallback. Populated drafts collapse to a read-only preview before their card frame changes, so editable text never scales with that change. Send from a resting draft keeps the keyboard closed. Toolbar controls have no layout springs or zoom entrances. Keyboard-controller's shared position carries the dock; resized hosts subtract only the remaining keyboard overlap. The software keyboard progress owns the hero’s position and size throughout opening and dismissal; the 125ms focus transition is reserved for focus without a software keyboard. Today anchors are the sum of local layout offsets, excluding scrolling and animated window positions; subsequent authored layout changes retarget smoothly. It fades through 48–64px of remaining space instead of flipping visibility at a single threshold. It is decorative while editing. No custom empty keyboard accessory is attached; platform keyboard chrome owns its own space. Reduce Motion applies the size change immediately. Native caret behavior and motion feel remain subject to phone testing.
 
 The + menu is anchored above its button, with the existing Quick log, camera, library and file actions. It retains keyboard focus until a chosen action needs another surface. Menu width is 220px and rows have a 52px minimum height. Surfaces remain solid. Focus adds a 22px accent halo behind the composer at 28% opacity, increasing to 36% while drafting. Native blur extinguishes the halo immediately before the card changes size. This blurs only the emitted light, never the background or surface.
+
+**Fast / Thinking.** The open editor's toolbar has one more control, right of `+`: a single caption-sized word, **Fast** in `ink-muted` or **Thinking** in `accent-ink`. No fill, outline or icon; it is a 40px-tall target with `xs` side padding (`composerModeToggle` in `components/reed/reed.styles.ts`). It appears only while editing, never on the compact or resting composer. Tapping switches the mode for the next message that starts a reply (a message that joins a running reply leaves that reply as it is). It is a switch for assistive technology ("Thinking mode", checked when Thinking), uses the `toggle` haptic through `HapticPressable`, and retains keyboard focus on web like the other toolbar controls. The choice stays on the device (`reed.reply-mode.v1`) and falls back to Fast when storage is unavailable. The same composer, and so the same switch, serves home chat and the workout sheet. While a Thinking reply (chosen, or escalated by Reed) is pending, the presence line reads "Thinking it through" where a Fast reply reads "Thinking"; a running tool's label still wins.
 
 All motion goes through `design/motion.ts`. v2 adds two spring tokens and a choreography catalog. Every animation must work with Reduce Motion: springs become a 180ms crossfade, glides become a crossfade, and loops stop.
 

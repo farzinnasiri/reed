@@ -25,7 +25,7 @@ thinker (LangChain agent, GPT, medium reasoning)
    - ends with a plain-text brief
    │
    ▼
-voice (Gemini 4 Neon, OpenRouter)
+voice (Gemini 4 Hydrogen; Gemini 4 Neon in a Thinking reply; OpenRouter)
    - writes Reed's message from the brief, in character, as one to three bubbles (split on `---`)
    │
    ▼
@@ -69,7 +69,36 @@ Evals and tests run without a `TurnPort` (nobody watching) or with `evalTurnPort
 A turn that fails, times out or is replaced by a retry changes nothing: the effects ride on the
 message. Each reply carries an attempt number; a result from an older attempt is discarded.
 
-Two models on purpose (default `REED_ENGINE_MODE=split`): the one that reasons best across multi-step tool calls (GPT-6.1 Terra) is cheaper and sharper than running Gemini 4 Neon through multi-turn tool loops, while Gemini 4 Neon sounds most like Reed. `REED_ENGINE_MODE=single` runs the voice model directly with tools for benchmarking.
+Two models on purpose (default `REED_ENGINE_MODE=split`): the one that reasons best across multi-step tool calls (GPT-6.1 Terra) is cheaper and sharper than running a Gemini voice through multi-turn tool loops, while Gemini sounds most like Reed. `REED_ENGINE_MODE=single` runs the voice model directly with tools for benchmarking.
+
+## Fast and Thinking
+
+Every reply runs in one of two modes (`ReplyMode`). The person picks one with the composer's
+switch; it travels with `reed.sendMessage` and is kept on the reply row (`replyMode`), so a
+retry runs in the same mode. Server-started turns (follow-ups take the mode of the reply that
+ended; outreach and jobs) run Fast.
+
+| | Fast (default) | Thinking |
+| --- | --- | --- |
+| Thinker, analyst, researcher | Terra, medium | Terra, high (`THINKING_EFFORT`) |
+| Voice | Gemini 4 Hydrogen, low; backup Neon | Gemini 4 Neon, low; backup Hydrogen |
+| Thinker budget, chat | 14 model calls, 30 tool calls, 150 s | 22, 45, 330 s |
+| Thinker budget, workout | 8, 14, 50 s | 12, 20, 110 s |
+| Thinker budget, intake | 16, 40, 300 s | 22, 50, 400 s |
+| Whole reply (`convex/reedEngineBudget.ts`) | chat 240 s, workout 100 s, intake 480 s | chat 420 s, workout 160 s, intake 480 s |
+
+The voice keeps its 40 s reserve (`VOICE_RESERVE_MS`) in both.
+
+**Escalation.** A Fast split turn offers the thinker `think_harder` (`agents/escalation.ts`), for
+real difficulty only: a decision about pain or injury, a plan over weeks, evidence that conflicts
+across sports, a stall with no clear cause. Calling it switches the rest of that turn to
+Thinking: the thinker's (and its specialists') next model calls go to the Thinking models, the
+round and tool budgets and the deadline grow to Thinking's, and the Thinking voice writes the
+message. The stage line shows "Thinking it through" (the tool's activity label) and the reply
+row gets `replyEscalated`. It is offered once per turn and never in a Thinking turn. The turn
+result (`thinking: { mode, escalatedFor }`) and the `reed_engine_turn` event (`reply_mode`,
+`escalated`, `voice_model`) record it. The holding line works as in Fast, which matters more
+when a turn runs long.
 
 ## Layout
 
@@ -164,8 +193,10 @@ Earlier photos stay in history as one line; body and injury photos only as "sent
 
 Every run has one deadline that covers images, thinking, specialists, web search, retries and
 the voice (`convex/reedEngineBudget.ts`): 4 minutes for chat, 100 seconds in a workout, 8 for
-intake, 8.5 for a background job, all under Convex's 10-minute action limit. The thinker also has
-call limits (chat: 14 model calls, 30 tool calls), and each specialist has its own (10 and 24).
+intake, 8.5 for a background job, all under Convex's 10-minute action limit. A Thinking reply
+gets 7 minutes for chat and 160 seconds in a workout (see Fast and Thinking above). The thinker
+also has call limits (Fast chat: 14 model calls, 30 tool calls), and each specialist has its own
+(10 and 24).
 
 When thinking runs out of time, half-made cards and proposals are dropped, notes are kept, and
 outside a workout the question becomes a background job, so "I'll come back to you" is true.
@@ -180,7 +211,7 @@ pnpm exec convex run --env-file .env.dev reedEngineDev:converse \
 ```
 
 The exchange is saved in that person's chat as if they'd typed it. Add `"shared": true` to send
-it as intake. The result includes the thinker's brief, tool calls and recorded effects.
+it as intake, and `"replyMode": "thinking"` for a Thinking reply. The result includes the thinker's brief, tool calls and recorded effects.
 
 `tests/reed-engine-turn.test.ts` runs whole turns offline with scripted models.
 
@@ -204,7 +235,8 @@ defaults in `models/roles.ts`. Every role reads the same five variables with its
 | `REED_<P>_PROVIDER_ONLY` | hosts allowed, comma separated |
 | `REED_<P>_PROVIDER_SORT` | `throughput`, `latency` or `price` |
 
-Also: `REED_BACKUP_MODEL` (every backup but vision's), `REED_IMAGE_ANALYSIS_BACKUP_MODEL`,
+Also: `REED_VOICE_THINKING_MODEL` (the Thinking voice, which also backs up the Fast one),
+`REED_BACKUP_MODEL` (every backup but vision's and the voice's), `REED_IMAGE_ANALYSIS_BACKUP_MODEL`,
 `REED_WEB_SEARCH_MODEL`, `REED_COACHING_MEMORY_MODEL` (older name for the memory model),
 `REED_VOICE_CACHE=explicit` and `REED_ENGINE_MODE=single`. Analyst and researcher follow
 `REED_THINKER_MODEL` (and its hosts) unless set on their own. Set them on the deployment only when

@@ -67,7 +67,7 @@ Stored on `plannedSessions.status`: `ready | started | completed | dismissed | e
 
 ## 4. Reed reply
 
-Stored on `reedMessages` for `role: assistant` and `source: system`: `status` (`pending | sent | failed`), `attempt`, `replyRecovery` (`retrying | backup`), and while pending a `replyStage` (`reading | looking | writing`; absent = received) with `replyActivity` (the label the person sees). `answersFrom`/`answersThrough` are the createdAt range of the person's messages the reply answers; they stay on a failed reply so a retry answers the same messages. `holdingSentAt` marks the one holding line. The thread keeps `takenThrough` (the newest person message any reply has taken) and `historyFrom` (where the anchored history window starts). Code: `convex/reedReplies.ts`, `convex/reed.ts`, engine side `reed-engine/turns/reply-progress.ts`.
+Stored on `reedMessages` for `role: assistant` and `source: system`: `status` (`pending | sent | failed`), `attempt`, `replyRecovery` (`retrying | backup`), and while pending a `replyStage` (`reading | looking | writing`; absent = received) with `replyActivity` (the label the person sees). `answersFrom`/`answersThrough` are the createdAt range of the person's messages the reply answers; they stay on a failed reply so a retry answers the same messages. `holdingSentAt` marks the one holding line. `replyMode` (`fast | thinking`; absent on older rows = fast) is how much thought the reply gets, and `replyEscalated` marks a Fast reply whose thinking called `think_harder` and ran as Thinking from then on; both stay after the reply ends. The thread keeps `takenThrough` (the newest person message any reply has taken) and `historyFrom` (where the anchored history window starts). Code: `convex/reedReplies.ts`, `convex/reed.ts`, engine side `reed-engine/turns/reply-progress.ts`.
 
 Invariants:
 - At most one `pending` reply per thread (`by_thread_id_and_status`). Sending never waits for Reed: a message sent while a reply is pending is taken into it, or answered by a follow-up.
@@ -78,21 +78,22 @@ Invariants:
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
-| — | `pending` received, attempt 1 | New message and no pending reply in the thread. The run starts after `BURST_WINDOW_MS` (1.5 s). Same `clientNonce` returns the existing user row. A pending reply older than every budget is failed first | `startTurn` |
-| — | (none) | A reply is already pending: the message waits for it (returns `assistantMessageId: null`) | `startTurn` |
+| — | `pending` received, attempt 1 | New message and no pending reply in the thread. `replyMode` from the message (default `fast`). The run starts after `BURST_WINDOW_MS` (1.5 s). Same `clientNonce` returns the existing user row. A pending reply older than every budget is failed first | `startTurn` |
+| — | (none) | A reply is already pending: the message waits for it (returns `assistantMessageId: null`). Its `replyMode` is ignored: the running reply keeps its mode | `startTurn` |
 | received | `reading` | Same attempt. Takes the contiguous same-surface messages after `takenThrough` (up to 12), sets `answersFrom/Through`, `takenThrough` and `historyFrom`. Nothing to take: `failed` | `beginReply` |
 | `reading`/`looking` | `looking` | Same attempt, not writing. A tool started (label from `activityLabel`), or the run began reading photos ("Looking at your photo") | `setReplyActivity` |
 | `reading`/`looking` | same | Same attempt, not writing. Takes newer same-surface messages without photos into the reply (`answersThrough`, `takenThrough`) | `steerReply` (take) |
 | `reading`/`looking` | `writing` | Same attempt, and nothing new to take (or the engine stopped taking, after two pick-ups) | `steerReply` (finish) |
+| `reading`/`looking` | same, `replyEscalated: true` | Same attempt, `replyMode: fast`. The thinker called `think_harder`; the rest of the run uses the Thinking models, limits and deadline. The stage label is the tool's ("Thinking it through") | `escalateReply` |
 | `reading`/`looking` | same, plus a sent holding line row | Same attempt, not writing, no holding line yet, 1–160 chars. Sent after ~8 s by the engine | `sendHoldingLine` |
-| `pending` | `sent` | Same attempt. First bubble on the reply row, bubbles 2–3 inserted at `completedAt + i` with `replyOf`; card, chips and UI on the last bubble. Then a follow-up reply for anything after `takenThrough` | `completeAssistantMessage` |
+| `pending` | `sent` | Same attempt. First bubble on the reply row, bubbles 2–3 inserted at `completedAt + i` with `replyOf`; card, chips and UI on the last bubble. Then a follow-up reply, in this reply's `replyMode`, for anything after `takenThrough` | `completeAssistantMessage` |
 | `pending` | `failed` | Same attempt, or the caller omitted `attempt`. Keeps `answersFrom/Through`; then the same follow-up check | `failAssistantMessage`, `expireAssistantReply`, `pendingReply` (dead) |
-| `failed` | `pending` next attempt | No other reply pending in the thread. Answers `answersFrom..answersThrough` again plus anything untaken; moves `createdAt` to now | `retryAssistantMessage` |
+| `failed` | `pending` next attempt | No other reply pending in the thread. Answers `answersFrom..answersThrough` again plus anything untaken; moves `createdAt` to now. Keeps `replyMode`, clears `replyEscalated` | `retryAssistantMessage` |
 | `pending` | `pending` | Recovery phase only. Does not check `attempt` | `markAssistantRecovery` |
 
-Expiry is scheduled at `burst + budget + 90s` (`chat` 240s, `workout` 100s, `intake` 480s). `markAssistantRecovery` can stamp `replyRecovery` onto a newer pending attempt if the old action is still alive. It does not change `status`.
+The run's budget depends on its mode (Fast: `chat` 240s, `workout` 100s, `intake` 480s; Thinking: 420s, 160s, 480s), and a Fast run that escalates gets the Thinking budget from then on. Expiry is therefore always scheduled at `burst + Thinking budget + 90s`, and a pending reply counts as dead only after the longest Thinking budget. `markAssistantRecovery` can stamp `replyRecovery` onto a newer pending attempt if the old action is still alive. It does not change `status`.
 
-The app (`domains/reed/reply-flow.ts`) shows the stage as the line beside Reed (received "Reading", reading "Thinking", looking the activity, writing "Writing"), never the pending row itself, and shows a reply's later bubbles one at a time. It treats a row with `replyOf` as a later bubble only when its reply is no longer pending and came before it; otherwise it is the holding line.
+The app (`domains/reed/reply-flow.ts`) shows the stage as the line beside Reed (received "Reading", reading "Thinking", or "Thinking it through" when the reply is Thinking or escalated, looking the activity, writing "Writing"), never the pending row itself, and shows a reply's later bubbles one at a time. It treats a row with `replyOf` as a later bubble only when its reply is no longer pending and came before it; otherwise it is the holding line.
 
 The history window: `beginReply` keeps `historyFrom` until more than 30 rows lie between it and the batch, then moves it to the 20th newest. The prompt's history therefore starts the same way for several turns in a row and its prefix caches. Replies scheduled before batches existed pass their `userMessageId`, and failed rows from then have no `answersFrom`; both fall back to that one message.
 
