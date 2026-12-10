@@ -21,7 +21,8 @@ const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `
 export function experimentLine(experiment: Pick<ExperimentView, 'title' | 'status' | 'endsOn' | 'progress'>) {
   if (experiment.status === 'proposed') return `Testing it with "${experiment.title}", once you start it.`;
   if (experiment.status === 'active') return `Testing it now: "${experiment.title}", ${experiment.progress}, until ${shortDay(experiment.endsOn)}.`;
-  return `Tested. ${sentence(experiment.progress)} Reed will ask you how it went.`;
+  // The resolution summary says how it closed (finished, partly, let go) in its own words.
+  return `${sentence(experiment.progress)} Reed will ask you how it went.`;
 }
 
 /** What to check, as a line under the explanation. */
