@@ -22,6 +22,12 @@ export const QUESTION_KEY_PATTERN = /^[a-z0-9-]{2,30}$/;
 export const EXPLANATION_KEY_PATTERN = /^[a-z0-9-]{2,28}$/;
 export const QUESTION_TEXT_LIMITS = { question: 200, explanation: 300, evidence: 300, test: 200, why: 200, conclusion: 400 } as const;
 
+/** An explanation's belief key: "<question>--<explanation>", so it never collides with a note. */
+export const explanationBeliefKey = (questionKey: string, explanationKey: string) => `${questionKey}--${explanationKey}`;
+
+/** The conclusion a question gets when the person takes it off the list (convex/questions.ts). */
+export const REMOVED_BY_THEM = 'They took this question off the list.';
+
 export type Explanation = {
   key: string;
   text: string;
@@ -32,6 +38,23 @@ export type Explanation = {
   test?: string;
 };
 
+/**
+ * A commitment that tests one explanation (an experiment), as the question shows it. `ended`: it
+ * resolved and Reed has not updated the explanation since, so the result is still to reckon with.
+ */
+export type ExperimentView = {
+  /** The explanation it tests. */
+  explanation: string;
+  title: string;
+  status: 'proposed' | 'active' | 'ended';
+  startsOn: string;
+  endsOn: string;
+  /** "6 of 14", or how it closed once it ended. */
+  progress: string;
+  /** What to look at when it ends: "re-test the deep squat". */
+  check: string;
+};
+
 /** An open question as the prompt shows it. */
 export type OpenQuestion = {
   key: string;
@@ -40,7 +63,10 @@ export type OpenQuestion = {
   /** Local day it was opened (or reopened). */
   openedOn: string;
   explanations: Explanation[];
-  ruledOut: Array<{ key: string; text: string; why: string }>;
+  /** `byThem`: the person ruled it out in the app; it stays ruled out. */
+  ruledOut: Array<{ key: string; text: string; why: string; byThem?: true }>;
+  /** Experiments on its live explanations: proposed, running, or ended and waiting for Reed's update. */
+  experiments?: ExperimentView[];
 };
 
 /**
@@ -61,8 +87,11 @@ export type QuestionDraft = {
   close?: { conclusion: string; held?: string };
 };
 
-/** `settled`: it became an ordinary note when the question closed (and may since have moved on). */
-export type ExplanationState = Explanation & { status: 'live' | 'ruled_out' | 'settled'; why?: string };
+/**
+ * `settled`: it became an ordinary note when the question closed (and may since have moved on).
+ * `byThem`: the person ruled it out or said it was the one; nothing Reed does changes it.
+ */
+export type ExplanationState = Explanation & { status: 'live' | 'ruled_out' | 'settled'; why?: string; byThem?: true };
 
 /** Everything about one question, as both the tool and Convex see it. */
 export type QuestionState = {
@@ -143,6 +172,7 @@ function reviseExplanation(state: QuestionState, item: ExplanationChange): strin
   const index = state.explanations.findIndex(explanation => explanation.key === item.key);
   const existing = index >= 0 ? state.explanations[index] : undefined;
   if (existing?.status === 'settled') return `"${item.key}" already became a note when the question closed. Use another key.`;
+  if (existing?.byThem) return `They ruled out "${item.key}" themselves. Leave it, or ask them about it.`;
   const text = item.text === undefined ? existing?.text : clip(item.text, QUESTION_TEXT_LIMITS.explanation);
   const confidence = item.confidence ?? existing?.confidence;
   if (!text || text.length < 3) return `Explanation "${item.key}" needs some words.`;
@@ -167,14 +197,14 @@ function reviseExplanation(state: QuestionState, item: ExplanationChange): strin
 
 /** The open question as the prompt shows it. */
 export function openQuestionOf(state: QuestionState): OpenQuestion {
-  const strip = ({ status: _status, why: _why, ...explanation }: ExplanationState): Explanation => explanation;
+  const strip = ({ status: _status, why: _why, byThem: _byThem, ...explanation }: ExplanationState): Explanation => explanation;
   return {
     key: state.key,
     question: state.question,
     about: state.about,
     openedOn: state.openedOn,
     explanations: state.explanations.filter(item => item.status === 'live').map(strip),
-    ruledOut: state.explanations.filter(item => item.status === 'ruled_out').map(item => ({ key: item.key, text: item.text, why: item.why ?? '' })),
+    ruledOut: state.explanations.filter(item => item.status === 'ruled_out').map(item => ({ key: item.key, text: item.text, why: item.why ?? '', ...(item.byThem ? { byThem: true as const } : {}) })),
   };
 }
 
@@ -188,9 +218,32 @@ export function stateOfOpenQuestion(question: OpenQuestion): QuestionState {
     openedOn: question.openedOn,
     explanations: [
       ...question.explanations.map(item => ({ ...item, status: 'live' as const })),
-      ...question.ruledOut.map(item => ({ key: item.key, text: item.text, confidence: 'guessing' as const, status: 'ruled_out' as const, why: item.why })),
+      ...question.ruledOut.map(item => ({ key: item.key, text: item.text, confidence: 'guessing' as const, status: 'ruled_out' as const, why: item.why, ...(item.byThem ? { byThem: true as const } : {}) })),
     ],
   };
+}
+
+/**
+ * Where the open questions stand after the changes this turn has made so far, in order. Lets
+ * another tool (propose_commitment) see a question or explanation track_question opened earlier
+ * in the same turn. Changes that don't fit are left out, as the save would skip them.
+ */
+export function questionsAfter(open: readonly OpenQuestion[], drafts: readonly QuestionDraft[], today: string) {
+  const states = new Map<string, QuestionState>(open.map(question => [question.key, stateOfOpenQuestion(question)]));
+  for (const draft of drafts) {
+    const openOthers = [...states.values()].filter(state => state.status === 'open' && state.key !== draft.key).length;
+    const result = reviseQuestion(states.get(draft.key) ?? null, draft, { openOthers, today });
+    if (result.ok) states.set(draft.key, result.state);
+  }
+  return states;
+}
+
+/** Why an experiment can't test `question`/`explanation` right now, or null when it can. */
+export function experimentProblem(states: ReadonlyMap<string, QuestionState>, link: { question: string; explanation: string }) {
+  const state = states.get(link.question);
+  if (!state || state.status !== 'open') return `There is no open question "${link.question}". Open it with track_question first.`;
+  if (!state.explanations.some(item => item.key === link.explanation && item.status === 'live')) return `"${link.question}" has no live explanation "${link.explanation}". Add it with track_question first.`;
+  return null;
 }
 
 const CONFIDENCE_WORDS: Record<ExplanationConfidence, string> = { guessing: 'guessing', fairly_sure: 'fairly sure', confident: 'confident' };
@@ -208,9 +261,17 @@ export function formatQuestionsForPrompt(questions: readonly OpenQuestion[]) {
     for (const item of question.explanations) {
       const parts = [`(${CONFIDENCE_WORDS[item.confidence]})`, sentence(item.text), item.evidence ? `Evidence: ${sentence(item.evidence)}` : null, item.test ? `Test: ${sentence(item.test)}` : null];
       lines.push(`  - [${item.key}] ${parts.filter(Boolean).join(' ')}`);
+      for (const experiment of question.experiments ?? []) if (experiment.explanation === item.key) lines.push(`    ${experimentLine(experiment)}`);
     }
-    for (const item of question.ruledOut) lines.push(`  - Ruled out [${item.key}] ${sentence(item.text)} Why: ${sentence(item.why)}`);
+    for (const item of question.ruledOut) lines.push(`  - Ruled out${item.byThem ? ' by them' : ''} [${item.key}] ${sentence(item.text)} Why: ${sentence(item.why)}`);
     if (!question.explanations.length && !question.ruledOut.length) lines.push('  - No explanations yet.');
   }
   return lines.join('\n');
+}
+
+function experimentLine(experiment: ExperimentView) {
+  const check = `At the end: ${sentence(experiment.check)}`;
+  if (experiment.status === 'proposed') return `Experiment proposed, not started yet: "${experiment.title}" (${experiment.startsOn} to ${experiment.endsOn}). ${check}`;
+  if (experiment.status === 'active') return `Being tested: "${experiment.title}", ${experiment.progress}, until ${experiment.endsOn}. ${check}`;
+  return `Experiment ended: ${sentence(experiment.progress)} Now: ${sentence(experiment.check)} Bring it up with them, then update this explanation with track_question (stronger, weaker or ruled out).`;
 }

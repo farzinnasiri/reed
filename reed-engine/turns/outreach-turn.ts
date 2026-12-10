@@ -59,7 +59,7 @@ export async function runOutreachTurn(input: {
   const person = renderPerson(input.context);
   const task = input.surface === 'session_review'
     ? 'A workout just ended. Here it is. Decide whether a short note from you would really help them now (a real milestone, something worth noticing, a concern, an answer to something they asked about), or whether to stay quiet. Silence is often right; they just finished and saw the summary.'
-    : 'Nobody wrote to you. Here is how the last weeks look. Decide whether to reach out now. Good reasons: a commitment they made that is due, real progress worth naming, a plan drifting from what they said they wanted. Someone going quiet is not on its own a reason to chase them; you are glad when they come back. Don\'t send just to be present.';
+    : 'Nobody wrote to you. Here is how the last weeks look. Decide whether to reach out now. Good reasons: a commitment they made that is due, real progress worth naming, a plan drifting from what they said they wanted. Someone going quiet is not on its own a reason to chase them; you are glad when they come back. Don\'t send just to be present. If the trigger is experiment_ended, an experiment on one of your open questions just ended: its result is under that question. That is a good reason for one short message that names the result and asks the one thing its check needs.';
   const thought = await think({
     name: `reed.${input.surface}.thinker`,
     systemPrompt: thinkerPrompt({ surface: input.surface, uiPrompt: null }),

@@ -7,7 +7,8 @@
 
 import type { OutreachKind } from './turns/outreach-turn';
 
-export type SpeakingTrigger = 'session_ended' | 'evidence_recorded' | 'quiet_week' | 'fresh_start' | 'season_boundary';
+/** `experiment_ended`: a commitment that tested an open question's explanation resolved on its own. */
+export type SpeakingTrigger = 'session_ended' | 'evidence_recorded' | 'quiet_week' | 'fresh_start' | 'season_boundary' | 'experiment_ended';
 
 /** How much the person wants to hear from Reed unprompted. Today it follows the Check-ins setting. */
 export type SpeakingVolume = 'quiet' | 'normal' | 'proactive';

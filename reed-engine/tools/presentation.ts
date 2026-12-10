@@ -3,6 +3,7 @@ import { z } from 'zod/v4';
 import { MESSAGE_REACTIONS, parseMessageReaction } from '../../domains/reed/reactions';
 import { checkCommitmentDraft, COMMITMENT_LEVERS, COMMITMENT_TEXT_LIMITS, MAX_ACTIVE_COMMITMENTS, MAX_COMMITMENT_DAYS, MAX_RESERVE_SKIPS, MAX_TARGET_COUNT, type CommitmentLever } from '../commitments';
 import type { CommitmentDraft, Presentation, ProbeDraft, ReedWidget, TurnContext, TurnEffects } from '../core/types';
+import { experimentProblem, questionsAfter } from '../questions';
 
 // What a turn produces besides the words: what is attached to the reply, and what it wants to
 // change. Tools record here during the turn; the host saves it together with the reply.
@@ -225,6 +226,10 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
     const running = (context.memory.commitments ?? []).filter(item => item.status === 'active').length;
     if (running >= MAX_ACTIVE_COMMITMENTS) return `Not proposed: ${MAX_ACTIVE_COMMITMENTS} commitments are already running. Ask which one to finish or let go first.`;
     const woop = { wish: input.woopWish, outcome: input.woopOutcome, obstacle: input.woopObstacle, ifThen: input.woopIfThen };
+    const today = localToday(context.now, context.person.timeZone);
+    // An experiment tests a live explanation, including one track_question added earlier this turn.
+    const experimentIssue = input.experiment ? experimentProblem(questionsAfter(context.memory.questions ?? [], record.effects.questions ?? [], today), input.experiment) : null;
+    if (experimentIssue) return `Not proposed: ${experimentIssue}`;
     const checked = checkCommitmentDraft({
       title: input.title,
       finishLine: input.finishLine,
@@ -235,10 +240,12 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
       ...(input.reserveSkips !== undefined ? { reserveSkips: input.reserveSkips } : {}),
       woop,
       ...(input.leverUsed ? { leverUsed: input.leverUsed } : {}),
-    }, localToday(context.now, context.person.timeZone));
+      ...(input.experiment ? { experiment: input.experiment } : {}),
+    }, today);
     if (typeof checked === 'string') return `Not proposed: ${checked}`;
     const progress = checked.targetCount ? `${checked.targetCount} times` : 'no fixed count';
-    record.setCommitment(checked, `A commitment card: "${checked.title}" (${checked.dose}; ${progress}; ${checked.startsOn} to ${checked.endsOn}; ${checked.reserveSkips} reserve skips). They tap Start it or Not now; nothing runs until they say yes.`);
+    const experiment = checked.experiment ? ` It is an experiment; at the end: ${checked.experiment.check}.` : '';
+    record.setCommitment(checked, `A commitment card: "${checked.title}" (${checked.dose}; ${progress}; ${checked.startsOn} to ${checked.endsOn}; ${checked.reserveSkips} reserve skips). They tap Start it or Not now; nothing runs until they say yes.${experiment}`);
     return 'A commitment card will appear under your reply. Say in a sentence why this one and this size; do not repeat the card.';
   }, {
     name: 'propose_commitment',
@@ -256,6 +263,7 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
       woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
       woopIfThen: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('"If [obstacle], then I [action]"'),
       leverUsed: z.enum(COMMITMENT_LEVERS as [CommitmentLever, ...CommitmentLever[]]).optional().describe('The framing you pitched it with'),
+      experiment: z.object({ question: z.string(), explanation: z.string(), check: z.string().describe('What to check at the end') }).optional().describe('Makes it a test of an open question\'s explanation (keys)'),
     }),
   });
 }

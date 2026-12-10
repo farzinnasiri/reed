@@ -14,6 +14,13 @@ export const COMMITMENT_LEVERS: readonly CommitmentLever[] = ['deadline', 'chall
 /** Wish, Outcome, Obstacle, Plan. Gathered lightly in conversation, so any part can be missing. */
 export type CommitmentWoop = { wish?: string; outcome?: string; obstacle?: string; ifThen?: string };
 
+/**
+ * An experiment: the commitment tests one explanation of an open question (reed-engine/questions.ts),
+ * and `check` is what to look at when it ends ("re-test the deep squat"). When it resolves, the
+ * question shows the result until Reed updates that explanation.
+ */
+export type CommitmentExperiment = { question: string; explanation: string; check: string };
+
 export type CommitmentRecord = {
   title: string;
   /** What done looks like, in their words: "8 handstand sessions before the trip". */
@@ -35,6 +42,7 @@ export type CommitmentRecord = {
   resolvedAt?: number;
   /** Counted from what they log (a rule on the row), never by hand. */
   countsItself?: boolean;
+  experiment?: CommitmentExperiment;
 };
 
 export const MAX_ACTIVE_COMMITMENTS = 2;
@@ -45,7 +53,8 @@ export const MAX_TARGET_COUNT = 500;
 /** How long a resolved commitment stays in Reed's context, for a blame-free return or the proof card. */
 export const RECENTLY_RESOLVED_DAYS = 14;
 
-export const COMMITMENT_TEXT_LIMITS = { title: 80, finishLine: 200, dose: 120, woop: 240, note: 300, summary: 300 } as const;
+export const COMMITMENT_TEXT_LIMITS = { title: 80, finishLine: 200, dose: 120, woop: 240, note: 300, summary: 300, check: 200 } as const;
+const EXPERIMENT_KEY_PATTERN = /^[a-z0-9-]{2,30}$/;
 
 const DAY_MS = 86_400_000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -77,6 +86,7 @@ export type CommitmentDraft = {
   reserveSkips?: number;
   woop?: CommitmentWoop;
   leverUsed?: CommitmentLever;
+  experiment?: CommitmentExperiment;
 };
 
 export type CheckedCommitmentDraft = Omit<CommitmentDraft, 'reserveSkips'> & { reserveSkips: number };
@@ -117,6 +127,13 @@ export function checkCommitmentDraft(draft: CommitmentDraft, today: string): Che
   const reserveSkips = draft.reserveSkips ?? DEFAULT_RESERVE_SKIPS;
   if (!wholeNumberIn(reserveSkips, 0, MAX_RESERVE_SKIPS)) return `Reserve skips must be a whole number from 0 to ${MAX_RESERVE_SKIPS}.`;
   const woop = cleanWoop(draft.woop);
+  let experiment: CommitmentExperiment | undefined;
+  if (draft.experiment) {
+    const check = cleanText(draft.experiment.check, COMMITMENT_TEXT_LIMITS.check);
+    if (!EXPERIMENT_KEY_PATTERN.test(draft.experiment.question) || !EXPERIMENT_KEY_PATTERN.test(draft.experiment.explanation)) return 'An experiment names its question and explanation by their keys.';
+    if (check.length < 3) return 'An experiment needs what to check at the end.';
+    experiment = { question: draft.experiment.question, explanation: draft.experiment.explanation, check };
+  }
   return {
     title,
     finishLine,
@@ -127,6 +144,7 @@ export function checkCommitmentDraft(draft: CommitmentDraft, today: string): Che
     reserveSkips,
     ...(woop ? { woop } : {}),
     ...(draft.leverUsed ? { leverUsed: draft.leverUsed } : {}),
+    ...(experiment ? { experiment } : {}),
   };
 }
 
@@ -134,7 +152,7 @@ export const isResolved = (status: CommitmentStatus): status is ResolvedCommitme
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-function progressText(commitment: Pick<CommitmentRecord, 'completedCount' | 'targetCount'>) {
+export function progressText(commitment: Pick<CommitmentRecord, 'completedCount' | 'targetCount'>) {
   return commitment.targetCount ? `${commitment.completedCount} of ${commitment.targetCount}` : `${commitment.completedCount} done`;
 }
 
@@ -239,14 +257,15 @@ export function formatCommitmentsForPrompt(commitments: CommitmentRecord[], toda
   const lines = ['Commitments (bounded; at most two active; they resolve themselves, never guilt):'];
   for (const item of running) {
     const lever = item.leverUsed ? `; lever: ${item.leverUsed}` : '';
+    const experiment = item.experiment ? ` An experiment on [${item.experiment.question}] ${item.experiment.explanation}.` : '';
     if (item.status === 'proposed') {
-      lines.push(`- Proposed, not accepted yet: ${item.title} (${item.dose}; ${item.startsOn} to ${item.endsOn}${lever})`);
+      lines.push(`- Proposed, not accepted yet: ${item.title} (${item.dose}; ${item.startsOn} to ${item.endsOn}${lever})${experiment}`);
       continue;
     }
     const left = daysBetween(todayIso, item.endsOn);
     const timing = left < 0 ? `ended ${item.endsOn}, wrapping up` : left === 0 ? 'ends today' : `ends ${item.endsOn} (${plural(left, 'day')} left)`;
     const skipsLeft = Math.max(0, item.reserveSkips - item.usedSkips);
-    lines.push(`- Active: ${item.title}. Finish line: ${item.finishLine}. Dose: ${item.dose}. Progress ${progressText(item)}${item.countsItself ? ' (counted from their logs)' : ''}; ${plural(skipsLeft, 'reserve skip')} left; ${timing}${lever}.`);
+    lines.push(`- Active: ${item.title}. Finish line: ${item.finishLine}. Dose: ${item.dose}. Progress ${progressText(item)}${item.countsItself ? ' (counted from their logs)' : ''}; ${plural(skipsLeft, 'reserve skip')} left; ${timing}${lever}.${experiment}`);
     if (item.woop?.ifThen) lines.push(`  If-then: ${item.woop.ifThen}`);
     if (item.woop?.obstacle) lines.push(`  Obstacle they named: ${item.woop.obstacle}`);
   }
