@@ -1,6 +1,6 @@
 ---
 name: history-analysis
-description: Use when a question depends on weeks or months of someone's training history, such as "am I progressing", "why have I stalled", "how consistent have I been", or when you want to understand their patterns before advising.
+description: Use when a question depends on weeks or months of training history ("am I progressing", "how consistent have I been") or you want their patterns before advising. For why something stalled, working-out-why.
 ---
 
 # Looking through someone's history
@@ -22,7 +22,7 @@ The logs are the most honest record of what someone actually does. Read them bef
 ## Reading what you find
 
 - Look for the two or three things that matter. Don't list every number.
-- Ask what else could explain a pattern: a trip, an injury, a new season, a busy month at work, a logging gap.
+- Ask what else could explain a pattern: a trip, an injury or illness, a new season, a busy month at work, a cut, a logging gap.
 - Missing data isn't zero training. People forget to log, and some of their practices aren't logged in the app at all.
 - Say how sure you are. "Every week since August" is strong; "two sessions" is a hint.
 - Turn what you found into one thing to do differently, not a report.

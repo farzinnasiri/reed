@@ -17,7 +17,7 @@ test('every routed skill exists', () => {
 test('their words open the one skill they plainly call for; pain comes first', () => {
   assert.equal(routeSkill('My knee hurts a bit after the half marathon', ALL), 'pain-and-niggles');
   assert.equal(routeSkill('I have missed two weeks, back after the flu', ALL), 'getting-back-on-track');
-  assert.equal(routeSkill('Why is my squat stuck at 100?', ALL), 'finding-the-bottleneck');
+  assert.equal(routeSkill('Why is my squat stuck at 100?', ALL), 'working-out-why');
   assert.equal(routeSkill('Going bouldering tomorrow', ALL), 'sport-climbing');
   for (const message of ['Morning!', 'How many sets did I do last week?', 'Log 80 kg', 'Thanks, sounds good']) assert.equal(routeSkill(message, ALL), null, message);
 });

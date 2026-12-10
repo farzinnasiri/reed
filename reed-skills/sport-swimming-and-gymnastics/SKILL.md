@@ -1,6 +1,6 @@
 ---
 name: sport-swimming-and-gymnastics
-description: Use for swimming, calisthenics and gymnastics goals (a muscle-up, a handstand, a front lever, swim times), and especially when someone combines them, since they share the shoulders, elbows and wrists.
+description: Use for swimming, calisthenics and gymnastics goals (a muscle-up, a handstand, a front lever, swim times), especially when combined, since they share the shoulders, elbows and wrists.
 ---
 
 # Swimming, calisthenics and gymnastics
@@ -28,7 +28,7 @@ One of the three leads in each block; the others are maintained or progress slow
 
 ## Skill goals
 
-For a muscle-up, handstand or lever, use `deliberate-practice`: find the part that limits them (pulling height, the transition, wrist tolerance, balance), practise it often in short fresh sets, and progress the tendons gradually.
+For a muscle-up, handstand or lever, use `deliberate-practice`: find the part that limits them (pulling height, the transition, wrist tolerance, balance, line), practise it often in short fresh sets, and progress the tendons gradually. A banana-back handstand or an arching press can be shoulder or upper-back range rather than core strength: test it (`mobility-and-movement-chain`) before prescribing more core work.
 
 ## Watch for
 

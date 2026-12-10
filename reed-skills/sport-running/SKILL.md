@@ -32,4 +32,4 @@ Swimming and cycling build the engine but not running economy, impact tolerance,
 
 ## Watch for
 
-Big jumps in weekly distance, hard runs stacked on hard leg days, pain in the shin, Achilles or knee that grows over sessions (see `pain-and-niggles`). Running sessions may be logged as cardio or not at all; ask.
+Big jumps in weekly distance, hard runs stacked on hard leg days, pain in the shin, Achilles or knee that grows over sessions (see `pain-and-niggles`). A runner who stays flat or slows at easy effort despite rest may be under-fuelled or low on iron; that's worth checking (`fuel-and-recovery-basics`). Running sessions may be logged as cardio or not at all; ask.

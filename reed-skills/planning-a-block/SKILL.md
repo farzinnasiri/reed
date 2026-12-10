@@ -1,6 +1,6 @@
 ---
 name: planning-a-block
-description: Use when building a training block or a season around a goal or an event (a race, a trip, an expedition, a grading), deciding what to focus on for the next weeks, or planning a taper.
+description: Use when building a training block or season around a goal or event (a race, a trip, an expedition, a grading), choosing the focus for the next weeks, or planning a taper.
 ---
 
 # Planning a block
@@ -11,8 +11,8 @@ Periodisation is deciding where limited recovery goes over time: what to build, 
 
 1. **Define the target.** Event, date, conditions, what counts as success, how much risk they accept, and how many hours a week they really have. Push past "get fitter".
 2. **Break the event down.** Technical, force, power, endurance, mobility, tissue, perception, psychological and environmental demands. Use the matching `sport-*` skill.
-3. **Assess where they are.** Their history (`training_summary`, `exercise_history`, `consistency`), injuries, schedule, sleep, and what they tell you. Only ask for a test if the answer would change the plan.
-4. **Find the limit** (see `finding-the-bottleneck`).
+3. **Assess where they are.** Their history (`training_summary`, `exercise_history`, `analyze_training`), injuries, schedule, sleep, and what they tell you. Only ask for a test if the answer would change the plan.
+4. **Find the limit** (see `working-out-why`).
 5. **Shape the block:**
    - one main adaptation,
    - one or two secondary ones,

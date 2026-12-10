@@ -1,6 +1,6 @@
 ---
 name: choosing-exercises
-description: Use when choosing or judging exercises for someone's goal or sport, when they ask "is X good for Y", "should I do squats for skiing", or when building a plan that has to serve a sport rather than the gym.
+description: Use when choosing or judging exercises for a goal or sport ("is X good for Y", "should I squat for skiing"), or building a plan that has to serve a sport rather than the gym.
 ---
 
 # Choosing exercises
@@ -27,7 +27,7 @@ This is a way of thinking, not a score to calculate. An exercise doesn't need to
 - **The sport itself**: sparring, climbing routes, race-pace running, riding. Most specific, usually the most valuable.
 - **Special preparation**: keeps the important physical features in a simpler form. Loaded uphill hiking, fingerboard hangs, combinations on pads, landing drills.
 - **General preparation**: broad capacity. Squats, pull-ups, cycling, rowing, easy aerobic work, mobility.
-- **Resilience**: keeps them training. Rehab, easy movement, loading a tissue that keeps getting hurt, fixing a deficit you've actually seen.
+- **Resilience**: keeps them training. Rehab, easy movement, loading a tissue that keeps getting hurt, fixing a deficit you've actually seen or tested (a range test, a side-to-side difference).
 
 A good plan has all four. The mix depends on how experienced they are and what's holding them back.
 

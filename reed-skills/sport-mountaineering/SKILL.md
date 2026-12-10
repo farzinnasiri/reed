@@ -1,6 +1,6 @@
 ---
 name: sport-mountaineering
-description: Use for hiking, trekking, mountaineering and altitude goals (a big day hike, a multi-day trek, Kilimanjaro, Everest), weekend hikes alongside other training, and preparing legs and lungs for the mountains.
+description: Use for hiking, trekking, mountaineering and altitude goals (a big day hike, a multi-day trek, Kilimanjaro), weekend hikes alongside other training, and preparing legs and lungs for the mountains.
 ---
 
 # Hiking and mountaineering

@@ -1,6 +1,6 @@
 ---
 name: trying-something-new
-description: Use when someone wants to try a new method, programme, trend or gadget (Zone 2, velocity-based training, microdosing, a new split, an influencer's routine), or when you're considering changing something that's working.
+description: Use when someone wants to try a new method, programme, trend or gadget (Zone 2, velocity-based training, a new split, an influencer's routine), or you're considering changing something that's working.
 ---
 
 # Trying something new
@@ -17,7 +17,7 @@ plausible, measurable, reversible, low downside and potentially worth it. Before
 - what would make you stop early,
 - what it costs (time, fatigue, something else dropped).
 
-Save it with `remember` (kind `commitment` with a due date for the check) so you can review it honestly.
+When it's a test of something you're working out, keep the explanation it tests in `track_question` and, if they want an edge, run it as a commitment (`propose_commitment`); otherwise save it with `remember` (kind `commitment`, due on the check day). Then review it honestly: what moved, what it cost, keep or drop.
 
 ## Where some trends really sit
 

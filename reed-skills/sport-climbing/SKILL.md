@@ -26,6 +26,6 @@ Finger and hand strength, forearm endurance, shoulder power and endurance, core 
 - Total pulling and shoulder load when they also lift, swim or do calisthenics (see `hybrid-week`).
 - Finger pain, especially a sudden pop or pain at the base of a finger: stop and see someone (see `pain-and-niggles`).
 - Hard climbing the day after heavy pulling, or several limit sessions in a row.
-- Gaining muscle mass they don't need.
+- Gaining muscle mass they don't need, and the opposite: pressure to get light for grades. Don't encourage cutting weight to climb harder; under-eating costs finger and tendon health first (`fuel-and-recovery-basics`).
 
 Climbing sessions may not be logged in the app; ask how often they climb and at what level.

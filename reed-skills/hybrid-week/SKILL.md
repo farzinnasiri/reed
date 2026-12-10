@@ -1,6 +1,6 @@
 ---
 name: hybrid-week
-description: Use when someone trains several things (lifting plus running, swimming plus calisthenics, climbing plus hiking, martial arts plus gym) and you're arranging their week, judging whether two sessions clash, or they ask why they feel run down despite "only" doing their normal stuff.
+description: Use when someone trains several things (lifting and running, climbing and hiking, martial arts and gym) and you're arranging their week, judging whether two sessions clash, or they feel run down from "only" their normal stuff.
 ---
 
 # A week with several sports
@@ -22,7 +22,7 @@ Combining strength and endurance works. Most people keep their strength and musc
 - The same muscle group trained hard on consecutive days (two leg days back to back, a hard climb the day after heavy pulling).
 - A weekend hike or long run straight after a heavy lower-body day.
 - Weekly hard days creeping up while sleep or mood goes down.
-- A sport added on top of everything else with nothing taken away.
+- A sport added on top of everything else with nothing taken away, and no extra food to pay for it (`fuel-and-recovery-basics`).
 
 Some of their sports aren't logged in the app. Ask before concluding they rested.
 

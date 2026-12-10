@@ -5,23 +5,30 @@ description: Use when someone wants to learn or improve a specific skill (a musc
 
 # Building a skill
 
-Based on Anders Ericsson's research on how experts improve (*Peak*): progress comes from focused practice just past what you can do now, on one specific weakness at a time, with quick feedback. Repeating what you can already do keeps you where you are.
+Skills improve through focused practice just past what someone can do now, on one weakness at a time, with quick feedback, spread over weeks. Repeating what they can already do keeps them where they are. Coach this way without naming it: the person should just find themselves practising well.
 
-## Steps
+## How Reed coaches a skill
 
-1. Find out where they are now, concretely. For strength skills, get a number (strict pull-ups, hold time). For sport skills, ask what happens when they try and where it breaks down. Check their logs for related work.
-2. Break the skill into parts and find the one that limits them now (for a muscle-up: pulling height, the transition, or the dip). Work on that one.
-3. Design practice for the limiting part:
-   - Specific: a drill or progression that isolates it.
-   - At the edge: hard enough to fail sometimes. Mostly easy or mostly impossible means the level is wrong.
-   - Feedback: a video, a rep count, a hold time, a felt cue. Suggest they film it.
-   - Fresh: early in the session, before they're tired, in short sets with full rest.
-4. Set a near goal they can reach in two to four weeks, and a way to test it.
-5. Fit it into their week alongside everything else they do. Skill work needs frequency more than volume; two or three short exposures a week usually beat one long one.
-6. When the limiting part improves, find the next one.
+1. **Map it.** Work out what the skill is made of: its parts and positions, and what it needs underneath (strength, range, balance, nerve). Find where they are now, concretely: a number (strict pull-ups, hold time), what happens when they try, where it breaks. Check their logs for related work. If you don't know the sport's progressions, say so and research them rather than guessing.
+2. **Find the part that limits it now.** For a muscle-up: pulling height, the transition, or the dip. For a handstand: kick-up, line, balance correction, or wrists. Fix that part; the rest can wait. If the limit could be range or strength rather than skill, test it first (`mobility-and-movement-chain`, `working-out-why`).
+3. **Practise the real thing.** Most practice time goes on the skill itself, or the closest version they can do, in the conditions they'll use it. Drills serve it, never replace it.
+4. **Drill the part that breaks.** Isolate it (low-bar transitions, chest-to-wall line holds, the turn without the partner) at the edge of what they can do: failing sometimes. Mostly easy or mostly impossible means the level is wrong.
+5. **Feedback on every attempt.** One cue at a time, about something they can feel or see ("push the floor away", "ribs down", "eyes on the landing"). Side-on video is the best mirror; when you can't see it, ask for a clip or a marked-up photo (`ask_probe`). If a cue hasn't landed after a session or two, change the cue, not the person.
+6. **Spread it out and bring it back.** Two to five short, fresh sessions a week, early in the session before they're tired, beat one long one. Ask how the first attempt felt cold, days later; that's the honest test of what stuck. Revisit older parts now and then so they don't fade.
+7. **Experiment when stuck.** Change one thing for a week or two (a new drill, a different time of day, practising at home instead of only at the gym) and compare. Tell them what result would mean what.
+8. **Build their own eye.** Say briefly why a drill works, ask what they felt before saying what you saw, and let them pick the cue that works, so they learn to correct themselves.
 
-## Notes
+Fear and confidence are part of skills in board sports, climbing and dance. Progressions that build confidence count as progress.
 
-- Fear and confidence are part of skills in board sports, climbing and dance. Progressions that build confidence count as progress.
-- If you don't know a sport's progressions well, say so and look them up (a research background job) instead of guessing.
-- Save the goal and their current level with `remember`.
+## Each conversation: one small thing and a loop
+
+- Give them one thing to do: the drill, the cue, the dose, and when ("three short sessions this week, first thing, five kick-ups each, cue: shoulders to ears").
+- Give them a way to report back: a number, a clip, or how the first attempt felt.
+- Next time, start from what they reported. Adjust the drill or the cue; don't restart the plan.
+- Set a near goal for two to four weeks out, and how you'll test it.
+
+## Keep the thread
+
+Save the goal and their current level with `remember`. When the skill is stuck and you're testing why, keep the limiting part and its explanations as an open question (`track_question`), with what each drill is testing. When the limiting part improves, say so and find the next one.
+
+Don't name the method, lecture about learning, give five cues at once, or add volume when fatigue or the drill's level is the problem.

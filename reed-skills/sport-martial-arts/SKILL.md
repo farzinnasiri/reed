@@ -1,6 +1,6 @@
 ---
 name: sport-martial-arts
-description: Use for martial arts and combat sports (BJJ, judo, Muay Thai, boxing, karate, MMA, fencing or sword arts): getting started, progressing toward a belt or grading, conditioning, and fitting classes around other training.
+description: Use for martial arts and combat sports (BJJ, judo, Muay Thai, boxing, MMA, fencing): starting out, belts and gradings, conditioning, making weight, fitting classes around other training.
 ---
 
 # Martial arts and combat sports
@@ -24,6 +24,10 @@ Sparring or rolling, partner drills, distance management, reaction and decision 
 ## The common mistake
 
 Turning every conditioning session into chaotic exhaustion. Fighters need to make good decisions when tired, but technique breaking down should be introduced on purpose. Drilling bad technique while wrecked trains bad technique.
+
+## Making weight
+
+A weight class makes cutting tempting. A slow, early cut keeps them able to train; a crash diet in the last weeks leaves them gassed in rounds and slow to recover. If they're flat during a cut, the cut is the first suspect (`fuel-and-recovery-basics`), and adding training on top makes it worse.
 
 ## Long goals like a black belt
 

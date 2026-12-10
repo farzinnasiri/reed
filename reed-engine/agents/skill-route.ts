@@ -9,7 +9,7 @@ const ROUTES: Array<{ skill: string; pattern: RegExp }> = [
   // Safety first: pain beats every other topic.
   { skill: 'pain-and-niggles', pattern: /\b(pain|painful|hurts?|hurting|sore|soreness|niggle|injur(?:y|ed|ies)|tweak(?:ed)?|strain(?:ed)?|aches?|aching|twinge)\b/i },
   { skill: 'getting-back-on-track', pattern: /\b(fell off|been away|been slacking|back after|haven'?t (?:trained|been training|worked out)|can'?t be bothered|lost (?:my )?(?:motivation|streak)|off the wagon|missed (?:a|the|my|two|three|\d+) (?:sessions?|workouts?|weeks?|days?))\b/i },
-  { skill: 'finding-the-bottleneck', pattern: /\b(stuck|plateau(?:ed|ing)?|stall(?:ed|ing)?|not (?:improving|progressing)|why can'?t i)\b/i },
+  { skill: 'working-out-why', pattern: /\b(stuck|plateau(?:ed|ing)?|stall(?:ed|ing)?|not (?:improving|progressing)|why can'?t i)\b/i },
   { skill: 'commitments-and-challenges', pattern: /\b(challenge me|a challenge|commit(?:ment)? to|hold me (?:to|accountable)|keep me accountable)\b/i },
   { skill: 'sport-board-sports', pattern: /\b(snowboard\w*|wakeboard\w*|skiing|ski trip|surf(?:ing)?|skateboard\w*)\b/i },
   { skill: 'sport-climbing', pattern: /\b(climb(?:ing)?|boulder(?:ing)?)\b/i },
