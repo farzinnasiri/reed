@@ -263,7 +263,7 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
       woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
       woopIfThen: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional().describe('"If [obstacle], then I [action]"'),
       leverUsed: z.enum(COMMITMENT_LEVERS as [CommitmentLever, ...CommitmentLever[]]).optional().describe('The framing you pitched it with'),
-      experiment: z.object({ question: z.string(), explanation: z.string(), check: z.string().describe('What to check at the end') }).optional().describe('Makes it a test of an open question\'s explanation (keys)'),
+      experiment: z.object({ question: z.string(), explanation: z.string(), check: z.string().describe('At the end, e.g. "re-test the squat"') }).optional().describe('Tests an open question\'s explanation (keys)'),
     }),
   });
 }

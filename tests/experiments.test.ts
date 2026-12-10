@@ -56,15 +56,16 @@ test('propose_commitment carries the experiment when it tests a live explanation
 
 test('an experiment needs an open question and a live explanation, which track_question may add earlier the same turn', async () => {
   const record = new TurnRecord();
+  const saved = () => record.effects.commitment;
   const tool = commitmentTool(record, context());
   const unknown = await tool.invoke({ ...ANKLES, experiment: { ...ANKLES.experiment, explanation: 'weak-glutes' } });
   assert.match(String(unknown), /^Not proposed: "left-knee-squat" has no live explanation "weak-glutes"/);
-  assert.equal(record.effects.commitment, undefined);
+  assert.equal(saved(), undefined);
 
   await questionTool(record, context()).invoke({ key: 'left-knee-squat', explanations: [{ key: 'weak-glutes', text: 'The hips give way at depth', confidence: 'guessing' }] });
   const now = await tool.invoke({ ...ANKLES, experiment: { ...ANKLES.experiment, explanation: 'weak-glutes' } });
   assert.match(String(now), /commitment card will appear/);
-  assert.equal(record.effects.commitment?.experiment?.explanation, 'weak-glutes');
+  assert.equal(saved()?.experiment?.explanation, 'weak-glutes');
 
   const closed = await commitmentTool(new TurnRecord(), context([])).invoke(ANKLES);
   assert.match(String(closed), /There is no open question "left-knee-squat"/);
