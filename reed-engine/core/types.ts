@@ -1,12 +1,12 @@
 // Plain data shapes the engine works with. No Convex, LangChain or React types here, so every
 // client of the engine (Convex, scripts, tests, a future MCP server) can use them.
 
-import type { ActiveContext, ActiveContextUpdate } from '../active-context';
+import type { ActiveContext, ActiveContextUpdate, OpenSkill } from '../active-context';
 import type { CommitmentDraft, CommitmentRecord } from '../commitments';
 import type { OpenQuestion, QuestionDraft } from '../questions';
 
 export type { OpenQuestion, QuestionDraft, Explanation, QuestionAbout } from '../questions';
-export type { ActiveContext, ActiveContextUpdate, MountedSkill } from '../active-context';
+export type { ActiveContext, ActiveContextUpdate, MountedSkill, OpenSkill } from '../active-context';
 export type { CommitmentDraft, CommitmentRecord } from '../commitments';
 
 type Role = 'user' | 'assistant';
@@ -284,7 +284,12 @@ export type TurnResult = {
   models?: ModelsUsed;
   /** Replies to the person only: the tool kits the first call carried, and those loaded mid-turn (agents/tool-kits.ts). */
   kits?: { start: string[]; loaded: string[] };
+  /** Replies to the person only: the skills open this turn and why, what the thinker read, what stays mounted, and what left. */
+  skills?: TurnSkills;
 };
+
+/** A turn's skills (reed-engine/skill-lifecycle.ts): what came in, and when it left. */
+export type TurnSkills = { open: OpenSkill[]; read: string[]; kept: string[]; left: string[] };
 
 /** Which models actually answered a turn's thinker and voice calls, and whether a backup stepped in. */
 export type ModelsUsed = {

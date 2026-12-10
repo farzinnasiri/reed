@@ -266,16 +266,25 @@ test('a skill read in one turn stays mounted in the next turn\'s last message, a
   ]);
   const one = await run(context, first);
   assert.ok(first.boundTools[0].includes('update_context'));
-  assert.deepEqual(one.effects.activeContext, { topic: 'Sore left knee', mountedSkills: [{ name: 'pain-and-niggles', turnsLeft: 3 }], established: ['Hurts on stairs'], openQuestions: ['Any swelling?'], updatedAt: context.now });
+  assert.deepEqual(one.effects.activeContext, { topic: 'Sore left knee', mountedSkills: [{ name: 'pain-and-niggles' }], established: ['Hurts on stairs'], openQuestions: ['Any swelling?'], updatedAt: context.now });
+  assert.deepEqual(one.skills, { open: [], read: ['pain-and-niggles'], kept: ['pain-and-niggles'], left: [] });
 
   const second = new ScriptedModel([new AIMessage('No swelling: keep going.')]);
   const two = await run({ ...context, now: context.now + 60_000, activeContext: one.effects.activeContext }, second);
   assert.equal(textOf(second.seen[0][0].content), textOf(first.seen[0][0].content), 'the cached system prompt is the same');
   const last = textOf(second.seen[0].at(-1)!.content);
   assert.match(last, /^# Active conversation context\n/);
-  assert.match(last, /## Skill already open: pain-and-niggles/);
-  assert.ok(last.indexOf('# Active conversation context') < last.indexOf('# Right now'));
-  assert.equal(two.effects.activeContext?.mountedSkills[0].turnsLeft, 2);
+  assert.match(last, /## Skill still open: pain-and-niggles/);
+  assert.ok(last.indexOf('# Active conversation context') < last.indexOf('## Skill still open') && last.indexOf('## Skill still open') < last.indexOf('# Right now'));
+  assert.deepEqual(two.effects.activeContext?.mountedSkills, [{ name: 'pain-and-niggles' }], 'still hot: it stays');
+  assert.deepEqual(two.skills?.open, [{ name: 'pain-and-niggles', why: 'hot' }]);
+
+  // An hour and more later the conversation has cooled: the skill has left, the scratchpad is still there.
+  const third = new ScriptedModel([new AIMessage('Ask how it is.')]);
+  const three = await run({ ...context, now: context.now + 2 * 60 * 60_000, activeContext: two.effects.activeContext }, third);
+  assert.doesNotMatch(textOf(third.seen[0].at(-1)!.content), /## Skill/);
+  assert.deepEqual(three.effects.activeContext?.mountedSkills, []);
+  assert.equal(three.effects.activeContext?.topic, 'Sore left knee');
 
   const timedOut = await runCoachTurn({
     surface: 'chat', context: { ...context, activeContext: one.effects.activeContext }, message: 'Different thing.', ports: ports(),
@@ -333,7 +342,35 @@ test('question changes are memory: they survive a turn that runs out of time', a
     tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 40_500,
   });
   assert.equal(result.timedOut, true);
-  assert.deepEqual(result.effects.questions, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heel-elevated squats hurt the same' }] }]);
+  assert.deepEqual(result.effects.questions, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heel-elevated squats hurt the same' }], skills: ['pain-and-niggles', 'mobility-and-movement-chain'] }]);
+});
+
+test('a message that touches an open question opens its skills with no model round, and the question remembers the skills of the turn', async () => {
+  const thinker = new ScriptedModel([
+    call('read_skill', { name: 'load-and-recovery' }),
+    call('track_question', { key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', confidence: 'fairly_sure' }] }),
+    new AIMessage('Ankles it is.'),
+  ]);
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const result = await runCoachTurn({
+    surface: 'chat', context: { ...context, memory: { ...context.memory, questions: [{ ...KNEE_QUESTION, skills: ['pain-and-niggles'] }] } }, message: 'Deep squats went better with the heels raised.', ports: ports(),
+    models: { thinker: pair(thinker), analyst: pair(thinker), researcher: pair(thinker), voice: pair(new ScriptedModel([new AIMessage('Nice.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+  });
+  const last = textOf(thinker.seen[0].at(-1)!.content);
+  assert.match(last, /^## Skill open for your question \[left-knee-squat\]: pain-and-niggles\n/);
+  assert.deepEqual(result.skills?.open, [{ name: 'pain-and-niggles', why: 'question', about: 'left-knee-squat' }]);
+  assert.deepEqual(result.effects.questions?.[0].skills, ['load-and-recovery', 'pain-and-niggles']);
+  assert.deepEqual(result.effects.activeContext?.mountedSkills.map(skill => skill.name), ['load-and-recovery', 'pain-and-niggles'], 'both stay while the conversation is hot');
+
+  const greeting = new ScriptedModel([new AIMessage('Say hi.')]);
+  const quiet = await runCoachTurn({
+    surface: 'chat', context: { ...context, memory: { ...context.memory, questions: [{ ...KNEE_QUESTION, skills: ['pain-and-niggles'] }] } }, message: 'Morning! Thanks for yesterday.', ports: ports(),
+    models: { thinker: pair(greeting), analyst: pair(greeting), researcher: pair(greeting), voice: pair(new ScriptedModel([new AIMessage('Morning.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+  });
+  assert.doesNotMatch(textOf(greeting.seen[0].at(-1)!.content), /## Skill/, 'a greeting opens nothing');
+  assert.deepEqual(quiet.skills?.open, []);
 });
 
 test('no open questions leaves the cached person section as it was', () => {
@@ -461,6 +498,7 @@ test('a skill already open is not sent again by read_skill, and a message with n
   assert.match(reply[0], /already open/);
   // Reading it still counts as using it, so it stays mounted for the next turns.
   assert.deepEqual(result.effects.activeContext?.mountedSkills.map(skill => skill.name), ['pain-and-niggles']);
+  assert.equal(result.skills?.open[0]?.why, 'routed');
 
   const plain = new ScriptedModel([new AIMessage('Brief.')]);
   const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
@@ -681,7 +719,7 @@ test('a skill read loads the kit its procedure ends in', async () => {
   assert.ok(thinker.boundTools[1].includes('propose_plan'));
   // Kept by the skill (mounted for three turns), not as a used kit.
   assert.equal(result.effects.activeContext?.kits, undefined);
-  assert.deepEqual(result.effects.activeContext?.mountedSkills, [{ name: 'planning-a-block', turnsLeft: 3 }]);
+  assert.deepEqual(result.effects.activeContext?.mountedSkills, [{ name: 'planning-a-block' }]);
 });
 
 test('a kit loaded before think_harder stays loaded for the Thinking thinker', async () => {

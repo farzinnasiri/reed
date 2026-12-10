@@ -1,4 +1,5 @@
 import type { CaseResult, LlmCallRecord, PhaseName, RunSummary, TokenTotals, TurnRecordOut } from './types';
+import type { TurnSkills } from '../reed-engine';
 
 // Turns results into what a person reads: one transcript per case, a report for the run, and
 // the totals in summary.json that `evals:diff` compares.
@@ -120,6 +121,7 @@ export function transcript(result: CaseResult) {
     if (turn.holdingLine) lines.push(`**Holding line**: ${turn.holdingLine}`, '');
     if (turn.thinking) lines.push(`**Mode**: ${modeLabel(turn)}`, '');
     if (turn.kits) lines.push(`**Tool kits**: ${turn.kits.start.join(', ') || 'core only'} on the first call${turn.kits.loaded.length ? `; loaded ${turn.kits.loaded.join(', ')} mid-turn` : ''}`, '');
+    if (turn.skills) lines.push(`**Skills**: ${skillsLabel(turn.skills)}`, '');
     lines.push(`### Tool calls (${turn.toolCalls.length})`, '');
     for (const call of turn.toolCalls) {
       const output = call.output.length > TRANSCRIPT_TOOL_OUTPUT ? `${call.output.slice(0, TRANSCRIPT_TOOL_OUTPUT)}… [cut]` : call.output;
@@ -152,6 +154,13 @@ export function transcript(result: CaseResult) {
   } else lines.push(result.judgeError ? `Judge failed: ${result.judgeError}` : 'Not judged.');
   lines.push('', '## Context Reed was given', '', fence(result.contextSummary), '');
   return lines.join('\n');
+}
+
+/** "open pain-and-niggles (hot), load-and-recovery (routed); read none; kept pain-and-niggles; left load-and-recovery". */
+function skillsLabel(skills: TurnSkills) {
+  const list = (names: string[]) => (names.length ? names.join(', ') : 'none');
+  const open = skills.open.map(skill => `${skill.name} (${skill.why}${skill.about ? `: ${skill.about}` : ''})`);
+  return `open ${list(open)}; read ${list(skills.read)}; kept ${list(skills.kept)}; left ${list(skills.left)}`;
 }
 
 /** fast, thinking, or "fast, escalated to thinking (why)". */

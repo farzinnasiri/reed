@@ -138,3 +138,17 @@ test('deleting the account deletes the questions and their explanations', async 
   await f.t.mutation(internal.profiles.deleteByAuthUserId, { authUserId: 'test|viewer' });
   expect(await f.t.run(async ctx => [(await ctx.db.query('questions').take(10)).length, (await ctx.db.query('beliefs').take(10)).length])).toEqual([0, 0]);
 });
+
+test('a question remembers the skills it was worked on with, newest first, and memory shows them', async () => {
+  const f = await fixture();
+  await apply(f, [{ ...OPEN_KNEE, skills: ['pain-and-niggles'] }]);
+  expect((await question(f, 'left-knee-squat'))?.skills).toEqual(['pain-and-niggles']);
+  await apply(f, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', confidence: 'fairly_sure' }], skills: ['mobility-and-movement-chain', 'pain-and-niggles'] }]);
+  await apply(f, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', evidence: 'Better with heels raised' }] }]);
+  expect((await question(f, 'left-knee-squat'))?.skills).toEqual(['mobility-and-movement-chain', 'pain-and-niggles']);
+  expect((await memory(f)).questions?.[0].skills).toEqual(['mobility-and-movement-chain', 'pain-and-niggles']);
+
+  // A skipped change leaves them as they were.
+  await apply(f, [{ key: 'left-knee-squat', explanations: [{ key: 'shoes', ruledOut: 'Same shoes' }], skills: ['load-and-recovery'] }]);
+  expect((await question(f, 'left-knee-squat'))?.skills).toEqual(['mobility-and-movement-chain', 'pain-and-niggles']);
+});

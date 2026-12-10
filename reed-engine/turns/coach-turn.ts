@@ -5,12 +5,12 @@ import { cleanReply, enforceWordBudget, speak, splitBubbles, WORD_BUDGET } from 
 import { ReplyProgress } from './reply-progress';
 import type { EnginePorts, RecoveryListener, TurnPort } from '../core/ports';
 import type { ReplyMode, TurnContext, TurnResult } from '../core/types';
-import { advanceActiveContext, isActiveContextEmpty, openSkillNames, stickyKitNames } from '../active-context';
-import { routeSkill } from '../agents/skill-route';
+import { advanceActiveContext, isActiveContextEmpty, stickyKitNames } from '../active-context';
 import { KITS, kitsForTurn } from '../agents/tool-kits';
 import { REED_SKILLS } from '../agents/skills';
 import type { ModelPair } from '../models/resilience';
 import { renderMoment, renderPerson, withMoment } from '../prompts/context';
+import { describeOpenSkills, planTurnSkills, skillsUsedThisTurn } from '../skill-lifecycle';
 import { DEPTH_LENGTH_FACTOR } from '../prompts/agreement';
 import { singleCoachPrompt, thinkerPrompt, voicePrompt, voiceTask } from '../prompts/roles';
 import type { EngineTracer } from '../tracing/tracer';
@@ -58,7 +58,6 @@ type CoachTurnInput = {
   turn?: TurnPort;
 };
 
-const SKILL_NAMES = new Set(REED_SKILLS.map(skill => skill.name));
 const LIMITS: Record<ReplyMode, Record<CoachSurface, Limits>> = {
   fast: { chat: CHAT_LIMITS, workout: WORKOUT_LIMITS, intake: INTAKE_LIMITS },
   thinking: { chat: THINKING_CHAT_LIMITS, workout: THINKING_WORKOUT_LIMITS, intake: THINKING_INTAKE_LIMITS },
@@ -133,12 +132,12 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   const subagents = inWorkout ? [] : [analystSubagent(ports.data, models.analyst, thinkingDeadline, escalation ?? undefined), researcherSubagent(models.researcher, thinkingDeadline, escalation ?? undefined)];
   const readSkills: string[] = [];
   const onReadSkill = (name: string) => readSkills.push(name);
-  // Open the skill their words plainly call for, saving the round that would only read it.
-  const mounted = openSkillNames(context.activeContext, context.now);
-  const routedSkill = surface === 'intake' ? null : routeSkill(input.message, SKILL_NAMES, mounted);
-  const routedDocs = REED_SKILLS.filter(skill => skill.name === routedSkill);
-  const openSkills = new Set([...mounted, ...routedDocs.map(skill => skill.name)]);
-  const lastMessage = withMoment(context, input.message, 'Their message', routedDocs);
+  // The skills already in the last message, so the thinker spends no round reading them: still open
+  // from earlier in a hot conversation, called for by their words, or brought by a question or
+  // commitment this message touches.
+  const opened = planTurnSkills({ activeContext: context.activeContext, message: input.message, memory: context.memory, skills: REED_SKILLS, now: context.now, route: surface !== 'intake' });
+  const openSkills = new Set(opened.map(skill => skill.name));
+  const lastMessage = withMoment(context, input.message, 'Their message', opened);
   // The situational tools the first call carries, chosen here in code; the rest load with load_tools.
   const lastReply = context.recentMessages.findLast(item => item.role === 'assistant')?.content ?? null;
   const kits = kitsForTurn({ surface, message: input.message, lastReply, hasImages: context.images.length > 0, openSkills, sticky: stickyKitNames(context.activeContext, context.now) });
@@ -257,14 +256,20 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   // Carry the conversation's scratchpad forward. Saved only when there is something to keep or
   // something to clear, so a quiet turn on an empty thread writes nothing.
   const activeContext = advanceActiveContext(context.activeContext, {
+    opened,
     readSkills,
     usedKits: [...kits.used],
     update: record.effects.activeContextUpdate,
-    validSkillNames: new Set(REED_SKILLS.map(skill => skill.name)),
+    skills: REED_SKILLS,
     validKitNames: new Set(Object.keys(KITS)),
     now: context.now,
   });
   if (!isActiveContextEmpty(activeContext) || context.activeContext) record.effects.activeContext = activeContext;
+  // A question worked on this turn remembers the skills it was worked with, so they come back with it.
+  const usedSkills = skillsUsedThisTurn(readSkills, opened);
+  if (record.effects.questions?.length && usedSkills.length) record.effects.questions = record.effects.questions.map(draft => ({ ...draft, skills: usedSkills }));
+  const mountedNames = activeContext.mountedSkills.map(skill => skill.name);
+  const skills = { open: opened, read: [...new Set(readSkills)], kept: mountedNames, left: opened.map(skill => skill.name).filter(name => !mountedNames.includes(name)) };
 
   const finishedAt = Date.now();
   const timings = {
@@ -307,13 +312,16 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     proposal: record.effects.plan ? 'plan' : record.effects.workoutSwap ? 'swap' : null,
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
-    routed_skill: routedSkill,
-    kits_start: kits.start.join(','),
-    kits_loaded: kits.loadedMidTurn.join(','),
+    routed_skill: opened.find(skill => skill.why === 'routed')?.name ?? null,
+    open_skills: describeOpenSkills(opened),
+    read_skills: skills.read.join(','),
+    skills_left: skills.left.join(','),
     bubbles: bubbles.length,
     holding_line: Boolean(progress.holdingLine),
     added_messages: progress.added.length,
-    mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
+    mounted_skills: mountedNames.join(','),
+    kits_start: kits.start.join(','),
+    kits_loaded: kits.loadedMidTurn.join(','),
     sticky_kits: (activeContext.kits ?? []).map(kit => kit.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
@@ -323,7 +331,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     thinker: [models.thinker.primary.model, ...(escalation?.escalated ? [thinkingModels.thinker.primary.model] : [])],
     voice: [...(mode === 'single' ? [models.voice.primary.model] : []), voiceModels().primary.model],
   });
-  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy, kits: { start: [...kits.start], loaded: [...kits.loadedMidTurn] } };
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy, kits: { start: [...kits.start], loaded: [...kits.loadedMidTurn] }, skills };
 }
 
 /**

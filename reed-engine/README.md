@@ -18,7 +18,8 @@ thinker (LangChain agent, GPT, low reasoning; high in Thinking)
    - reads the moment: time, app state, memory, conversation
    - uses tools: training data, calculate, memory, proposals, UI, background jobs;
      each call carries a core set plus the tool kits the moment calls for (see Tool kits)
-   - opens skills (reed-skills/*/SKILL.md) with read_skill when one fits
+   - starts with the skills already open for this turn (see Skills below), and opens others
+     (reed-skills/*/SKILL.md) with read_skill when one fits
    - can hand focused work to specialists through Deep Agents' `task` tool:
      analyst (data), researcher (web). No generic helper agent, no filesystem, no shell.
    - records what it wants to change (notes, a plan, a job) instead of changing it
@@ -171,6 +172,33 @@ becomes a message in the chat (`reed.shareWithReed`, source `shared`), goes thro
 turn as everything else, and Reed decides what to keep with the same `remember` tool he uses in
 chat. Photos sent in the chat work the same way, through the vision step. Only the situation he
 is told about, and the time he has, differ.
+
+## Skills: when they come in, how long they stay
+
+A skill is know-how for a situation (`reed-skills/*/SKILL.md`). The system prompt lists them all;
+the full text of the ones that fit sits in the turn's last message, after the scratchpad and
+before the moment, so the cached prefix never changes. Which skills open, and why, is
+`skill-lifecycle.ts` (`planTurnSkills`); what stays is `advanceActiveContext` in `active-context.ts`.
+No model round goes to either.
+
+- **Hot.** A skill the thinker read, or one a situation brought in, stays mounted while the
+  conversation is hot: until a gap of more than an hour, a topic change, or the thinker drops it.
+- **Routed.** `agents/skill-route.ts` opens up to two skills when the message plainly calls for them
+  ("sore after squats" is recovery, "sore knee" is pain; a stall, recurring pain or fatigue with no
+  clear cause is working out why). It is a hint for that turn: the skill stays only if the thinker
+  reads it or the router matches it again while the conversation is hot. One line in `SKILL`
+  renames a routed skill.
+- **Situations that last weeks.** A message that shares a word with an open question (its question,
+  explanations or what it ruled out) opens the skills that question was worked on with
+  (`questions.skills`, saved with the turn that changed it; a question without any routes its own
+  words). A message that touches an active commitment opens `commitments-and-challenges`. A greeting
+  touches nothing. Active blocks have no link yet: the turn context has no accepted plan to match.
+- **Cost.** At most 3 open at once and about 3,000 tokens (`MAX_OPEN_SKILLS`, `SKILL_TOKEN_BUDGET`;
+  the estimate runs about 10% above the real count, see `pnpm run evals:audit`). The message's
+  matches come first, then hot skills by how recently they were relevant. Every model call of a
+  turn pays for them, since the last message isn't cached.
+- **Seen.** The turn event (`reed_engine_turn`) has `open_skills` (`name:why`), `read_skills`,
+  `mounted_skills` (kept for the next turn) and `skills_left`; eval transcripts show the same line.
 
 ## Memory
 

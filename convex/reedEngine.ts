@@ -281,6 +281,7 @@ function questionDraftArg(draft: QuestionDraft) {
     ...(draft.about ? { about: draft.about } : {}),
     ...(draft.explanations?.length ? { explanations: draft.explanations.map(item => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) as typeof item) } : {}),
     ...(draft.close ? { close: { conclusion: draft.close.conclusion, ...(draft.close.held ? { held: draft.close.held } : {}) } } : {}),
+    ...(draft.skills?.length ? { skills: draft.skills } : {}),
   };
 }
 

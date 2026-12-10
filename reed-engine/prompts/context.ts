@@ -1,4 +1,4 @@
-import { renderActiveContext } from '../active-context';
+import { renderActiveContext, type OpenSkill } from '../active-context';
 import { REED_SKILLS, type SkillDoc } from '../agents/skills';
 import { formatCommitmentsForPrompt } from '../commitments';
 import { formatQuestionsForPrompt } from '../questions';
@@ -161,15 +161,33 @@ export function renderMoment(context: TurnContext) {
   return lines.join('\n');
 }
 
+/** How an open skill is introduced in the last message: why it is there, and that it needs no read_skill. */
+function skillHeader(skill: OpenSkill) {
+  switch (skill.why) {
+    case 'hot': return `## Skill still open: ${skill.name}\nYou have been using this in this conversation; no need to call read_skill for it again. Open a different skill only if the situation calls for one.`;
+    case 'routed': return `## Skill opened for this message: ${skill.name}\nTheir words point to this one, so it is open already; no need to call read_skill for it. It is a hint: if it doesn't fit what they mean, set it aside.`;
+    case 'question': return `## Skill open for your question [${skill.about}]: ${skill.name}\nThis message touches a question you are working out, and this is the know-how you used on it.`;
+    case 'commitment': return `## Skill open for their commitment "${skill.about}": ${skill.name}\nThis message touches a commitment that is running.`;
+  }
+}
+
+/** The open skills, each with its full body, most relevant first. */
+export function renderOpenSkills(open: readonly OpenSkill[], skills: readonly SkillDoc[] = REED_SKILLS) {
+  return open.flatMap(skill => {
+    const doc = skills.find(item => item.name === skill.name);
+    return doc ? [`${skillHeader(skill)}\n\n${doc.content.trim()}`] : [];
+  });
+}
+
 /**
- * The last message of a turn: the conversation's active context (when there is one), the moment,
- * then what they said (or the task, when nobody spoke). The active context and its mounted skills
- * go here rather than in the system prompt, so the cached prefix stays the same across turns.
+ * The last message of a turn: the conversation's active context (when there is one), the skills
+ * open for this turn (reed-engine/skill-lifecycle.ts), the moment, then what they said (or the
+ * task, when nobody spoke). The scratchpad and the skills go here rather than in the system prompt,
+ * so the cached prefix stays the same across turns.
  */
-export function withMoment(context: TurnContext, message: string, label = 'Their message', opened: readonly SkillDoc[] = []) {
-  const active = renderActiveContext(context.activeContext, REED_SKILLS, context.now);
-  const routed = opened.map(doc => `## Skill opened for this message: ${doc.name}\nTheir words point to this one, so it is open already; no need to call read_skill for it.\n\n${doc.content.trim()}`);
-  return [active, ...routed, renderMoment(context), `# ${label}\n${message}`].filter(Boolean).join('\n\n');
+export function withMoment(context: TurnContext, message: string, label = 'Their message', open: readonly OpenSkill[] = []) {
+  const active = renderActiveContext(context.activeContext, context.now);
+  return [active, ...renderOpenSkills(open), renderMoment(context), `# ${label}\n${message}`].filter(Boolean).join('\n\n');
 }
 
 function continuity(context: TurnContext) {

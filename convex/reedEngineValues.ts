@@ -25,7 +25,10 @@ export const noteDraftValidator = v.object({
 /** The conversation's scratchpad (reed-engine/active-context.ts), kept on the thread between turns. */
 export const activeContextValidator = v.object({
   topic: v.union(v.string(), v.null()),
-  mountedSkills: v.array(v.object({ name: v.string(), turnsLeft: v.number() })),
+  // Most recently relevant first. `turnsLeft` is from before skills stayed while the conversation
+  // is hot (2026-12-10): no longer written or read, and gone from each thread at its next reply.
+  mountedSkills: v.array(v.object({ name: v.string(), turnsLeft: v.optional(v.number()) })),
+  routedOnce: v.optional(v.array(v.string())),
   // Tool kits used lately (reed-engine/agents/tool-kits.ts). Optional: older scratchpads have none.
   kits: v.optional(v.array(v.object({ name: v.string(), turnsLeft: v.number() }))),
   established: v.array(v.string()),

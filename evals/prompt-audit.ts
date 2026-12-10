@@ -4,8 +4,9 @@ import type { StructuredToolInterface } from '@langchain/core/tools';
 import { Escalation } from '../reed-engine/agents/escalation';
 import { analystSubagent, researcherSubagent } from '../reed-engine/agents/subagents';
 import { composeSystemPrompt, subagentMiddleware, thinkingTools, toLangChainHistory, textOf } from '../reed-engine/agents/thinker';
+import { MAX_OPEN_SKILLS, SKILL_TOKEN_BUDGET, skillTokens } from '../reed-engine/active-context';
 import { REED_SKILLS, skillsIndex } from '../reed-engine/agents/skills';
-import { routeSkill } from '../reed-engine/agents/skill-route';
+import { routeSkills } from '../reed-engine/agents/skill-route';
 import { KITS, kitOf, kitsForTurn, loadToolsTool, surfaceKits, type KitName } from '../reed-engine/agents/tool-kits';
 import { createChatModel } from '../reed-engine/models/provider';
 import { agreementSection } from '../reed-engine/prompts/agreement';
@@ -60,8 +61,8 @@ async function surfaceTools(key: PersonaKey, surface: CoachSurface, message = TY
   const unused = { primary: { model: 'x', instance: fakeModel() } };
   const escalation = new Escalation({ thinker: unused, analyst: unused, researcher: unused, limits: { modelCalls: 1, toolCalls: 1, timeoutMs: 1 }, deadlineAt: 0 });
   const skills = new Set(REED_SKILLS.map(skill => skill.name));
-  const routed = surface === 'intake' ? null : routeSkill(message, skills);
-  const kits = kitsForTurn({ surface, message, hasImages: false, openSkills: routed ? [routed] : [], sticky: [] });
+  const routed = surface === 'intake' ? [] : routeSkills(message, skills);
+  const kits = kitsForTurn({ surface, message, hasImages: false, openSkills: routed, sticky: [] });
   const subagents = surface === 'workout' ? [] : [analystSubagent(ports.data, unused, Date.now() + 1), researcherSubagent(unused, Date.now() + 1)];
   const task = subagents.length ? (subagentMiddleware(fakeModel(), subagents).tools ?? []) as StructuredToolInterface[] : [];
   const all = [...thinkingTools(coachTools({ surface, context, ports, record: new TurnRecord(), reactionAllowed: true, escalation })), loadToolsTool(kits), ...task];
@@ -157,6 +158,10 @@ async function main() {
     }
   }
   console.log(`\nKits: ${Object.entries(KITS).map(([kit, { tools }]) => `${kit} (${tools.join(', ')})`).join('; ')}`);
+  // Open skills go in the last message, so each costs its whole length on every model call of a turn.
+  const skills = REED_SKILLS.map(skill => ({ name: skill.name, tokens: countTokens(skill.content), estimate: skillTokens(skill) })).sort((a, b) => b.tokens - a.tokens);
+  console.log(`\n=== Skills (open ones are added to the last message: at most ${MAX_OPEN_SKILLS}, about ${SKILL_TOKEN_BUDGET} tokens by the engine's estimate) ===`);
+  for (const skill of skills) console.log(`  ${skill.name.padEnd(52)} ${String(skill.tokens).padStart(6)}  (estimate ${skill.estimate})`);
 }
 
 if (require.main === module) {

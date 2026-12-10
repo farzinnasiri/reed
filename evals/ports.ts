@@ -1,8 +1,9 @@
 import { internal } from '../convex/_generated/api';
 import { classifyReentry } from '../convex/reed';
 import type { DataRequest } from '../convex/reedEngineData';
-import type { ConversationMessage, EnginePorts, TurnContext, TurnEffects, TurnPort } from '../reed-engine';
+import type { ConversationMessage, EnginePorts, OpenQuestion, QuestionDraft, TurnContext, TurnEffects, TurnPort } from '../reed-engine';
 import { isActiveContextEmpty } from '../reed-engine/active-context';
+import { mergeQuestionSkills, openQuestionOf, reviseQuestion, stateOfOpenQuestion } from '../reed-engine/questions';
 import type { PersonaBackend } from './backend';
 import type { EvalCase } from './types';
 
@@ -83,12 +84,31 @@ export async function evalContext(backend: PersonaBackend, evalCase: Pick<EvalCa
 
 /**
  * The context for the next message in a scripted conversation: the exchange so far is now history,
- * and the active context the last turn left is carried over as the thread would keep it.
+ * and the active context the last turn left is carried over as the thread would keep it. Question
+ * changes are applied the way convex/questions.ts saves them, so a question opened in one turn
+ * (and the skills it remembers) is there for the next.
  */
-export function continueContext(context: TurnContext, exchange: ConversationMessage[], now: number, effects?: Pick<TurnEffects, 'activeContext'>): TurnContext {
+export function continueContext(context: TurnContext, exchange: ConversationMessage[], now: number, effects?: Pick<TurnEffects, 'activeContext' | 'questions'>): TurnContext {
   const recentMessages = [...context.recentMessages, ...exchange];
   const activeContext = effects?.activeContext ? (isActiveContextEmpty(effects.activeContext) ? null : effects.activeContext) : context.activeContext;
-  return { ...context, now, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot', activeContext };
+  const memory = effects?.questions?.length ? { ...context.memory, questions: applyQuestions(context.memory.questions ?? [], effects.questions, localDay(now, context.person.timeZone)) } : context.memory;
+  return { ...context, now, memory, recentMessages, lastMessageAt: recentMessages.at(-1)?.at ?? context.lastMessageAt, reentry: 'hot', activeContext };
+}
+
+const localDay = (now: number, timeZone: string) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(new Date(now));
+
+/** The open questions after a turn's changes, skipping any that no longer apply (as Convex does). */
+function applyQuestions(questions: readonly OpenQuestion[], drafts: readonly QuestionDraft[], today: string): OpenQuestion[] {
+  const states = new Map(questions.map(question => [question.key, { state: stateOfOpenQuestion(question), skills: question.skills }]));
+  for (const draft of drafts) {
+    const current = states.get(draft.key);
+    const openOthers = [...states.values()].filter(entry => entry.state.status === 'open' && entry.state.key !== draft.key).length;
+    const result = reviseQuestion(current?.state ?? null, draft, { openOthers, today });
+    if (result.ok) states.set(draft.key, { state: result.state, skills: mergeQuestionSkills(draft.skills, current?.skills) });
+  }
+  return [...states.values()]
+    .filter(entry => entry.state.status === 'open')
+    .map(entry => ({ ...openQuestionOf(entry.state), ...(entry.skills?.length ? { skills: entry.skills } : {}) }));
 }
 
 /**

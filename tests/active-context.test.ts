@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ACTIVE_CONTEXT_TTL_MS, advanceActiveContext, isActiveContextEmpty, renderActiveContext, type ActiveContext } from '../reed-engine/active-context';
+import { ACTIVE_CONTEXT_TTL_MS, advanceActiveContext, CONVERSATION_HOT_MS, isActiveContextEmpty, renderActiveContext, SKILL_TOKEN_BUDGET, type ActiveContext, type OpenSkill } from '../reed-engine/active-context';
 import { REED_SKILLS } from '../reed-engine/agents/skills';
 import { renderMoment, withMoment } from '../reed-engine/prompts/context';
 import type { TurnContext } from '../reed-engine';
@@ -14,48 +14,92 @@ const SKILLS = [
   { name: 'hybrid-week', description: 'Hybrid.', content: 'Balance the sports.' },
   { name: 'load-and-recovery', description: 'Load.', content: 'Watch the load.' },
 ];
-const VALID = new Set(SKILLS.map(skill => skill.name));
 
-const advance = (previous: ActiveContext | null, readSkills: string[] = [], update?: Parameters<typeof advanceActiveContext>[1]['update'], now = NOW) =>
-  advanceActiveContext(previous, { readSkills, update, validSkillNames: VALID, now });
+const advance = (previous: ActiveContext | null, readSkills: string[] = [], update?: Parameters<typeof advanceActiveContext>[1]['update'], now = NOW, opened: OpenSkill[] = []) =>
+  advanceActiveContext(previous, { opened, readSkills, update, skills: SKILLS, now });
+/** One turn later: the skills still mounted are open as hot, as planTurnSkills would open them. */
+const next = (previous: ActiveContext, now: number, readSkills: string[] = [], extra: OpenSkill[] = [], update?: Parameters<typeof advanceActiveContext>[1]['update']) =>
+  advance(previous, readSkills, update, now, [...extra, ...(now - previous.updatedAt <= CONVERSATION_HOT_MS ? previous.mountedSkills.map(skill => ({ name: skill.name, why: 'hot' as const })) : [])]);
+const names = (ctx: ActiveContext) => ctx.mountedSkills.map(skill => skill.name);
 
-test('a skill stays mounted for three turns after it is read, then drops', () => {
-  let ctx = advance(null, ['pain-and-niggles']);
-  assert.deepEqual(ctx.mountedSkills, [{ name: 'pain-and-niggles', turnsLeft: 3 }]);
-  ctx = advance(ctx, [], undefined, NOW + MIN);
-  assert.equal(ctx.mountedSkills[0].turnsLeft, 2);
-  ctx = advance(ctx, [], undefined, NOW + 2 * MIN);
-  assert.equal(ctx.mountedSkills[0].turnsLeft, 1);
-  ctx = advance(ctx, [], undefined, NOW + 3 * MIN);
-  assert.deepEqual(ctx.mountedSkills, []);
-  assert.ok(isActiveContextEmpty(ctx));
+test('a skill read stays mounted for as long as the conversation is hot, and drops once it cools', () => {
+  let ctx = advance(null, ['pain-and-niggles'], { topic: 'Knee' });
+  assert.deepEqual(ctx.mountedSkills, [{ name: 'pain-and-niggles' }]);
+  for (let turn = 1; turn <= 8; turn += 1) ctx = next(ctx, NOW + turn * 10 * MIN);
+  assert.deepEqual(names(ctx), ['pain-and-niggles'], 'eight turns ten minutes apart: still open');
+  ctx = next(ctx, ctx.updatedAt + CONVERSATION_HOT_MS + 1);
+  assert.deepEqual(ctx.mountedSkills, [], 'more than an hour later the conversation has cooled');
+  assert.equal(ctx.topic, 'Knee', 'the scratchpad itself lasts longer');
 });
 
-test('reading a mounted skill again refreshes it, and at most three are kept, most recent first', () => {
+test('most recently relevant first, at most three, and the least recently relevant drops', () => {
   let ctx = advance(null, ['pain-and-niggles']);
-  ctx = advance(ctx, ['planning-a-block']);
-  ctx = advance(ctx, ['pain-and-niggles']);
-  assert.deepEqual(ctx.mountedSkills, [{ name: 'pain-and-niggles', turnsLeft: 3 }, { name: 'planning-a-block', turnsLeft: 2 }]);
-  ctx = advance(ctx, ['hybrid-week', 'load-and-recovery']);
-  assert.deepEqual(ctx.mountedSkills.map(skill => skill.name), ['load-and-recovery', 'hybrid-week', 'pain-and-niggles']);
+  ctx = next(ctx, NOW + MIN, ['planning-a-block']);
+  ctx = next(ctx, NOW + 2 * MIN, ['pain-and-niggles']);
+  assert.deepEqual(names(ctx), ['pain-and-niggles', 'planning-a-block']);
+  ctx = next(ctx, NOW + 3 * MIN, ['hybrid-week', 'load-and-recovery']);
+  assert.deepEqual(names(ctx), ['load-and-recovery', 'hybrid-week', 'pain-and-niggles']);
+});
+
+test('the token budget keeps an oversized skill from crowding out the rest', () => {
+  const huge = { name: 'huge', description: 'Huge.', content: 'x'.repeat(SKILL_TOKEN_BUDGET * 4) };
+  const skills = [...SKILLS, huge];
+  const ctx = advanceActiveContext(null, { readSkills: ['huge', 'pain-and-niggles'], skills, now: NOW });
+  assert.deepEqual(names(ctx), ['pain-and-niggles'], 'read last, so most recent: the huge one no longer fits');
+  const alone = advanceActiveContext(null, { readSkills: ['huge'], skills, now: NOW });
+  assert.deepEqual(names(alone), ['huge'], 'the first always fits');
+});
+
+test('a routed skill stays only if the thinker read it or the router matched it again in this hot conversation', () => {
+  const routed = (name: string): OpenSkill => ({ name, why: 'routed' });
+  let ctx = advance(null, [], undefined, NOW, [routed('load-and-recovery')]);
+  assert.deepEqual(ctx.mountedSkills, [], 'one match is a hint');
+  assert.deepEqual(ctx.routedOnce, ['load-and-recovery']);
+  assert.ok(!isActiveContextEmpty(ctx), 'kept so a second match can count');
+  ctx = next(ctx, NOW + 5 * MIN, [], [routed('load-and-recovery')]);
+  assert.deepEqual(names(ctx), ['load-and-recovery'], 'matched twice: it stays');
+  assert.equal(ctx.routedOnce, undefined);
+
+  const read = advance(null, ['pain-and-niggles'], undefined, NOW, [routed('pain-and-niggles')]);
+  assert.deepEqual(names(read), ['pain-and-niggles'], 'read: it stays');
+
+  const once = advance(null, [], undefined, NOW, [routed('load-and-recovery')]);
+  const cooled = next(once, NOW + CONVERSATION_HOT_MS + 1, [], [routed('load-and-recovery')]);
+  assert.deepEqual(cooled.mountedSkills, [], 'a match in an earlier conversation does not count');
+  assert.deepEqual(cooled.routedOnce, ['load-and-recovery']);
+});
+
+test('a skill opened for a question or commitment stays while the conversation is hot', () => {
+  let ctx = advance(null, [], undefined, NOW, [{ name: 'pain-and-niggles', why: 'question', about: 'left-knee' }]);
+  assert.deepEqual(names(ctx), ['pain-and-niggles']);
+  ctx = next(ctx, NOW + 5 * MIN);
+  assert.deepEqual(names(ctx), ['pain-and-niggles']);
 });
 
 test('unknown skills are never mounted, and dropSkills unmounts', () => {
   let ctx = advance(null, ['made-up', 'pain-and-niggles', 'planning-a-block']);
-  assert.deepEqual(ctx.mountedSkills.map(skill => skill.name), ['planning-a-block', 'pain-and-niggles']);
-  ctx = advance(ctx, [], { dropSkills: ['pain-and-niggles'] });
-  assert.deepEqual(ctx.mountedSkills.map(skill => skill.name), ['planning-a-block']);
+  assert.deepEqual(names(ctx), ['planning-a-block', 'pain-and-niggles']);
+  ctx = next(ctx, NOW + MIN, [], [], { dropSkills: ['pain-and-niggles'] });
+  assert.deepEqual(names(ctx), ['planning-a-block']);
 });
 
-test('a topic change drops the old skills, questions and settled points, but keeps what was read this turn', () => {
+test('a topic change drops the old skills, questions and settled points, but keeps what this message opened or the thinker read', () => {
   let ctx = advance(null, ['pain-and-niggles'], { topic: 'Sore left knee', established: ['Hurts on stairs'], openQuestions: ['Swelling?'] });
-  ctx = advance(ctx, ['planning-a-block'], { topicChanged: true, topic: 'Ski trip block' });
-  assert.deepEqual(ctx, { topic: 'Ski trip block', mountedSkills: [{ name: 'planning-a-block', turnsLeft: 3 }], established: [], openQuestions: [], updatedAt: NOW });
+  ctx = next(ctx, NOW, ['planning-a-block'], [], { topicChanged: true, topic: 'Ski trip block' });
+  assert.deepEqual(ctx, { topic: 'Ski trip block', mountedSkills: [{ name: 'planning-a-block' }], established: [], openQuestions: [], updatedAt: NOW });
 
-  const withNew = advance(ctx, [], { topicChanged: true, established: ['Leaves on Jan 10'] });
+  const withNew = next(ctx, NOW, [], [{ name: 'hybrid-week', why: 'commitment', about: 'Ski legs' }], { topicChanged: true, established: ['Leaves on Jan 10'] });
   assert.equal(withNew.topic, null);
   assert.deepEqual(withNew.established, ['Leaves on Jan 10']);
-  assert.deepEqual(withNew.mountedSkills, []);
+  assert.deepEqual(names(withNew), ['hybrid-week']);
+});
+
+test('a scratchpad saved before skills stayed while hot still loads', () => {
+  // As the thread validator still allows it (convex/reedEngineValues.ts).
+  const stored = { topic: 'Knee', mountedSkills: [{ name: 'pain-and-niggles', turnsLeft: 1 }], established: [], openQuestions: [], updatedAt: NOW };
+  const legacy: ActiveContext = stored;
+  const ctx = next(legacy, NOW + MIN);
+  assert.deepEqual(ctx.mountedSkills, [{ name: 'pain-and-niggles' }], 'turnsLeft is no longer written, and no longer counts down');
 });
 
 test('without a topic change the scratchpad carries over, and lists that are given replace the old ones', () => {
@@ -71,7 +115,7 @@ test('without a topic change the scratchpad carries over, and lists that are giv
 test('a gap of more than 48 hours starts fresh', () => {
   const old = advance(null, ['pain-and-niggles'], { topic: 'Knee', established: ['Hurts on stairs'] });
   const later = NOW + ACTIVE_CONTEXT_TTL_MS + 1;
-  assert.equal(renderActiveContext(old, SKILLS, later), '');
+  assert.equal(renderActiveContext(old, later), '');
   const next = advance(old, [], undefined, later);
   assert.ok(isActiveContextEmpty(next));
   assert.ok(!isActiveContextEmpty(advance(old, [], undefined, NOW + ACTIVE_CONTEXT_TTL_MS)));
@@ -92,17 +136,16 @@ test('lists are trimmed, deduplicated and bounded', () => {
   assert.ok(bounded.established[0].endsWith('…'));
 });
 
-test('the rendered context shows the scratchpad and the full body of each mounted skill', () => {
+test('the rendered context shows the scratchpad; the skills are rendered with the moment', () => {
   const ctx = advance(null, ['pain-and-niggles'], { topic: 'Sore left knee', established: ['Hurts on stairs'], openQuestions: ['Any swelling?'] });
-  const text = renderActiveContext(ctx, SKILLS, NOW);
+  const text = renderActiveContext(ctx, NOW);
   assert.match(text, /^# Active conversation context\n/);
   assert.match(text, /Topic: Sore left knee/);
   assert.match(text, /Established so far:\n- Hurts on stairs/);
   assert.match(text, /Still to clarify:\n- Any swelling\?/);
-  assert.match(text, /## Skill already open: pain-and-niggles\n.*no need to call read_skill/);
-  assert.match(text, /Ask where it hurts, then how it moves\./);
-  assert.equal(renderActiveContext(null, SKILLS, NOW), '');
-  assert.equal(renderActiveContext({ topic: null, mountedSkills: [], established: [], openQuestions: [], updatedAt: NOW }, SKILLS, NOW), '');
+  assert.doesNotMatch(text, /Skill/);
+  assert.equal(renderActiveContext(null, NOW), '');
+  assert.equal(renderActiveContext({ topic: null, mountedSkills: [{ name: 'pain-and-niggles' }], established: [], openQuestions: [], updatedAt: NOW }, NOW), '');
 });
 
 const context: TurnContext = {
@@ -129,17 +172,37 @@ test('the last message is unchanged when there is no active context, and leads w
   assert.equal(withMoment({ ...context, activeContext: null }, 'Hi'), plain);
   assert.equal(withMoment({ ...context, activeContext: { topic: null, mountedSkills: [], established: [], openQuestions: [], updatedAt: NOW } }, 'Hi'), plain);
 
-  const skill = REED_SKILLS[0];
-  const active = withMoment({ ...context, activeContext: { topic: 'Knee', mountedSkills: [{ name: skill.name, turnsLeft: 2 }], established: [], openQuestions: [], updatedAt: NOW } }, 'Hi');
+  const [skill, other, third, fourth] = REED_SKILLS;
+  const active = withMoment({ ...context, activeContext: { topic: 'Knee', mountedSkills: [{ name: skill.name }], established: [], openQuestions: [], updatedAt: NOW } }, 'Hi', 'Their message', [
+    { name: skill.name, why: 'hot' },
+    { name: other.name, why: 'routed' },
+    { name: third.name, why: 'question', about: 'left-knee' },
+    { name: fourth.name, why: 'commitment', about: 'Ski legs' },
+  ]);
   assert.match(active, /^# Active conversation context\n/);
   assert.ok(active.endsWith(plain), 'the moment and the message follow unchanged');
-  assert.ok(active.includes(skill.content.trim()));
+  for (const doc of [skill, other, third, fourth]) assert.ok(active.includes(doc.content.trim()));
+  assert.match(active, new RegExp(`## Skill still open: ${skill.name}\n`));
+  assert.match(active, new RegExp(`## Skill opened for this message: ${other.name}\n.*It is a hint`));
+  assert.match(active, new RegExp(`## Skill open for your question \\[left-knee\\]: ${third.name}\n`));
+  assert.match(active, new RegExp(`## Skill open for their commitment "Ski legs": ${fourth.name}\n`));
+  assert.ok(active.indexOf('# Active conversation context') < active.indexOf(skill.name), 'the scratchpad, then the skills');
 });
 
-test('a scripted eval conversation carries the active context from one turn to the next', () => {
+test('a scripted eval conversation carries the active context and the questions from one turn to the next', () => {
   const kept = advance(null, ['pain-and-niggles'], { topic: 'Knee' });
-  const next = continueContext(context, [], NOW + MIN, { activeContext: kept });
-  assert.equal(next.activeContext, kept);
-  assert.equal(continueContext(next, [], NOW + 2 * MIN, {}).activeContext, kept, 'a turn that saved nothing leaves it as it was');
-  assert.equal(continueContext(next, [], NOW + 2 * MIN, { activeContext: advance(kept, [], { topicChanged: true }) }).activeContext, null, 'an empty one clears it');
+  const following = continueContext(context, [], NOW + MIN, { activeContext: kept });
+  assert.equal(following.activeContext, kept);
+  assert.equal(continueContext(following, [], NOW + 2 * MIN, {}).activeContext, kept, 'a turn that saved nothing leaves it as it was');
+  assert.equal(continueContext(following, [], NOW + 2 * MIN, { activeContext: advance(kept, [], { topicChanged: true }) }).activeContext, null, 'an empty one clears it');
+
+  const asked = continueContext(context, [], NOW + MIN, { questions: [{ key: 'left-knee', ask: 'Why does the left knee hurt in squats?', about: 'health', explanations: [{ key: 'ankles', text: 'Stiff ankles push the knee forward', confidence: 'guessing' }], skills: ['pain-and-niggles'] }] });
+  assert.equal(asked.memory.questions?.[0].key, 'left-knee');
+  assert.deepEqual(asked.memory.questions?.[0].skills, ['pain-and-niggles']);
+  assert.equal(asked.memory.questions?.[0].explanations[0].key, 'ankles');
+  const updated = continueContext(asked, [], NOW + 2 * MIN, { questions: [{ key: 'left-knee', explanations: [{ key: 'ankles', ruledOut: 'Ankle drills changed nothing' }], skills: ['load-and-recovery'] }] });
+  assert.deepEqual(updated.memory.questions?.[0].skills, ['load-and-recovery', 'pain-and-niggles']);
+  assert.equal(updated.memory.questions?.[0].ruledOut[0].key, 'ankles');
+  const closed = continueContext(updated, [], NOW + 3 * MIN, { questions: [{ key: 'left-knee', close: { conclusion: 'It was load.' } }] });
+  assert.deepEqual(closed.memory.questions, []);
 });

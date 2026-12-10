@@ -57,7 +57,7 @@ test('tools in no kit are always visible; kit tools follow the core in a fixed k
 const NOW = Date.UTC(2026, 11, 8, 12);
 const KIT_NAMES = new Set(Object.keys(KITS));
 const advance = (previous: ActiveContext | null, usedKits: string[] = [], now = NOW, topicChanged = false) =>
-  advanceActiveContext(previous, { readSkills: [], usedKits, validKitNames: KIT_NAMES, update: topicChanged ? { topicChanged } : undefined, now });
+  advanceActiveContext(previous, { readSkills: [], skills: REED_SKILLS, usedKits, validKitNames: KIT_NAMES, update: topicChanged ? { topicChanged } : undefined, now });
 
 test('a used kit stays loaded for three turns, is refreshed by use, and goes on a topic change or a long silence', () => {
   let ctx = advance(null, ['planning', 'nonsense']);

@@ -21,6 +21,8 @@ export const MAX_QUESTION_CHANGES_PER_TURN = 8;
 export const QUESTION_KEY_PATTERN = /^[a-z0-9-]{2,30}$/;
 export const EXPLANATION_KEY_PATTERN = /^[a-z0-9-]{2,28}$/;
 export const QUESTION_TEXT_LIMITS = { question: 200, explanation: 300, evidence: 300, test: 200, why: 200, conclusion: 400 } as const;
+/** Skills a question remembers (reed-engine/skill-lifecycle.ts), most recent first. */
+export const MAX_QUESTION_SKILLS = 3;
 
 /** An explanation's belief key: "<question>--<explanation>", so it never collides with a note. */
 export const explanationBeliefKey = (questionKey: string, explanationKey: string) => `${questionKey}--${explanationKey}`;
@@ -67,6 +69,8 @@ export type OpenQuestion = {
   ruledOut: Array<{ key: string; text: string; why: string; byThem?: true }>;
   /** Experiments on its live explanations: proposed, running, or ended and waiting for Reed's update. */
   experiments?: ExperimentView[];
+  /** Skills it was worked on with; they open again when a message touches it. */
+  skills?: string[];
 };
 
 /**
@@ -85,6 +89,8 @@ export type QuestionDraft = {
   explanations?: ExplanationChange[];
   /** Closes it. `held` names the explanation that held; it becomes a note in the conclusion's words. */
   close?: { conclusion: string; held?: string };
+  /** Set by the turn, not the thinker: the skills open while it was worked on. Merged into the question's. */
+  skills?: string[];
 };
 
 /**
@@ -274,4 +280,9 @@ function experimentLine(experiment: ExperimentView) {
   if (experiment.status === 'proposed') return `Experiment proposed, not started yet: "${experiment.title}" (${experiment.startsOn} to ${experiment.endsOn}). ${check}`;
   if (experiment.status === 'active') return `Being tested: "${experiment.title}", ${experiment.progress}, until ${experiment.endsOn}. ${check}`;
   return `Experiment ended: ${sentence(experiment.progress)} Now: ${sentence(experiment.check)} Bring it up with them, then update this explanation with track_question (stronger, weaker or ruled out).`;
+}
+
+/** A question's skills after a turn worked on it: the turn's first, then what it had, at most MAX_QUESTION_SKILLS. */
+export function mergeQuestionSkills(fromTurn: readonly string[] | undefined, had: readonly string[] | undefined): string[] {
+  return [...new Set([...(fromTurn ?? []), ...(had ?? [])])].slice(0, MAX_QUESTION_SKILLS);
 }

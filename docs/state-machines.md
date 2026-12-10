@@ -233,6 +233,8 @@ Untested explanations stay `hypothesis` when a question closes without them, and
 
 **Experiments.** A commitment with `experiment` (`{ question, explanation, check }`, keys plus what to check at the end) tests one live explanation. `readOpenQuestions` reads them per question (`by_profile_id_and_experiment_question`, newest 10) and shows, on live explanations only: `proposed` and `active` ones (with the counted progress), and resolved ones whose `resolvedAt` is at or after the explanation belief's `updatedAt`. The last is the result still to reckon with: it stays in the thinker's question section, whether or not the speaking gate let Reed bring it up first, until any change to that explanation (Reed's `track_question`, or the person ruling it out) moves `updatedAt` past it. Nothing else stores "reckoned".
 
+`questions.skills` holds the skills a question was worked on with, newest first, at most 3. A turn that changes the question passes the skills read or open in that turn on the draft; `applyQuestionDraft` merges them in front of the ones it had. A skipped change leaves them. A later message that touches the open question opens them again (§11, active context). A question saved without any routes its own words instead.
+
 ### Journeys
 
 `journeys.status`: `leading | supporting | seasonal | dormant | not_started | archived`, plus an optional `proposedStatus`.
@@ -291,6 +293,31 @@ Chapters are open while `closedAt` is unset. `currentChapterId` on the thread po
 | Session start | Close the current chapter only if it is still open, then open a chapter bound to that session. An already-closed chapter is not rewritten |
 | Session end, including an empty session that is then deleted | Close the current chapter if it is still open. Does not open the next one. `closedBySessionId` can point at a deleted session |
 | Message after a gap, or after a closed chapter | Close the open chapter if needed, open a successor. The successor copies `closedByBoundary` onto its own `boundary` |
+
+### Active context and its skills
+
+`reedThreads.activeContext` is the conversation's scratchpad (`reed-engine/active-context.ts`): topic, settled points, things still to ask, the mounted skills and the skills routed once. Each reply writes it whole; an empty one clears it. After 48 h without a reply it is ignored and starts fresh.
+
+A skill is open in a turn's last message for one of four reasons (`planTurnSkills`, `reed-engine/skill-lifecycle.ts`). At most 3 are open, about 3,000 tokens together; the message's matches come first, then mounted skills by how recently they were relevant.
+
+| Reason | Comes in when | Stays after the turn |
+| --- | --- | --- |
+| `hot` | It is mounted and the last reply was at most an hour ago | Yes, unless the topic changed or the thinker dropped it |
+| `routed` | Their words match a route (`agents/skill-route.ts`), at most 2 | Only if the thinker read it, or the router matched it earlier in this hot conversation (`routedOnce`) |
+| `question` | The message shares a word with an open question, its explanations or what it ruled out | Yes, while the conversation is hot |
+| `commitment` | The message shares a word with an active commitment | Yes, while the conversation is hot |
+
+A skill the thinker reads with `read_skill` is mounted as most recently relevant.
+
+| Event | Effect on mounted skills |
+| --- | --- |
+| A reply more than an hour after the last | Hot skills are not opened and so not kept; `routedOnce` is forgotten |
+| `update_context` with `topicChanged` | Keeps only what the thinker read or this message opened; the scratchpad's lists reset |
+| `update_context` with `dropSkills` | Those are unmounted |
+| More than 3, or over the token budget | The least recently relevant are dropped |
+| A turn that times out | Its `update_context` is abandoned; skills read and opened still count |
+
+Mounted skills saved before 2026-12-10 carry `turnsLeft`; it is no longer written or read, and each thread loses it at its next reply.
 
 ## 12. Session swap proposal
 

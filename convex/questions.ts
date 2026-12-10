@@ -12,6 +12,7 @@ import {
   explanationBeliefKey,
   MAX_EXPLANATIONS,
   MAX_OPEN_QUESTIONS,
+  mergeQuestionSkills,
   openQuestionOf,
   REMOVED_BY_THEM,
   reviseQuestion,
@@ -100,10 +101,12 @@ async function readExperiments(ctx: QueryCtx, profileId: Id<'profiles'>, questio
 /** The open questions, oldest first, with their experiments, as the engine's prompt (and the Map) show them. */
 export async function readOpenQuestions(ctx: QueryCtx, profileId: Id<'profiles'>, now: number, zone: string): Promise<OpenQuestion[]> {
   const rows = await ctx.db.query('questions').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'open')).take(MAX_OPEN_QUESTIONS);
-  const loaded = await Promise.all(rows.sort((a, b) => a.createdAt - b.createdAt).map(row => loadQuestion(ctx, profileId, row)));
-  return await Promise.all(loaded.map(async ({ beliefs, state }) => {
+  const sorted = rows.sort((a, b) => a.createdAt - b.createdAt);
+  const loaded = await Promise.all(sorted.map(row => loadQuestion(ctx, profileId, row)));
+  return await Promise.all(loaded.map(async ({ beliefs, state }, index) => {
     const experiments = await readExperiments(ctx, profileId, state.key, beliefs, now, zone);
-    return { ...openQuestionOf(state), ...(experiments.length ? { experiments } : {}) };
+    const skills = sorted[index].skills;
+    return { ...openQuestionOf(state), ...(experiments.length ? { experiments } : {}), ...(skills?.length ? { skills } : {}) };
   }));
 }
 
@@ -150,7 +153,8 @@ export async function applyQuestionDraft(ctx: MutationCtx, profileId: Id<'profil
   if (changed.some(item => item.status === 'settled') && !await makeRoom(ctx, profileId)) return 'skipped';
 
   const now = Date.now();
-  const fields = { question: next.question, about: next.about, status: next.status, openedOn: next.openedOn, conclusion: next.conclusion, ...(byPerson ? { editedByPerson: true } : {}), updatedAt: now };
+  const skills = mergeQuestionSkills(draft.skills, row?.skills);
+  const fields = { question: next.question, about: next.about, status: next.status, openedOn: next.openedOn, conclusion: next.conclusion, skills: skills.length ? skills : undefined, ...(byPerson ? { editedByPerson: true } : {}), updatedAt: now };
   if (row) await ctx.db.patch(row._id, fields);
   else await ctx.db.insert('questions', { profileId, key: next.key, createdAt: now, ...fields });
 

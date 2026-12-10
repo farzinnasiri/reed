@@ -1,6 +1,6 @@
 import type { AthleteYear } from '../convex/devSeedAthlete';
 import type { OnboardingAnswers } from '../domains/profile/onboarding';
-import type { CoachingAgreement, ConversationMessage, Explanation, MemoryNote, QuestionAbout, ReplyMode, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
+import type { CoachingAgreement, ConversationMessage, Explanation, MemoryNote, QuestionAbout, ReplyMode, TurnContext, TurnEffects, TurnSkills, TurnTimings } from '../reed-engine';
 
 // Shapes shared by the eval harness: personas (a fixed world to talk to), cases (what to say to
 // it and what good looks like), and what a run records.
@@ -190,6 +190,8 @@ export type TurnRecordOut = {
   thinking?: { mode: ReplyMode; escalatedFor: string | null };
   /** Tool kits the first call carried, and those loaded mid-turn with load_tools (absent before 2026-12-10). */
   kits?: { start: string[]; loaded: string[] };
+  /** The skills open and why, what was read, what stays mounted and what left (absent before 2026-12-10). */
+  skills?: TurnSkills;
 };
 
 export type CaseResult = {

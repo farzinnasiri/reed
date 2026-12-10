@@ -52,6 +52,8 @@ export const questionDraftValidator = v.object({
   about: v.optional(questionAbout),
   explanations: v.optional(v.array(explanationChangeValidator)),
   close: v.optional(v.object({ conclusion: v.string(), held: v.optional(v.string()) })),
+  // Set by the turn: skills open while the question was worked on (reed-engine/skill-lifecycle.ts).
+  skills: v.optional(v.array(v.string())),
 });
 
 export const journeyStatus = v.union(v.literal('leading'), v.literal('supporting'), v.literal('seasonal'), v.literal('dormant'), v.literal('not_started'), v.literal('archived'));

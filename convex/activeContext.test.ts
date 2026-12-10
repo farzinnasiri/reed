@@ -63,3 +63,10 @@ test('the tool kits Reed used are kept with the scratchpad, and a scratchpad wit
   await f.reply({ activeContext: kitsOnly });
   expect((await f.thread())?.activeContext).toEqual(kitsOnly);
 });
+
+test('the scratchpad saves skills that stay while the conversation is hot, and the one-time routes', async () => {
+  const f = await fixture();
+  const current = { topic: null, mountedSkills: [{ name: 'pain-and-niggles' }], routedOnce: ['load-and-recovery'], established: [], openQuestions: [], updatedAt: 30 };
+  await f.reply({ activeContext: current });
+  expect((await f.thread())?.activeContext).toEqual(current);
+});

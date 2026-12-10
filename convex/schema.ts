@@ -475,6 +475,8 @@ export default defineSchema({
     conclusion: v.optional(v.string()),
     // The person closed it ("this was it") or took it off the list in the app. Reed can't reopen it.
     editedByPerson: v.optional(v.boolean()),
+    // Skills it was worked on with, most recent first; they open again when a message touches it.
+    skills: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
