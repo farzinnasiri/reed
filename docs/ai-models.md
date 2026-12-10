@@ -25,7 +25,7 @@ Both voices are Google models, so a Google outage takes out the voice and its ba
 
 The person chooses Fast (the default) or Thinking with the composer's switch; the mode goes with `reed.sendMessage` and is kept on the reply (`docs/state-machines.md` §4). Fast is the table above. Thinking (`thinkingModelRoles` in `roles.ts`) runs the thinker, analyst and researcher on the same models at **high** effort, with more rounds and a longer deadline (chat 420 s instead of 240 s; the engine README has every limit), and writes with **Neon at low** effort, backed up by Hydrogen. Neon stays at low because the voice writes from the thinker's brief; the extra thought goes into the thinker. Try `medium` with an eval before changing it.
 
-A Fast turn can escalate on its own. The thinker has a `think_harder` tool to call only after looking, when it still cannot make a call that matters (conflicting evidence, a plan over weeks, a problem earlier advice did not fix). Until 2026-12-10 it was told to call it first for any pain, plan or stall, and live it escalated nearly every coaching question (37 to 82 s a reply). Calling it moves the rest of that turn to the Thinking configuration, Neon voice included, and the stage line says "Thinking it through". Its schema is one short field (about 136 tokens of the thinker's 4.9k tokens of tool schemas, `pnpm run evals:audit`). Whether it fires too often or too rarely is an eval question: the report counts escalated turns.
+A Fast turn can escalate on its own. The thinker has a `think_harder` tool to call only after looking, when it still cannot make a call that matters (conflicting evidence, a plan over weeks, a problem earlier advice did not fix). Until 2026-12-10 it was told to call it first for any pain, plan or stall, and live it escalated nearly every coaching question (37 to 82 s a reply). Calling it moves the rest of that turn to the Thinking configuration, Neon voice included, and the stage line says "Thinking it through". Its schema is one short field (about 136 tokens of the thinker's 3.6k tokens of core tool schemas, `pnpm run evals:audit`). Whether it fires too often or too rarely is an eval question: the report counts escalated turns.
 
 To try another model for one role, set its environment variables on the deployment: `REED_<PREFIX>_MODEL`, `_REASONING_EFFORT` (`none | minimal | low | medium | high | max`), `_PROVIDER_ORDER`, `_PROVIDER_ONLY` and `_PROVIDER_SORT` (the engine README has the details). Leave them unset to use the defaults. Changes apply on the next turn. A model that rejects an effort (`minimal`, `none`) fails that attempt, and the resilience layer retries and falls back as for any error, so try new efforts in evals first.
 
@@ -33,7 +33,25 @@ Background writing nobody waits on moved to DeepSeek V4.1 Flash on 2026-12-08; m
 
 ## Caching and latency
 
-Every coach call carries an opaque per-person OpenRouter `session_id`, so a person's calls stay on the host holding their cached prefix, and the history window is anchored so the prompt's beginning repeats across turns (engine README, "Prompt layout and caching"). The thinker caches well (its 4.8k tokens of tool schemas lead every request). The voice request is short (2.7k to 3.5k tokens) and showed no cache hits in the 2026-12-08 measurements; Gemini caches nothing below its minimum prefix, so expect hits only once anchored history makes the stable part long enough. `REED_VOICE_CACHE=explicit` adds a `cache_control` breakpoint at the end of the voice's stable prefix; whether it pays for its cache writes is an eval question (`cached` and cost per role in `report.md`).
+Every coach call carries an opaque per-person OpenRouter `session_id`, so a person's calls stay on the host holding their cached prefix, and the history window is anchored so the prompt's beginning repeats across turns (engine README, "Prompt layout and caching"). The thinker caches well: its tool list is the same from round to round and, with sticky kits, from turn to turn (see Tool kits below). The voice request is short (2.7k to 3.5k tokens) and showed no cache hits in the 2026-12-08 measurements; Gemini caches nothing below its minimum prefix, so expect hits only once anchored history makes the stable part long enough. `REED_VOICE_CACHE=explicit` adds a `cache_control` breakpoint at the end of the voice's stable prefix; whether it pays for its cache writes is an eval question (`cached` and cost per role in `report.md`).
+
+### Tool kits
+
+Since 2026-12-10 the thinker's first call carries a core of tools plus only the kits the moment calls for, chosen in code; `load_tools` loads the rest mid-turn (engine README, "Tool kits"). Measured with `pnpm run evals:audit` (o200k tokens of the JSON LangChain sends, which overstates each tool's fixed overhead a little; billed numbers come from a live run's `report.md`):
+
+| First thinker call, typical message | Before (every tool) | After | Tools |
+|:--|--:|--:|:--|
+| Chat, John, "How did my week go?" | 8,892 total, 4,996 in tools | 7,479 total, 3,583 in tools | 28 → 22 (core) |
+| Chat, Alex, same message | 9,622 total, 4,996 in tools | 8,209 total, 3,583 in tools | 28 → 22 |
+| Chat, "Help me plan my week" (planning kit) | 4,996 in tools | 3,949 | 24 |
+| Workout, "Shoulder feels off. Keep going?" | 4,058 in tools | 3,607 | 25 → 23 (core and workout kit) |
+| Intake, "Here are my notes" | 4,226 in tools | 4,008 | 25 → 25 (cards always; background on request) |
+
+About 190 tokens of the saving is shorter descriptions; the rest is kits staying out of calls that don't need them. Kits: planning 366, commitment 383, cards 482, background 165, workout 275; `load_tools` itself is 174. The same saving repeats on every later round of the turn, so a five-round chat turn sends about 7k fewer input tokens.
+
+When a model round is added: only when the thinker needs a kit the routing didn't load and doesn't load it in the same step as its lookups. A plan or commitment asked for in words, or offered in Reed's last message, starts loaded; a kit used in the last three turns stays loaded; a skill read loads its kit for the next call; a hidden kit tool called anyway runs. The remaining case is a plan or card Reed decides on with no cue in sight, where `load_tools` usually rides along with a lookup. Each live report counts turns that loaded a kit mid-turn ("Tool kits" line); watch that number and the `kits_loaded` field of `reed_engine_turn` before widening a cue.
+
+Caching: the order is the core, then loaded kits in a fixed order, and it doesn't change between rounds except through `load_tools` (or a hidden tool being called). That one call misses the cache after the core (after the system prompt too, if the provider renders tools before it); the rounds after hit again. A cue-loaded kit that isn't used changes the list for that turn only.
 
 The chat's latency budget is in the engine README: a stage line within 2 s, a first message from Reed (the reply or a holding line) within about 10 s.
 

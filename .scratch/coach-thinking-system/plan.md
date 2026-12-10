@@ -133,6 +133,8 @@ Tool schemas are 55% of each thinker call. Candidates:
 
 Keep a change only if evals hold. It is worth doing for cost and focus, but it isn't urgent.
 
+**Status (2026-12-10, branch `t3/lean-coach-tool-kits`):** built as tool kits. A core of 22 tools is always loaded; planning, commitment, cards, background and workout kits are chosen in code before the first call (surface, photos, open skills, cues in their message and Reed's last one, kits used in the last three turns), and `load_tools` loads the rest mid-turn. Chat tool schemas went from 4,996 to 3,583 tokens on a plain turn (first thinker call 8,892 to 7,479 for John). Details and the measurements are in the engine README ("Tool kits") and `docs/ai-models.md`. Not yet measured live: whether the thinker loads kits when it should, and how often `load_tools` adds a round.
+
 ## Order
 
 1. Behaviour map and new eval cases. Needs the key to measure.

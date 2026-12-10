@@ -16,7 +16,8 @@ person's message(s): everything sent in a 1.5 s burst, answered as one
    ▼
 thinker (LangChain agent, GPT, medium reasoning)
    - reads the moment: time, app state, memory, conversation
-   - uses tools: training data, calculate, memory, proposals, UI, background jobs
+   - uses tools: training data, calculate, memory, proposals, UI, background jobs;
+     each call carries a core set plus the tool kits the moment calls for (see Tool kits)
    - opens skills (reed-skills/*/SKILL.md) with read_skill when one fits
    - can hand focused work to specialists through Deep Agents' `task` tool:
      analyst (data), researcher (web). No generic helper agent, no filesystem, no shell.
@@ -118,6 +119,44 @@ when a turn runs long.
 | `speaking-gate.ts` | Whether Reed may speak first: the deterministic gate (workout, quiet hours, standby, cooldown, weekly allowance, recent chat, value) and the attention budget that shrinks when he is ignored. Pure; Convex stores it (`convex/speakingGate.ts`). |
 
 
+## Tool kits
+
+Tool schemas lead every thinker request and are resent on every round, and most turns use two or
+three tools. So each model call carries a **core** and only the **kits** the moment needs
+(`agents/tool-kits.ts`):
+
+| Kit | Tools | Loaded on the first call when |
+|:--|:--|:--|
+| core (always) | data lookups, `calculate`, `remember`, `forget`, `recall`, `update_context`, `read_skill`, `ask_probe`, `suggest_replies`, `react`, `record_activity`, `look_again` (photos only), `think_harder` (Fast only), `task`, `load_tools` | |
+| `planning` | `planning_options`, `propose_plan` | their words or Reed's last message ask for a plan ("plan", "programme", "what should I train today"), or `planning-a-block` / `hybrid-week` is open |
+| `commitment` | `propose_commitment` | "challenge", "commit", "habit", "every day", "N days straight", or `commitments-and-challenges` / `getting-back-on-track` is open |
+| `cards` | `show_widget`, `record_bodyweight`, `suggest_coaching_change` | a photo is attached, or "weigh", "scale", "my map", "push me", "too long"...; always on intake |
+| `background` | `start_background_job` | never by cue: only once loaded or used |
+| `workout` | `workout_options`, `propose_workout_swap` | always on the workout surface (the only surface that has it) |
+
+- **Chosen in code, before the first call** (`routeKits`): from the surface, whether photos are
+  attached, the open skills, plain cues in their message and Reed's last one, and stickiness. No
+  model round. Cues are loose on purpose: a kit loaded for nothing costs its tokens for one turn.
+- **Sticky.** A kit the turn used (one of its tools ran, or the thinker loaded it) stays loaded for
+  three turns (`ActiveContext.kits`, like mounted skills; a topic change or 48 h of silence clears
+  it). So the tool list doesn't change every turn, and the cached prefix holds.
+- **`load_tools`** lists every kit of the surface in its own description (fixed per surface, so it
+  is cached too) and loads one or more for the rest of the turn, from the next model call. Its
+  description asks for it to be called alongside lookups, so it usually costs no extra round.
+- **Nothing breaks if a hidden tool is called.** The agent is built with every tool and
+  `toolKitMiddleware` only filters `request.tools` per model call: a kit tool called while hidden
+  runs if its arguments parse (and an error, if they don't, is an ordinary tool error), and its kit
+  loads so the next call has its schema. A skill read loads the kit its procedure ends in.
+- **Order is fixed**: the core in its own order, then loaded kits in a fixed kit order. A kit coming
+  or going leaves the core's part of the prefix unchanged.
+- The turn reports `kits: { start, loaded }` (in `reed_engine_turn` as `kits_start`, `kits_loaded`,
+  `sticky_kits`; in `reedEngineDev:converse`; and per turn in the eval transcripts). A kit that is
+  often loaded mid-turn wants a better cue; one loaded on the first call and never used wants a
+  narrower one.
+
+`pnpm run evals:audit` prints the core and each kit per surface, and the tools a typical first call
+carries.
+
 ## Surfaces share a core, not everything
 
 Chat, workout, intake, post-workout review, check-ins and background jobs all use the same
@@ -191,7 +230,10 @@ What keeps the prefix the same from one turn to the next:
 - `REED_VOICE_CACHE=explicit` also marks the end of the voice's stable prefix (system prompt plus
   history) with a `cache_control` breakpoint; tested to reach OpenRouter intact.
 
-The thinker caches well because its tool schemas (about 4.8k tokens) lead every request. The voice
+The thinker caches well: its tool schemas (about 3.6k tokens on a plain chat turn, see Tool kits)
+are the same from round to round and, with sticky kits, from turn to turn. A kit loaded mid-turn
+changes the list once, after the core, so that one call misses the cache from the first kit tool on
+(and from the system prompt on, if the provider renders tools first); later rounds hit again. The voice
 request is only 2.7k to 3.5k tokens (`pnpm run evals:audit`), and the part before the person block
 is about 1.3k. Gemini caches nothing below its minimum prefix, so the voice may show no cache hits
 on short conversations whatever we do; it starts to once an anchored history pushes the stable
@@ -226,7 +268,7 @@ pnpm exec convex run --env-file .env.dev reedEngineDev:converse \
 ```
 
 The exchange is saved in that person's chat as if they'd typed it. Add `"shared": true` to send
-it as intake, and `"replyMode": "thinking"` for a Thinking reply. The result includes the thinker's brief, tool calls, recorded effects, and `models`: which models answered the thinker and the voice, whether a backup stepped in (`backupUsed`, `failedCalls`) and whether the turn escalated to Thinking.
+it as intake, and `"replyMode": "thinking"` for a Thinking reply. The result includes the thinker's brief, tool calls, recorded effects, `models`: which models answered the thinker and the voice, whether a backup stepped in (`backupUsed`, `failedCalls`) and whether the turn escalated to Thinking, and `kits`: the tool kits the first call carried and those loaded mid-turn.
 
 `tests/reed-engine-turn.test.ts` runs whole turns offline with scripted models.
 
