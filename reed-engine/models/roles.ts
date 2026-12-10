@@ -2,11 +2,17 @@ import type { ModelPair } from './resilience';
 import type { ModelSpec, OpenRouterSettings, ProviderRouting, ReasoningEffort } from './provider';
 
 // Each job in the engine has a role, and each role has a model; change one with environment
-// variables. All of them go through OpenRouter. Reed's voice is Gemini 4 Neon at low thinking: it
-// is the model that sounds most like a person. The thinker and the specialists are GPT-6.1 Terra.
-// Background writing nobody waits on (the journal, the profile page's text) and the holding line
-// run on DeepSeek V4.1 Flash, which is far cheaper. GLM is the cheap backup everywhere except
-// vision, which needs a model that reads images.
+// variables. All of them go through OpenRouter. Reed's voice is Gemini 4 Hydrogen at low thinking:
+// it sounds like a person and costs half of Gemini 4 Neon. The thinker and the specialists are
+// GPT-6.1 Terra. Background writing nobody waits on (the journal, the profile page's text) and the
+// holding line run on DeepSeek V4.1 Flash, which is far cheaper. GLM is the cheap backup everywhere
+// except vision, which needs a model that reads images, and the voice, whose two models back each
+// other up.
+//
+// A reply runs Fast or Thinking (the person's switch, or the thinker's think_harder in a Fast
+// turn). Fast is the table below. Thinking (`thinkingModelRoles`) runs the thinker and its
+// specialists at high effort and writes with Gemini 4 Neon (REED_VOICE_THINKING_MODEL), with
+// the Fast voice as its backup.
 //
 // Every role reads the same five variables, with its prefix P from ROLE_ENV:
 //   REED_P_MODEL               an OpenRouter id
@@ -14,7 +20,8 @@ import type { ModelSpec, OpenRouterSettings, ProviderRouting, ReasoningEffort } 
 //   REED_P_PROVIDER_ORDER      hosts to try first, comma separated (e.g. "together/fast,baseten/fast")
 //   REED_P_PROVIDER_ONLY       hosts allowed, comma separated
 //   REED_P_PROVIDER_SORT       throughput | latency | price
-// REED_BACKUP_MODEL changes the backup for every role but vision (REED_IMAGE_ANALYSIS_BACKUP_MODEL).
+// REED_BACKUP_MODEL changes the backup for every role but vision (REED_IMAGE_ANALYSIS_BACKUP_MODEL)
+// and the voice.
 
 export type ModelRole = 'voice' | 'thinker' | 'analyst' | 'researcher' | 'memory' | 'summary' | 'vision' | 'holding' | 'profileInsight';
 
@@ -38,7 +45,12 @@ export const ROLE_ENV: Record<ModelRole, string> = {
 };
 
 export const DEFAULT_MODEL = 'openai/gpt-6.1-terra';
-export const VOICE_MODEL = 'google/gemini-4-neon';
+/** The Fast voice. */
+export const VOICE_MODEL = 'google/gemini-4-hydrogen';
+/** The Thinking voice, and the Fast voice's backup. */
+export const THINKING_VOICE_MODEL = 'google/gemini-4-neon';
+/** How hard the thinker and its specialists reason in a Thinking reply. */
+export const THINKING_EFFORT: ReasoningEffort = 'high';
 /** DeepSeek's newest V4.1 Flash. Cheap and quick; used where a slip costs little. */
 export const FLASH_MODEL = 'deepseek/deepseek-v4.1-flash-1017';
 // A different provider than the primaries, and one that accepts full JSON-schema tools.
@@ -109,13 +121,24 @@ function backupSpec(model: string, temperature?: number): ModelSpec {
   return { model, temperature, ...(model === DEFAULT_BACKUP ? { openRouter: GLM_ROUTING } : {}) };
 }
 
-/** Model pairs for every role, read from the environment. */
+/** The Thinking voice: Neon at low effort, like the voice before it. Only its model is set by environment. */
+function thinkingVoiceSpec(env: Env): ModelSpec {
+  return {
+    model: env.REED_VOICE_THINKING_MODEL ?? THINKING_VOICE_MODEL,
+    reasoningEffort: DEFAULTS.voice.effort,
+    temperature: DEFAULTS.voice.temperature,
+    ...(env.REED_VOICE_CACHE === 'explicit' ? { explicitCache: true } : {}),
+  };
+}
+
+/** Model pairs for every role, read from the environment. These are the Fast ones. */
 export function engineModelRoles(env: Env = process.env): Record<ModelRole, ModelPair> {
   const backupModel = env.REED_BACKUP_MODEL ?? DEFAULT_BACKUP;
   const thinker = roleSpec('thinker', env);
   const pair = (role: ModelRole, primary: ModelSpec = roleSpec(role, env)): ModelPair => ({ primary, backup: backupSpec(backupModel, primary.temperature ?? 0.3) });
   return {
-    voice: pair('voice'),
+    // The two voices back each other up.
+    voice: { primary: roleSpec('voice', env), backup: thinkingVoiceSpec(env) },
     thinker: pair('thinker', thinker),
     // Specialists follow the thinker's model unless set on their own.
     analyst: pair('analyst', roleSpec('analyst', env, env.REED_THINKER_MODEL ? thinker : undefined)),
@@ -129,15 +152,42 @@ export function engineModelRoles(env: Env = process.env): Record<ModelRole, Mode
   };
 }
 
+/** The roles a Thinking reply changes. Everything else runs as in Fast. */
+export type ThinkingModelRoles = Record<'thinker' | 'analyst' | 'researcher' | 'voice', ModelPair>;
+
+/**
+ * A Thinking reply: the thinker and its specialists on the same models at THINKING_EFFORT, and
+ * the Thinking voice (Neon) with the Fast voice as its backup.
+ */
+export function thinkingModelRoles(env: Env = process.env): ThinkingModelRoles {
+  const fast = engineModelRoles(env);
+  const deeper = (pair: ModelPair): ModelPair => ({ ...pair, primary: { ...pair.primary, reasoningEffort: THINKING_EFFORT } });
+  return {
+    thinker: deeper(fast.thinker),
+    analyst: deeper(fast.analyst),
+    researcher: deeper(fast.researcher),
+    voice: { primary: thinkingVoiceSpec(env), backup: fast.voice.primary },
+  };
+}
+
 /**
  * The same pairs with an OpenRouter session id on every model, so one person's calls stick to the
- * host that already holds their cached prompt. The key is opaque (a hash of an id).
+ * host that already holds their cached prompt. The key is opaque (a hash of an id). Nested sets of
+ * pairs (the coach's Thinking models) get it too.
  */
-export function withSessionAffinity<T extends Record<string, ModelPair>>(models: T, key: string | null | undefined): T {
+export function withSessionAffinity<T extends object>(models: T, key: string | null | undefined): T {
   if (!key) return models;
   const sessionId = `reed-${fnv1a(key)}`;
   const stick = (spec: ModelSpec): ModelSpec => (spec.instance ? spec : { ...spec, sessionId });
-  return Object.fromEntries(Object.entries(models).map(([role, pair]) => [role, { primary: stick(pair.primary), ...(pair.backup ? { backup: stick(pair.backup) } : {}) }])) as T;
+  const pin = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object') return value;
+    if ('primary' in value) {
+      const pair = value as ModelPair;
+      return { primary: stick(pair.primary), ...(pair.backup ? { backup: stick(pair.backup) } : {}) };
+    }
+    return Object.fromEntries(Object.entries(value).map(([role, inner]) => [role, pin(inner)]));
+  };
+  return pin(models) as T;
 }
 
 function fnv1a(value: string) {

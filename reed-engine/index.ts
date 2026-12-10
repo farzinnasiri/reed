@@ -2,7 +2,7 @@
 export * from './core/types';
 export * from './core/ports';
 export {  hasApiKeyForModel, providerForModel,   } from './models/provider';
-export { engineModelRoles, withSessionAffinity } from './models/roles';
+export { engineModelRoles, thinkingModelRoles, withSessionAffinity } from './models/roles';
 export { invokeResilient, DEFAULT_RETRY,   } from './models/resilience';
 export { createTracer,  type EngineTracer } from './tracing/tracer';
 export { runCoachTurn, runBackgroundJob, type CoachModels,  } from './turns/coach-turn';
