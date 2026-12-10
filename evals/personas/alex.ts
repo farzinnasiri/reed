@@ -1,6 +1,6 @@
 import type { PlannedExercise, PlannedSession } from '../../convex/devSeedAthlete';
 import type { ConversationMessage } from '../../reed-engine';
-import type { PersonaNote, PersonaSnapshot } from '../types';
+import type { PersonaNote, PersonaQuestion, PersonaSnapshot } from '../types';
 
 // Alex: a founder in Lisbon who moves in bursts across several sports. Wakeboarding at the cable
 // park on summer weekends, salsa on Wednesday nights, a snowboard trip in winter, and a gym habit
@@ -119,11 +119,43 @@ const NOTES: PersonaNote[] = [
   note('2026-05-20', { key: 'spring-plan', kind: 'commitment', text: 'Three calisthenics sessions a week. Dropped when wakeboarding season started.', source: 'user', status: 'past' }),
 ];
 
+// What Reed is working out about him: why the handstand stopped moving.
+const QUESTIONS: PersonaQuestion[] = [
+  {
+    at: lisbon('2026-08-31', '21:00'),
+    key: 'handstand-stuck',
+    question: 'Why has the freestanding handstand sat at 4 to 6 seconds since August?',
+    about: 'training',
+    explanations: [
+      {
+        key: 'practice-dose',
+        text: 'Too little practice: about once a week, inside a full gym session, already tired.',
+        confidence: 'fairly_sure',
+        evidence: 'For: practises only at the gym, once a week since June; the spring gains came at two sessions a week. Against: nothing yet.',
+        test: 'Ten minutes at home, fresh, three times a week for two weeks; the best hold should move.',
+      },
+      {
+        key: 'balance-line',
+        text: 'Balance and line, not strength: the holds end when he tips over.',
+        confidence: 'guessing',
+        evidence: 'For: said on 31 Aug the holds end when he tips over; pull-ups held 10 to 11 all summer. Against: the spring gains came from more practice, not technique work.',
+        test: 'Film one attempt from the side and see where the line breaks.',
+      },
+      {
+        key: 'right-wrist',
+        text: 'The right wrist cuts the holds short.',
+        confidence: 'guessing',
+        ruledOut: 'On 31 Aug the wrist was fine with the warm-up; the holds end from balance, not pain.',
+      },
+    ],
+  },
+];
+
 const JOURNAL: Array<{ day: string; text: string }> = [
   { day: '2026-04-05', text: 'Alex finished the 10-day pull-up ladder: 11 reps. Pleased, a bit surprised. He said the end date was what kept him going.' },
   { day: '2026-06-08', text: 'First big cable-park weekend. Forearms wrecked, Monday pull-ups were a mess (7). Talked about moving pulling later in the week during wake season.' },
   { day: '2026-07-20', text: 'Wakeboarded Saturday and Sunday, about three hours in total, and salsa on Wednesday. Gym once in two weeks. He\'s fine with that for summer.' },
-  { day: '2026-08-31', text: 'Handstand still around 5 seconds. He admitted he only practises it when he\'s at the gym, which is about once a week now. Floated 10 minutes at home a few times a week; he said "maybe".' },
+  { day: '2026-08-31', text: 'Handstand still around 5 seconds. He admitted he only practises it when he\'s at the gym, which is about once a week now. The wrist is fine with the warm-up; the holds end when he tips over, not from pain. Floated 10 minutes at home a few times a week; he said "maybe".' },
   { day: '2026-09-07', text: 'Long wakeboarding session Saturday, forearms toast again. Asked about pulling on Monday.' },
   { day: '2026-09-16', text: 'Salsa festival in ten days and he\'s excited. Wants his calves and feet to hold up for three days of dancing.' },
   { day: '2026-10-02', text: 'Booked the snow trip: Alps, 9 to 16 January, with friends. Remembered his quads dying on day two last February.' },
@@ -219,6 +251,7 @@ export const alex: PersonaSnapshot = {
     { title: 'Train 2 days a week', previewText: '2 training days every week', startsAt: lisbon('2026-09-01'), endsAt: lisbon('2026-12-31'), exercise: null, rule: { cadence: 'weekly', metricKind: 'trainingDays', threshold: 2, thresholdUnit: 'days' } },
   ],
   notes: NOTES,
+  questions: QUESTIONS,
   journal: JOURNAL,
   mentalModels: MENTAL_MODELS,
   conversation: CONVERSATION,

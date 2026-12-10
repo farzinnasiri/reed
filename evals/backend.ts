@@ -7,6 +7,7 @@ import schema from '../convex/schema';
 import { placeGoal } from '../convex/goals';
 import { ONBOARDING_SCHEMA_VERSION } from '../domains/profile/onboarding';
 import { confidenceFromScore, scopeForKind } from '../convex/memoryModelValues';
+import { explanationBeliefKey } from '../convex/questions';
 import catalog from '../exports/exercise_catalog_live_raw.json';
 import type { PersonaSnapshot } from './types';
 
@@ -117,6 +118,29 @@ async function build(persona: PersonaSnapshot, now: number): Promise<PersonaBack
           createdAt: at,
           updatedAt: at,
         });
+      }
+      // Questions Reed was working out, written as track_question would have left them.
+      for (const { at, key, question, about, explanations } of before(persona.questions ?? [])) {
+        await ctx.db.insert('questions', { profileId, key, question, about, status: 'open', openedOn: localIso(at, persona.timeZone), createdAt: at, updatedAt: at });
+        for (const [index, { ruledOut, ...item }] of explanations.entries()) {
+          await ctx.db.insert('beliefs', {
+            profileId,
+            key: explanationBeliefKey(key, item.key),
+            scope: about,
+            kind: about === 'health' ? 'health' : about === 'training' ? 'observation' : 'fact',
+            statement: item.text,
+            confidence: item.confidence,
+            ...(item.evidence ? { evidenceSummary: item.evidence } : {}),
+            ...(item.test ? { whatWouldChangeIt: item.test } : {}),
+            source: 'inferred',
+            asOf: localIso(at, persona.timeZone),
+            status: ruledOut ? 'ruled_out' : 'hypothesis',
+            ...(ruledOut ? { retiredReason: ruledOut } : {}),
+            questionKey: key,
+            createdAt: at + index,
+            updatedAt: at + index,
+          });
+        }
       }
       for (const entry of persona.journal.filter(entry => entry.day < today)) {
         const at = Date.parse(`${entry.day}T22:00:00Z`);

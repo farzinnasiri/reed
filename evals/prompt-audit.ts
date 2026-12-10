@@ -63,11 +63,13 @@ export async function auditPersona(key: PersonaKey) {
     { name: 'moment and message', tokens: countTokens(withMoment(context, message)) },
   ];
   const brief = 'Their week: 3 sessions (Mon, Wed, Sat), 41 sets, squat top set 100 kg x 5. Recommend keeping Saturday. Ask if Friday works.';
-  const voiceSystem = voicePrompt({ surface: 'chat', person, wordBudget: WORD_BUDGET.chat });
+  // The voice's view of the person leaves out the questions under investigation (coach-turn.ts).
+  const voicePerson = renderPerson(context, { questions: false });
+  const voiceSystem = voicePrompt({ surface: 'chat', person: voicePerson, wordBudget: WORD_BUDGET.chat });
   const voice: Section[] = [
     { name: 'soul', tokens: countTokens(soulSection()) },
-    { name: 'voice role and rules', tokens: countTokens(voiceSystem) - countTokens(soulSection()) - countTokens(person) },
-    { name: 'person', tokens: countTokens(person) },
+    { name: 'voice role and rules', tokens: countTokens(voiceSystem) - countTokens(soulSection()) - countTokens(voicePerson) },
+    { name: 'person', tokens: countTokens(voicePerson) },
     { name: 'history', tokens: countTokens(history) },
     { name: 'task (moment, message, brief)', tokens: countTokens(voiceTask({ moment: renderMoment(context), message, brief, attachments: [] })) },
   ];

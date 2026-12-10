@@ -1,6 +1,6 @@
 import type { AthleteYear } from '../convex/devSeedAthlete';
 import type { OnboardingAnswers } from '../domains/profile/onboarding';
-import type { CoachingAgreement, ConversationMessage, MemoryNote, ReplyMode, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
+import type { CoachingAgreement, ConversationMessage, Explanation, MemoryNote, QuestionAbout, ReplyMode, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
 
 // Shapes shared by the eval harness: personas (a fixed world to talk to), cases (what to say to
 // it and what good looks like), and what a run records.
@@ -26,6 +26,19 @@ export type PersonaGoal = {
 export type PersonaNote = Omit<MemoryNote, 'updatedAt' | 'confidence'> & { at: number; confidence?: number; status: 'active' | 'past' };
 
 /**
+ * A question Reed was working out, as it stands at the persona's moment. `at` is when it was
+ * opened; questions opened after a case's moment are left out. An explanation with `ruledOut`
+ * was ruled out for that reason.
+ */
+export type PersonaQuestion = {
+  at: number;
+  key: string;
+  question: string;
+  about: QuestionAbout;
+  explanations: Array<Explanation & { ruledOut?: string }>;
+};
+
+/**
  * One person's world, frozen: profile, training history, goals, and what Reed remembers.
  * Loaded into an in-memory Convex backend (see backend.ts) so the engine reads it through the
  * same queries production uses. Anything dated after a case's `now` is left out.
@@ -42,6 +55,7 @@ export type PersonaSnapshot = {
   year: AthleteYear;
   goals: PersonaGoal[];
   notes: PersonaNote[];
+  questions?: PersonaQuestion[];
   journal: Array<{ day: string; text: string }>;
   /** Revisions of Reed's picture of them; the latest one written before the moment is used. */
   mentalModels: Array<{ text: string; at: number }>;
