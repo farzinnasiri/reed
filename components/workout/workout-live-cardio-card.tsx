@@ -19,6 +19,7 @@ type WorkoutLiveCardioCardProps = {
   liveCardioFinishSummary: LiveCardioFinishSummary | null;
   onAdjustLiveCardioMetric: (key: string, delta: number) => void;
   onBackToTimeline: () => void;
+  onCancelLiveCardio: () => void;
   onFinishLiveCardio: (elapsedSeconds: number) => void;
   onOpenNextExerciseAfterLiveCardio: () => void;
   onStartLiveCardio: (sessionExerciseId: CaptureCard['sessionExerciseId']) => void;
@@ -35,6 +36,7 @@ export function WorkoutLiveCardioCard({
   liveCardioFinishSummary,
   onAdjustLiveCardioMetric,
   onBackToTimeline,
+  onCancelLiveCardio,
   onFinishLiveCardio,
   onOpenNextExerciseAfterLiveCardio,
   onStartLiveCardio,
@@ -43,6 +45,7 @@ export function WorkoutLiveCardioCard({
 }: WorkoutLiveCardioCardProps) {
   const { theme } = useReedTheme();
   const cardSurface = { backgroundColor: theme.colors.surface } as const;
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const liveElapsedSeconds = useLiveCardioElapsed(liveCardioCard);
   const showLiveCardioCaptureStart = captureCard?.processKind === 'live_cardio' && !isEditingSet;
 
@@ -168,6 +171,15 @@ export function WorkoutLiveCardioCard({
               );
             })}
           </View>
+          <ReedButton
+            disabled={isWorking}
+            label={confirmingCancel ? 'Tap again to discard this time' : 'Discard'}
+            onPress={() => {
+              if (confirmingCancel) onCancelLiveCardio();
+              setConfirmingCancel(!confirmingCancel);
+            }}
+            variant="quiet"
+          />
         </View>
 
         {errorMessage ? (

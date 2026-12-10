@@ -14,7 +14,11 @@ export const get = query({
   args: { sessionId: v.id('liveSessions') },
   returns: v.union(v.null(), v.object({ url: v.union(v.string(), v.null()) })),
   handler: async (ctx, { sessionId }) => {
-    await requireSession(ctx, sessionId);
+    const profile = await requireViewerProfile(ctx);
+    const session = await ctx.db.get(sessionId);
+    // A workout discarded while its photo is on screen must not crash the screen.
+    if (!session) return null;
+    if (session.profileId !== profile._id) throw new ConvexError('Session not found.');
     const photo = await ctx.db.query('sessionPhotos').withIndex('by_session_id', q => q.eq('sessionId', sessionId)).unique();
     return photo ? { url: await ctx.storage.getUrl(photo.storageId) } : null;
   },

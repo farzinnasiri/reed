@@ -21,9 +21,10 @@ Stored on `liveSessions`. One active session per profile is the invariant `getAc
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
-| — | `active` | No active row for this profile | `start`, `getOrCreateActiveSession`, `startPlannedSession` |
+| — | `active` | No active row for this profile | `start`, `getOrCreateActiveSession`, `repeatSession`, `startPlannedSession` |
 | `active` | `ended` | At least one exercise, and a planned session has at least one log. A running live-cardio clock is written as that log first | `finishSession` |
 | `active` | deleted | No exercises, or a planned session with no log and no running live cardio | `finishSession` empty branch |
+| `active` | deleted | Asked for and confirmed, sets included. A plan it came from returns to `ready` | `discardSession` |
 | `ended` | deleted | Owned, ended, under the size cap | `deleteEndedSession` |
 
 `activeProcess` is a second machine on the same row:
@@ -34,7 +35,9 @@ Stored on `liveSessions`. One active session per profile is the invariant `getAc
 | `rest` | Timer for `sessionExerciseId`, with `isRunning`, `startedAt`, `remainingSeconds` |
 | `live_cardio` | Clock for `sessionExerciseId`, with `isRunning`, `lastResumedAt`, `elapsedSeconds`, `trackedMetrics` |
 
-Rest and live cardio are mutually exclusive because the column holds one value. `removeExercise` clears the process when it points at the removed exercise. `finishLiveCardio` and `finishSession` both write the running live-cardio set, then clear the process. The set's duration is capped at the recipe maximum; the session's start and end keep the real span. Rest is cleared without writing anything. The set underneath it is already stored, so an uncommitted rest is dropped.
+Rest and live cardio are mutually exclusive because the column holds one value. `removeExercise` clears the process when it points at the removed exercise. `finishLiveCardio` and `finishSession` both write the running live-cardio set, then clear the process. `cancelLiveCardio` clears the tracker and writes nothing. `deleteSet` ends the rest of the set it deletes. The set's duration is capped at the recipe maximum; the session's start and end keep the real span. When the logged sets add up to longer than that span (a match logged afterwards), finishing stores their total as `manualDurationSeconds`. Rest is cleared without writing anything. The set underneath it is already stored, so an uncommitted rest is dropped.
+
+An ended session stays correctable: `updateSet`, `deleteSet` and `addSetToEndedSession` change its sets without moving when it happened or reopening it.
 
 The exercise card (`idle | capture | rest | logged | live_tracking`) is derived in `buildCurrentLiveSessionState`. It is not stored. A live-cardio row wins over rest, which wins over capture.
 

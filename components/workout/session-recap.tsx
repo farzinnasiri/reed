@@ -16,12 +16,13 @@ import { ExerciseImage } from './exercise-image';
 import { SessionNotesRow } from './session-notes-row';
 import { formatClockTime, formatCompactDuration } from './session-time-format';
 import { styles } from './session-recap.styles';
+import { SessionSetSheet, type EditedSet } from './session-set-sheet';
 import { SessionStats } from './session-stats';
 import { SessionBreakdown } from './session-breakdown';
 import { pickRecapLine } from './sessions-copy';
 import type { SessionInsightsValue } from './workout-session-insights';
 import { WorkoutTimingRows, type WorkoutTiming } from './workout-duration';
-import type { TimelineRow } from './workout-surface.types';
+import type { TimelineRow, TimelineSet } from './workout-surface.types';
 
 type Props = {
   celebrate: boolean;
@@ -48,6 +49,8 @@ type Props = {
     openNotes: () => void;
     applyDuration: (seconds: number) => void;
     isApplyingDuration: boolean;
+    /** Absent while another workout is in progress. */
+    repeat: (() => void) | null;
   };
 };
 
@@ -82,6 +85,7 @@ export function SessionRecap({
     { prCount: headline?.prCount ?? 0, sets: presentation.sets, minutes },
     seed,
   );
+  const [editedSet, setEditedSet] = useState<EditedSet | null>(null);
   const [expandedExercise, setExpandedExercise] = useState<string | null>(null);
   const prExercises = insights?.fullInsights.performance.prExercises ?? [];
   const firstRecord = timeline.find((row) =>
@@ -97,6 +101,7 @@ export function SessionRecap({
   }, [celebrate, mascotController, said.face]);
 
   return (
+    <>
     <ScrollView
       contentContainerStyle={[
         styles.content,
@@ -218,6 +223,7 @@ export function SessionRecap({
             bestSet={topSets.get(row.exerciseName) ?? null}
             isRecord={prExercises.includes(row.exerciseName)}
             expanded={expandedExercise === row.sessionExerciseId}
+            onEditSet={set => setEditedSet({ exercise: row, set })}
             onToggle={() =>
               setExpandedExercise((current) =>
                 current === row.sessionExerciseId
@@ -228,6 +234,9 @@ export function SessionRecap({
           />
         ))}
       </View>
+      {actions.repeat ? (
+        <ReedButton label="Repeat this workout" onPress={actions.repeat} variant="secondary" />
+      ) : null}
       <SessionNotesRow notes={notes} onPress={actions.openNotes} />
       <WorkoutPhoto sessionId={timing.sessionId} />
       {presentation.sets > 0 ? (
@@ -238,6 +247,14 @@ export function SessionRecap({
         />
       ) : null}
     </ScrollView>
+    {editedSet ? (
+      <SessionSetSheet
+        key={editedSet.set?.setLogId ?? `new-${editedSet.exercise.sessionExerciseId}`}
+        edited={editedSet}
+        onClose={() => setEditedSet(null)}
+      />
+    ) : null}
+    </>
   );
 }
 
@@ -246,12 +263,15 @@ function RecapExercise({
   isRecord,
   row,
   expanded,
+  onEditSet,
   onToggle,
 }: {
   bestSet: string | null;
   isRecord: boolean;
   row: TimelineRow;
   expanded: boolean;
+  /** Null adds a set. */
+  onEditSet: (set: TimelineSet | null) => void;
   onToggle: () => void;
 }) {
   const { theme } = useReedTheme();
@@ -264,7 +284,6 @@ function RecapExercise({
         accessibilityLabel={`${expanded ? 'Hide' : 'Show'} sets for ${row.exerciseName}`}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
-        disabled={row.setCount === 0}
         onPress={onToggle}
         style={({ pressed }) => [
           {
@@ -293,26 +312,31 @@ function RecapExercise({
             color={String(theme.colors.accentInk)}
           />
         ) : null}
-        {row.setCount > 0 ? (
-          <Ionicons
-            name={expanded ? 'chevron-up' : 'chevron-down'}
-            color={String(theme.colors.inkMuted)}
-            size={18}
-          />
-        ) : null}
+        <Ionicons
+          name={expanded ? 'chevron-up' : 'chevron-down'}
+          color={String(theme.colors.inkMuted)}
+          size={18}
+        />
       </HapticPressable>
       {expanded ? (
         <View
-          style={{ gap: theme.spacing.sm, paddingVertical: theme.spacing.sm }}
+          style={{ paddingVertical: theme.spacing.xs }}
         >
           {row.sets.map((set) => (
-            <View
+            <HapticPressable
               key={set.setLogId}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'baseline',
-                gap: theme.spacing.md,
-              }}
+              accessibilityLabel={`Edit set ${set.setNumber}, ${set.summary}`}
+              accessibilityRole="button"
+              onPress={() => onEditSet(set)}
+              style={({ pressed }) => [
+                {
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: theme.spacing.md,
+                  minHeight: 44,
+                },
+                getTapScaleStyle(pressed),
+              ]}
             >
               <ReedText tone="muted" variant="caption" style={{ width: 52 }}>
                 {set.warmup ? 'Warmup' : `Set ${set.setNumber}`}
@@ -320,8 +344,16 @@ function RecapExercise({
               <ReedText style={{ flex: 1, minWidth: 0 }} variant="body">
                 {set.summary}
               </ReedText>
-            </View>
+              <Ionicons name="pencil-outline" size={16} color={String(theme.colors.inkMuted)} />
+            </HapticPressable>
           ))}
+          <ReedButton
+            label="Add a set"
+            leading={<Ionicons name="add" size={18} color={String(theme.colors.inkMuted)} />}
+            onPress={() => onEditSet(null)}
+            style={{ alignSelf: 'flex-start' }}
+            variant="quiet"
+          />
         </View>
       ) : null}
     </View>

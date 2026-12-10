@@ -49,7 +49,7 @@ export const styles = StyleSheet.create({
     borderRadius: reedRadii.pill,
     justifyContent: 'center',
     minHeight: 44,
-    minWidth: 64,
-    paddingHorizontal: 16,
+    minWidth: 56,
+    paddingHorizontal: 10,
   },
 });

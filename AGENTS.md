@@ -111,6 +111,9 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 ### Workouts and data
 - `listEndedSummaries` pages by `startedAt`; only the newest page is live. `useWorkoutHistory` dedupes by id and drops deleted ids.
 - Active-session date edits use `recordedStartedAt`; finishing shifts session, set `loggedAt` and exercise `addedAt` together. Historical date edits shift the same evidence.
+- Sports live in `domains/workout/sports-catalog.ts`. After changing that list, or teaching `mapCatalogRecipeKey` a new measurement, run `catalogAdditions:apply` on the deployment; it is safe to repeat.
+- The metric wheel moves in steps, but a typed value can sit between two (22 kg on a 2.5 kg wheel): show and keep the real value, not the wheel's nearest.
+- A workout can be deleted while one of its screens is open (discard): a live query about it returns null rather than throwing, or the screen crashes.
 - Personal records need a strict value improvement; timestamps only break ties for evidence.
 - Convex allows one `paginate()` per function: pickers return the cursor and the client keeps requesting until the visible list fills. Full-text search returns candidates; the picker requires every token to match. Deployed Convex prefix-matches only the final search term (`convex-test` matches all).
 - Catalog images use the original Storage asset with its white canvas; don't strip backgrounds. Session projections resolve URLs through catalog reads.

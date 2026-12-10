@@ -27,6 +27,9 @@ import { getTapScaleStyle, reedSprings } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { reedSessionMetrics, reedWorkoutReviewMetrics } from '@/design/system';
 import { suggestSessionDuration } from '@/domains/workout/session-duration';
+import { analytics } from '@/lib/analytics';
+import * as haptics from '@/design/haptics';
+import * as sounds from '@/design/sounds';
 import { useUserOperation } from '@/lib/use-user-operation';
 import { groupByWeek } from './history-weeks';
 import { historyPeriodRange, historyWeekStartDay, type HistoryPeriod } from './history-period';
@@ -120,6 +123,9 @@ export function WorkoutHistoryScreen({
     'Could not save notes. Please try again.',
   );
   const updateNotes = useMutation(api.liveSessions.updateSessionNotes);
+  const repeatSession = useMutation(api.liveSessions.repeatSession);
+  const removeQuickLog = useMutation(api.quickLogs.remove);
+  const actions = useUserOperation('workout.history.action', 'That did not work. Please try again.');
   const setDuration = useMutation(api.liveSessions.setSessionDuration);
   const hasActiveSession = Boolean(session);
   const activeSessionStartedAt = session?.session.startedAt ?? null;
@@ -263,6 +269,13 @@ export function WorkoutHistoryScreen({
         group={item.group}
         expanded={expandedQuickLogDays.includes(item.group.dayKey)}
         onToggle={() => history.toggleQuickLogDay(item.group.dayKey)}
+        onDelete={(logId) =>
+          void actions.run(async () => {
+            await removeQuickLog({ logId });
+            history.forgetDeletedQuickLog(logId);
+            haptics.saved();
+          })
+        }
       />
     );
 
@@ -362,6 +375,15 @@ export function WorkoutHistoryScreen({
             mascotController={mascot}
             celebrate={justFinishedId === selectedEndedSessionId}
             actions={{
+              repeat: hasActiveSession
+                ? null
+                : () =>
+                    void actions.run(async () => {
+                      await repeatSession({ sessionId: selectedEndedSessionId });
+                      analytics.workoutSessionStarted();
+                      sounds.workoutStarted();
+                      onResume();
+                    }),
               openNotes: () => setIsSessionNotesOpen(true),
               isApplyingDuration: notes.isWorking,
               applyDuration: (seconds) =>
@@ -490,9 +512,9 @@ export function WorkoutHistoryScreen({
                 </ReedText>
               </HapticPressable>
             ) : null}
-            {notes.errorMessage ? (
+            {notes.errorMessage ?? actions.errorMessage ? (
               <ReedText style={styles.inlineError} tone="danger">
-                {notes.errorMessage}
+                {notes.errorMessage ?? actions.errorMessage}
               </ReedText>
             ) : null}
           </View>
@@ -859,13 +881,16 @@ function formatWeekRange(since: number) {
 function QuickLogHistoryRow({
   group,
   expanded,
+  onDelete,
   onToggle,
 }: {
   group: ReturnType<typeof useWorkoutHistory>['quickLogDayGroups'][number];
   expanded: boolean;
+  onDelete: (logId: Id<'activityLogs'>) => void;
   onToggle: () => void;
 }) {
   const { theme } = useReedTheme();
+  const [confirming, setConfirming] = useState<Id<'activityLogs'> | null>(null);
   const names = [...new Set(group.logs.map((log) => log.exerciseName))];
   const title =
     names.slice(0, 2).join(' · ') +
@@ -939,11 +964,13 @@ function QuickLogHistoryRow({
           style={{
             gap: theme.spacing.sm,
             paddingBottom: theme.spacing.md,
-            paddingLeft: reedWorkoutReviewMetrics.artwork + theme.spacing.sm,
+            paddingLeft: reedWorkoutReviewMetrics.artwork + theme.spacing.lg,
+            paddingTop: theme.spacing.sm,
           }}
         >
           {group.logs.map((log) => (
-            <View key={log._id} style={{ gap: theme.spacing.xxs }}>
+            <View key={log._id} style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+              <View style={{ flex: 1, gap: theme.spacing.xxs, minWidth: 0 }}>
               <ReedText variant="caption">{log.exerciseName}</ReedText>
               <ReedText tone="muted" variant="caption">
                 {log.summary}
@@ -954,6 +981,22 @@ function QuickLogHistoryRow({
                   minute: '2-digit',
                 }).format(log.loggedAt)}
               </ReedText>
+              </View>
+              <HapticPressable
+                accessibilityLabel={`${confirming === log._id ? 'Confirm delete' : 'Delete'} ${log.exerciseName}, ${log.summary}`}
+                accessibilityRole="button"
+                onPress={() => {
+                  if (confirming === log._id) onDelete(log._id);
+                  else setConfirming(log._id);
+                }}
+                style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Ionicons
+                  name={confirming === log._id ? 'checkmark' : 'trash-outline'}
+                  size={18}
+                  color={String(confirming === log._id ? theme.colors.dangerInk : theme.colors.inkMuted)}
+                />
+              </HapticPressable>
             </View>
           ))}
         </View>

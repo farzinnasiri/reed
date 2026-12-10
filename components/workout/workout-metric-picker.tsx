@@ -57,9 +57,10 @@ export function WorkoutMetricPicker({
   const { theme } = useReedTheme();
   const { height, width } = useWindowDimensions();
   const isDurationMetric = isDurationField(field);
+  const wheelStep = field.pickerStep ?? field.step;
   const values = useMemo(
-    () => buildRange(field.pickerMin, field.pickerMax, field.step),
-    [field.pickerMax, field.pickerMin, field.step],
+    () => buildRange(field.pickerMin, field.pickerMax, wheelStep),
+    [field.pickerMax, field.pickerMin, wheelStep],
   );
   const normalizedValue = normalizeMetricValueForField(field, value);
   const normalizedPreviousValue =
@@ -100,9 +101,11 @@ export function WorkoutMetricPicker({
   const supportsManualNumericEdit = !isDurationMetric && field.key !== 'rpe';
   const supportsDecimalNumericEdit = supportsManualNumericEdit && !Number.isInteger(field.step);
   const supportsManualEdit = isDurationMetric || supportsManualNumericEdit;
-  const selectedIndex = findNearestIndex(values, normalizedValue);
+  const lastIndex = values.length - 1;
+  const selectedIndex = Math.max(0, Math.min(lastIndex, Math.round((normalizedValue - field.pickerMin) / wheelStep)));
   const [previewIndex, setPreviewIndex] = useState(selectedIndex);
-  const previewValue = values[previewIndex] ?? normalizedValue;
+  // At rest the number is the real one: a typed 22 kg falls between the wheel's 20 and 22.5.
+  const previewValue = previewIndex === selectedIndex ? normalizedValue : values[previewIndex] ?? normalizedValue;
   const accentColor = getMetricAccentColor(theme, field);
   const countdown = useStartCountdown(at => {
     runningBaseValueRef.current = 0;
@@ -323,9 +326,10 @@ export function WorkoutMetricPicker({
 
   const commitValueAtIndex = useCallback((index: number) => {
     const nextValue = values[Math.max(0, Math.min(values.length - 1, index))];
-    if (nextValue !== value) { haptics.settled(); onChange(nextValue); }
+    // A drag that comes back to where it started leaves a typed value alone.
+    if (index !== selectedIndex && nextValue !== value) { haptics.settled(); onChange(nextValue); }
     setPreviewIndex(index);
-  }, [onChange, value, values]);
+  }, [onChange, selectedIndex, value, values]);
 
   const previewValueAtIndex = useCallback((index: number) => {
     setPreviewIndex(index);
@@ -362,7 +366,7 @@ export function WorkoutMetricPicker({
     })
     .onUpdate(event => {
       const rawIndex = gestureStartIndex.value - event.translationY / itemHeight;
-      const nextIndex = Math.max(0, Math.min(values.length - 1, Math.round(rawIndex)));
+      const nextIndex = Math.max(0, Math.min(lastIndex, Math.round(rawIndex)));
       dragOffsetY.value = (nextIndex - rawIndex) * itemHeight;
       if (nextIndex !== gesturePreviewIndex.value) {
         gesturePreviewIndex.value = nextIndex;
@@ -373,7 +377,7 @@ export function WorkoutMetricPicker({
       gestureEndedNormally.value = true;
       scheduleOnRN(endWheelInteraction);
       const rawIndex = gestureStartIndex.value - event.translationY / itemHeight;
-      const nextIndex = Math.max(0, Math.min(values.length - 1, Math.round(rawIndex)));
+      const nextIndex = Math.max(0, Math.min(lastIndex, Math.round(rawIndex)));
       dragOffsetY.value = withTiming(0, { duration: 120, easing: reedReanimatedEasing.easeOut }, finished => {
         if (finished) scheduleOnRN(commitValueAtIndex, nextIndex);
       });
@@ -384,7 +388,7 @@ export function WorkoutMetricPicker({
         dragOffsetY.value = withTiming(0, { duration: 120, easing: reedReanimatedEasing.easeOut });
         scheduleOnRN(cancelWheelInteraction, selectedIndex);
       }
-    }), [beginWheelGesture, cancelWheelInteraction, commitValueAtIndex, dragOffsetY, endWheelInteraction, gestureEndedNormally, gesturePreviewIndex, gestureStartIndex, isDurationMetric, isDurationRunning, isEditingDuration, isEditingNumeric, isPreparing, itemHeight, previewValueAtIndex, selectedIndex, values]);
+    }), [beginWheelGesture, cancelWheelInteraction, commitValueAtIndex, dragOffsetY, endWheelInteraction, gestureEndedNormally, gesturePreviewIndex, gestureStartIndex, isDurationMetric, isDurationRunning, isEditingDuration, isEditingNumeric, isPreparing, itemHeight, previewValueAtIndex, selectedIndex, lastIndex]);
   const pickerTicksStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dragOffsetY.value }] }));
 
   return (
@@ -589,22 +593,6 @@ function buildRange(min: number, max: number, step: number) {
   }
 
   return values;
-}
-
-function findNearestIndex(values: number[], target: number) {
-  let bestIndex = 0;
-  let bestDistance = Number.POSITIVE_INFINITY;
-
-  values.forEach((candidate, index) => {
-    const distance = Math.abs(candidate - target);
-
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestIndex = index;
-    }
-  });
-
-  return bestIndex;
 }
 
 function buildVisibleTicks(values: number[], selectedIndex: number) {

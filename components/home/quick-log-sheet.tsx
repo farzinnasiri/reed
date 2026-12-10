@@ -19,6 +19,7 @@ import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
 
+import { parseDecimal } from '@/domains/workout/set-draft';
 import { readQuickLogCache, type QuickLogPreset } from './quick-log-cache';
 
 type QuickLogSheetProps = {
@@ -419,8 +420,7 @@ function parseOptionalNumber(value: string) {
   if (!value.trim()) {
     return null;
   }
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseDecimal(value);
 }
 
 function parseOptionalDurationSeconds(value: string) {

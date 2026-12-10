@@ -1,7 +1,7 @@
 import { deleteSessionPhoto } from '../sessionPhotos';
 import { moveSessionEvidence } from './sessionTiming';
 import { presentSession } from '../../domains/workout/session-presentation';
-import { validateManualWorkoutDuration } from '../../domains/workout/session-duration';
+import { loggedWorkSeconds, validateManualWorkoutDuration } from '../../domains/workout/session-duration';
 import { saveSessionWhisper } from '../reedSessionWhispers';
 import { patchSessionStructure } from './structure';
 import { closeChapterForSession } from '../reedChapters';
@@ -18,7 +18,7 @@ import {
   writeRestSecondsToCurrentSetLog,
 } from './processes';
 import { getLiveCardioElapsedSeconds } from '../../domains/workout/liveCardio';
-import { getRestSnapshot, clampSeconds } from '../../domains/workout/rest';
+import { getRestSnapshot, clampSeconds, MAX_REST_SECONDS, MIN_REST_SECONDS } from '../../domains/workout/rest';
 import {
   getLiveCardioTrackedFields,
   getRecipeDefinition,
@@ -44,6 +44,8 @@ export { setSessionTiming } from './sessionTiming';
 
 const DEFAULT_REST_SECONDS = 90;
 const SESSION_NOTES_MAX_LENGTH = 2000;
+// Enough to see past this session's own sets to the previous workout.
+const LAST_TIME_LOOKBACK_SETS = 60;
 
 type ActiveSession = Doc<'liveSessions'> & { status: 'active' };
 type SessionExerciseWithRecipe = Doc<'liveSessionExercises'> & {
@@ -114,8 +116,10 @@ export const getCurrent = query({
       sessionStartedAt: session.startedAt,
       durationMs: session.manualDurationSeconds === undefined ? undefined : session.manualDurationSeconds * 1000,
     });
+    const current = resolveCurrentSessionExercise(session, sessionExercises);
     const state = buildCurrentLiveSessionState({
       imageUrls,
+      lastTime: current ? await readLastTime(ctx, profile._id, current) : null,
       logsByExercise,
       session,
       sessionExercises,
@@ -330,13 +334,7 @@ export const deleteEndedSession = mutation({
     const session = await ctx.db.get(sessionId);
     if (!session || session.profileId !== profile._id) throw new ConvexError('Session not found.');
     if (session.status !== 'ended') throw new ConvexError('Finish this session before deleting it.');
-    const [logs, exercises] = await Promise.all([
-      ctx.db.query('activityLogs').withIndex('by_session_id_and_set_number', q => q.eq('sessionId', sessionId)).take(2001),
-      ctx.db.query('liveSessionExercises').withIndex('by_session_id_and_position', q => q.eq('sessionId', sessionId)).take(201),
-    ]);
-    if (logs.length > 2000 || exercises.length > 200) throw new ConvexError('This session is too large to delete here.');
-    for (const log of logs) await ctx.db.delete(log._id);
-    for (const exercise of exercises) await ctx.db.delete(exercise._id);
+    await deleteSessionRows(ctx, session);
     if (session.sourcePlannedSessionId) {
       const plan = await ctx.db.get(session.sourcePlannedSessionId);
       if (plan?.profileId === profile._id && plan.liveSessionId === sessionId) {
@@ -344,11 +342,43 @@ export const deleteEndedSession = mutation({
         await ctx.db.patch(plan._id, { liveSessionId: undefined, status: 'dismissed', updatedAt: Date.now() });
       }
     }
-    await deleteSessionPhoto(ctx, sessionId);
-    await ctx.db.delete(sessionId);
-    await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId: profile._id, trigger: 'session_ended' });
-    await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, { profileId: profile._id, reason: 'session_ended' });
+    await refreshAfterHistoryChange(ctx, profile._id);
     return null;
+  },
+});
+
+/** Throws away the workout in progress, sets included. A plan it came from goes back to the queue. */
+export const discardSession = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async ctx => {
+    const profile = await requireViewerProfile(ctx);
+    await discardActiveSession(ctx, profile._id, await requireActiveSession(ctx, profile._id));
+    return null;
+  },
+});
+
+/** Starts a new workout with the exercises of a past one. */
+export const repeatSession = mutation({
+  args: { sessionId: v.id('liveSessions') },
+  returns: v.object({ sessionId: v.id('liveSessions') }),
+  handler: async (ctx, args) => {
+    const profile = await requireViewerProfile(ctx);
+    const past = await ctx.db.get(args.sessionId);
+    if (!past || past.profileId !== profile._id || past.status !== 'ended') throw new ConvexError('Session not found.');
+    if (await getActiveSession(ctx, profile._id)) throw new ConvexError('Finish the workout in progress first.');
+    const exercises = await ctx.db
+      .query('liveSessionExercises')
+      .withIndex('by_session_id_and_position', q => q.eq('sessionId', past._id))
+      .take(200);
+    const session = await getOrCreateActiveSession(ctx, profile._id);
+    for (const [position, exercise] of exercises.entries()) {
+      const id = await insertSessionExercise({
+        ctx, exerciseCatalogId: exercise.exerciseCatalogId, position, profileId: profile._id, sessionId: session._id,
+      });
+      if (position === 0) await ctx.db.patch(session._id, { activeSessionExerciseId: id });
+    }
+    return { sessionId: session._id };
   },
 });
 
@@ -534,28 +564,7 @@ export const finishSession = mutation({
         .withIndex('by_session_id_and_set_number', q => q.eq('sessionId', session._id)).first()
       : null;
     if (sessionExercises.length === 0 || (session.sourcePlannedSessionId && !firstPerformedLog)) {
-      for (const exercise of sessionExercises) await ctx.db.delete(exercise._id);
-      if (session.sourcePlannedSessionId) {
-        const plan = await ctx.db.get(session.sourcePlannedSessionId);
-        if (plan?.liveSessionId === session._id) {
-          await ctx.db.patch(plan._id, {
-            // Leaving an unlogged plan puts it back in the queue. Dismissal is a separate action.
-            liveSessionId: undefined, status: 'ready', updatedAt: Date.now(),
-          });
-        }
-      }
-      // Defensive: delete any orphan set logs that may have been created
-      // through a race before the exercise row was removed.
-      const orphanLogs = await ctx.db
-        .query('activityLogs')
-        .withIndex('by_session_id_and_set_number', q => q.eq('sessionId', session._id))
-        .collect();
-      for (const log of orphanLogs) {
-        await ctx.db.delete(log._id);
-      }
-      await closeChapterForSession(ctx, profile._id, session._id, Date.now(), 'session_ended');
-      await deleteSessionPhoto(ctx, session._id);
-      await ctx.db.delete(session._id);
+      await discardActiveSession(ctx, profile._id, session);
       return { deletedEmptySession: true };
     }
 
@@ -563,10 +572,18 @@ export const finishSession = mutation({
     const delta = session.recordedStartedAt === undefined ? 0 : session.recordedStartedAt - session.startedAt;
     await moveSessionEvidence(ctx, session, delta);
     const endedAt = finishedAt + delta;
+    const logs = await ctx.db
+      .query('activityLogs')
+      .withIndex('by_session_id_and_set_number', q => q.eq('sessionId', session._id))
+      .take(2000);
+    const workSeconds = loggedWorkSeconds(logs);
+    const outlastsClock = session.manualDurationSeconds === undefined && workSeconds * 1000 > finishedAt - session.startedAt;
     await closeChapterForSession(ctx, profile._id, session._id, finishedAt, 'session_ended');
     await patchSessionStructure(ctx, session, {
       activeProcess: null,
       endedAt,
+      // An hour of tennis logged in a minute is still an hour of training.
+      ...(outlastsClock ? { manualDurationSeconds: workSeconds } : {}),
       startedAt: session.startedAt + delta,
       recordedStartedAt: undefined,
       status: 'ended',
@@ -578,14 +595,7 @@ export const finishSession = mutation({
       }
     }
 
-    await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, {
-      profileId: profile._id,
-      trigger: 'session_ended',
-    });
-    await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, {
-      profileId: profile._id,
-      reason: 'session_ended',
-    });
+    await refreshAfterHistoryChange(ctx, profile._id);
     // Training answers any recent message from Reed. Two minutes later the speaking gate decides whether a note follows.
     await recordUserAction(ctx, profile._id, finishedAt);
     await ctx.scheduler.runAfter(2 * 60 * 1000, internal.speakingGateAgent.onTrigger, {
@@ -615,9 +625,7 @@ export const addExercise = mutation({
       sessionId: session._id,
     });
 
-    if (!session.activeSessionExerciseId) {
-      await patchSessionStructure(ctx, session, { activeSessionExerciseId: sessionExerciseId });
-    }
+    await openAddedExercise(ctx, session, existingEntries, sessionExerciseId);
 
     return { sessionExerciseId };
   },
@@ -649,13 +657,30 @@ export const addExercises = mutation({
       sessionExerciseIds.push(sessionExerciseId);
     }
 
-    if (!session.activeSessionExerciseId && sessionExerciseIds[0]) {
-      await patchSessionStructure(ctx, session, { activeSessionExerciseId: sessionExerciseIds[0] });
-    }
+    await openAddedExercise(ctx, session, existingEntries, sessionExerciseIds[0]);
 
     return { sessionExerciseIds };
   },
 });
+
+/** A new exercise is next when nothing is open, or when the one that is open is the last and already has sets. */
+async function openAddedExercise(
+  ctx: MutationCtx,
+  session: ActiveSession,
+  earlier: Doc<'liveSessionExercises'>[],
+  addedId: Id<'liveSessionExercises'>,
+) {
+  const openId = session.activeSessionExerciseId;
+  if (openId) {
+    if (session.activeProcess || earlier.at(-1)?._id !== openId) return;
+    const logged = await ctx.db
+      .query('activityLogs')
+      .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', openId))
+      .first();
+    if (!logged) return;
+  }
+  await patchSessionStructure(ctx, session, { activeSessionExerciseId: addedId });
+}
 
 async function insertSessionExercise({
   ctx,
@@ -762,10 +787,6 @@ export const logSet = mutation({
     const sessionExercise = await requireSessionExercise(ctx, session, profile._id, args.sessionExerciseId);
     const recipeDefinition = getRecipeDefinition(sessionExercise.recipeKey);
 
-    if (recipeDefinition.processKind === 'live_cardio') {
-      throw new ConvexError('Use live cardio tracking for this exercise.');
-    }
-
     const normalizedMetrics = normalizeSetMetrics(sessionExercise.recipeKey, args.metrics);
     const normalizedSetOutcomeDetails = normalizeSetOutcomeDetails(sessionExercise, args.setOutcomeDetails);
     const existingLogs = await ctx.db
@@ -783,7 +804,12 @@ export const logSet = mutation({
     }
     const shouldOpenRest = args.afterSet !== 'nextExercise' && recipeDefinition.processKind === 'rest_after_log';
     const loggedAt = Date.now();
-    const restSeconds = sessionExercise.targetDefaults?.[existingLogs.length]?.restSeconds ?? DEFAULT_REST_SECONDS;
+    // The plan's rest, else whatever they last chose for this exercise today.
+    const restSeconds = clampSeconds(
+      sessionExercise.targetDefaults?.[existingLogs.length]?.restSeconds ?? existingLogs.at(-1)?.restSeconds ?? DEFAULT_REST_SECONDS,
+      MIN_REST_SECONDS,
+      MAX_REST_SECONDS,
+    );
 
     await patchAssistanceSetupFromMetrics(ctx, sessionExercise, normalizedMetrics);
 
@@ -837,27 +863,20 @@ export const updateSet = mutation({
   },
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    const session = await requireActiveSession(ctx, profile._id);
+    const { session, sessionExercise, setLog } = await requireSessionSet(ctx, profile._id, args.setLogId);
 
     if (session.activeProcess?.kind === 'live_cardio') {
       throw new ConvexError('Finish live cardio before editing sets.');
     }
 
-    const setLog = await ctx.db.get(args.setLogId);
-
-    if (!setLog || setLog.profileId !== profile._id || setLog.sessionId !== session._id || !setLog.sessionExerciseId) {
-      throw new ConvexError('That set is not part of the current session.');
-    }
-
-    const sessionExercise = await requireSessionExercise(ctx, session, profile._id, setLog.sessionExerciseId);
     const normalizedMetrics = normalizeSetMetrics(sessionExercise.recipeKey, args.metrics);
     const normalizedSetOutcomeDetails = normalizeSetOutcomeDetails(sessionExercise, args.setOutcomeDetails);
-    const loggedAt = Date.now();
 
     await patchAssistanceSetupFromMetrics(ctx, sessionExercise, normalizedMetrics);
 
     await patchLiveSessionSetActivity(ctx, {
-      loggedAt,
+      // A correction changes what was done, not when it was done.
+      loggedAt: setLog.loggedAt,
       metrics: normalizedMetrics,
       profileId: profile._id,
       sessionExercise,
@@ -866,9 +885,11 @@ export const updateSet = mutation({
       warmup: args.warmup,
     });
 
-    await patchSessionStructure(ctx, session, {
-      activeSessionExerciseId: sessionExercise._id,
-    });
+    if (session.status === 'active') {
+      await patchSessionStructure(ctx, session, { activeSessionExerciseId: sessionExercise._id });
+    } else {
+      await refreshAfterHistoryChange(ctx, profile._id);
+    }
 
     return {
       setNumber: setLog.setNumber,
@@ -881,30 +902,59 @@ export const deleteSet = mutation({
   args: { setLogId: v.id('activityLogs') },
   handler: async (ctx, args) => {
     const profile = await requireViewerProfile(ctx);
-    const session = await requireActiveSession(ctx, profile._id);
+    const { session, sessionExercise, setLog } = await requireSessionSet(ctx, profile._id, args.setLogId);
 
     if (session.activeProcess?.kind === 'live_cardio') {
       throw new ConvexError('Finish live cardio before deleting sets.');
     }
 
-    const setLog = await ctx.db.get(args.setLogId);
-
-    if (!setLog || setLog.profileId !== profile._id || setLog.sessionId !== session._id || !setLog.sessionExerciseId) {
-      throw new ConvexError('That set is not part of the current session.');
+    const result = await deleteLiveSessionSetActivity(ctx, { ...setLog, sessionExerciseId: sessionExercise._id });
+    if (session.status === 'ended') {
+      await refreshAfterHistoryChange(ctx, profile._id);
+      return result;
     }
 
-    await requireSessionExercise(ctx, session, profile._id, setLog.sessionExerciseId);
-
-    const result = await deleteLiveSessionSetActivity(ctx, {
-      ...setLog,
-      sessionExerciseId: setLog.sessionExerciseId,
-    });
-
+    const rest = session.activeProcess?.kind === 'rest' && session.activeProcess.sessionExerciseId === result.sessionExerciseId
+      ? session.activeProcess
+      : null;
     await patchSessionStructure(ctx, session, {
       activeSessionExerciseId: result.sessionExerciseId,
+      // Deleting the set being rested from ends its rest; deleting an earlier one renumbers it.
+      ...(rest ? { activeProcess: result.deletedSetNumber >= rest.nextSetNumber - 1 ? null : { ...rest, nextSetNumber: rest.nextSetNumber - 1 } } : {}),
     });
 
     return result;
+  },
+});
+
+/** Adds a set that was done but not logged to a finished workout. */
+export const addSetToEndedSession = mutation({
+  args: {
+    metrics: setMetricsValidator,
+    sessionExerciseId: v.id('liveSessionExercises'),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const profile = await requireViewerProfile(ctx);
+    const exercise = await ctx.db.get(args.sessionExerciseId);
+    const session = exercise ? await ctx.db.get(exercise.sessionId) : null;
+    if (!session || session.profileId !== profile._id || session.status !== 'ended') throw new ConvexError('Session not found.');
+    const sessionExercise = await requireSessionExercise(ctx, session, profile._id, args.sessionExerciseId);
+    const logs = await ctx.db
+      .query('activityLogs')
+      .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', sessionExercise._id))
+      .take(200);
+    await insertLiveSessionSetActivity(ctx, {
+      loggedAt: logs.at(-1)?.loggedAt ?? session.endedAt ?? session.startedAt,
+      metrics: normalizeSetMetrics(sessionExercise.recipeKey, args.metrics),
+      profileId: profile._id,
+      sessionExercise,
+      sessionId: session._id,
+      setNumber: logs.length + 1,
+      warmup: false,
+    });
+    await refreshAfterHistoryChange(ctx, profile._id);
+    return null;
   },
 });
 
@@ -969,7 +1019,7 @@ export const updateRestProcess = mutation({
         throw new ConvexError('deltaSeconds is required for rest adjustments.');
       }
 
-      const nextRemaining = clampSeconds(restSnapshot.remainingSeconds + args.deltaSeconds, 15, 240);
+      const nextRemaining = clampSeconds(restSnapshot.remainingSeconds + args.deltaSeconds, MIN_REST_SECONDS, MAX_REST_SECONDS);
 
       await patchSessionStructure(ctx, session, {
         activeProcess: {
@@ -987,7 +1037,7 @@ export const updateRestProcess = mutation({
       throw new ConvexError('durationSeconds is required when setting a rest preset.');
     }
 
-    const presetSeconds = clampSeconds(args.durationSeconds, 15, 240);
+    const presetSeconds = clampSeconds(args.durationSeconds, MIN_REST_SECONDS, MAX_REST_SECONDS);
     await writeRestSecondsToCurrentSetLog(ctx, restProcess, presetSeconds);
     await patchSessionStructure(ctx, session, {
       activeProcess: {
@@ -1136,6 +1186,19 @@ export const adjustLiveCardioMetric = mutation({
   },
 });
 
+/** Stops a tracker started by mistake, without recording it. */
+export const cancelLiveCardio = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async ctx => {
+    const profile = await requireViewerProfile(ctx);
+    const session = await requireActiveSession(ctx, profile._id);
+    requireLiveCardioProcess(session);
+    await patchSessionStructure(ctx, session, { activeProcess: null });
+    return null;
+  },
+});
+
 export const finishLiveCardio = mutation({
   args: {},
   handler: async ctx => {
@@ -1232,9 +1295,47 @@ async function getOrCreateActiveSession(ctx: MutationCtx, profileId: Id<'profile
   return session as ActiveSession;
 }
 
+async function deleteSessionRows(ctx: MutationCtx, session: Doc<'liveSessions'>) {
+  const [logs, exercises] = await Promise.all([
+    ctx.db.query('activityLogs').withIndex('by_session_id_and_set_number', q => q.eq('sessionId', session._id)).take(2001),
+    ctx.db.query('liveSessionExercises').withIndex('by_session_id_and_position', q => q.eq('sessionId', session._id)).take(201),
+  ]);
+  if (logs.length > 2000 || exercises.length > 200) throw new ConvexError('This session is too large to delete here.');
+  for (const log of logs) await ctx.db.delete(log._id);
+  for (const exercise of exercises) await ctx.db.delete(exercise._id);
+  await deleteSessionPhoto(ctx, session._id);
+  await ctx.db.delete(session._id);
+}
+
+async function discardActiveSession(ctx: MutationCtx, profileId: Id<'profiles'>, session: ActiveSession) {
+  await closeChapterForSession(ctx, profileId, session._id, Date.now(), 'session_ended');
+  await deleteSessionRows(ctx, session);
+  const plan = session.sourcePlannedSessionId ? await ctx.db.get(session.sourcePlannedSessionId) : null;
+  if (plan?.liveSessionId === session._id) {
+    // Dismissing the plan is a separate action.
+    await ctx.db.patch(plan._id, { liveSessionId: undefined, status: 'ready', updatedAt: Date.now() });
+  }
+}
+
+/** The training picture and the profile's text are read from logged work, so a change to it refreshes them. */
+async function refreshAfterHistoryChange(ctx: MutationCtx, profileId: Id<'profiles'>) {
+  await ctx.scheduler.runAfter(0, internal.reedJourney.rebuildLatest, { profileId, trigger: 'session_ended' });
+  await ctx.scheduler.runAfter(0, internal.profileInsight.markStale, { profileId, reason: 'session_ended' });
+}
+
+/** A set logged in one of this person's workouts, in progress or finished. */
+async function requireSessionSet(ctx: MutationCtx, profileId: Id<'profiles'>, setLogId: Id<'activityLogs'>) {
+  const setLog = await ctx.db.get(setLogId);
+  const session = setLog?.sessionId ? await ctx.db.get(setLog.sessionId) : null;
+  if (!setLog?.sessionExerciseId || !session || session.profileId !== profileId) {
+    throw new ConvexError('That set is not part of this session.');
+  }
+  return { session, sessionExercise: await requireSessionExercise(ctx, session, profileId, setLog.sessionExerciseId), setLog };
+}
+
 async function requireSessionExercise(
   ctx: MutationCtx,
-  session: ActiveSession,
+  session: Doc<'liveSessions'>,
   profileId: Id<'profiles'>,
   sessionExerciseId: Id<'liveSessionExercises'>,
 ) {
@@ -1275,6 +1376,19 @@ async function patchAssistanceSetupFromMetrics(
       assistanceSupportKg,
     },
   });
+}
+
+/** The working sets of the last workout that included this exercise. */
+async function readLastTime(ctx: QueryCtx, profileId: Id<'profiles'>, exercise: SessionExerciseWithRecipe) {
+  const rows = await ctx.db
+    .query('activityLogs')
+    .withIndex('by_profile_id_and_exercise_catalog_id_and_logged_at', q =>
+      q.eq('profileId', profileId).eq('exerciseCatalogId', exercise.exerciseCatalogId))
+    .order('desc')
+    .take(LAST_TIME_LOOKBACK_SETS);
+  const earlier = rows.filter(row => row.sessionId && row.sessionId !== exercise.sessionId && !row.warmup && row.recipeKey === exercise.recipeKey);
+  const sets = earlier.filter(row => row.sessionId === earlier[0].sessionId).reverse();
+  return sets.length > 0 ? sets : null;
 }
 
 /** Session thumbnails and movement guides preserve the original illustration's white canvas. */

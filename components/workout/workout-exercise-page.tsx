@@ -58,6 +58,7 @@ type ExercisePageProps = {
     finishSummary: LiveCardioFinishSummary | null;
     isWorking: boolean;
     onAdjustMetric: (key: string, delta: number) => void;
+    onCancel: () => void;
     onFinish: (elapsedSeconds: number) => void;
     onOpenNextExercise: () => void;
     onStart: (sessionExerciseId: Id<"liveSessionExercises">) => void;
@@ -85,13 +86,13 @@ export function ExercisePage({
   rest,
   history,
 }: ExercisePageProps) {
-  const { width } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const headingExercise =
     liveCardio.card ?? liveCardio.finishSummary ?? capture.card ?? rest.card;
   const title = headingExercise?.exerciseName ?? "Exercise";
   const liveCardRingSize = Math.max(
-    168,
-    Math.min(216, Math.floor(width - 170)),
+    112,
+    Math.min(216, Math.floor(width - 170), Math.floor(height * 0.22)),
   );
   const [activeSide, setActiveSide] = useState<"left" | "right">("left");
   const [manualCardio, setManualCardio] = useState(false);
@@ -133,6 +134,7 @@ export function ExercisePage({
     (showLiveCardioCaptureStart && !manualCardio),
   );
 
+  const muscles = (history.exercise?.mainMuscleGroups ?? []).filter(group => group !== 'cardiorespiratory system');
   const setLabel = capture.card && !showLiveCardioView
     ? [
         capture.isEditingSet
@@ -204,9 +206,13 @@ export function ExercisePage({
             >
               {title}
             </ReedSwapText>
-            {history.exercise?.mainMuscleGroups?.length ? (
+            {capture.card?.lastTime && !capture.isEditingSet ? (
               <ReedText variant="caption" tone="muted" numberOfLines={2}>
-                {history.exercise.mainMuscleGroups.join(" · ")}
+                Last time {capture.card.lastTime.summary}
+              </ReedText>
+            ) : muscles.length > 0 ? (
+              <ReedText variant="caption" tone="muted" numberOfLines={2}>
+                {muscles.join(" · ")}
               </ReedText>
             ) : null}
           </View>
@@ -236,6 +242,7 @@ export function ExercisePage({
               liveCardioFinishSummary={liveCardio.finishSummary}
               onAdjustLiveCardioMetric={liveCardio.onAdjustMetric}
               onBackToTimeline={navigation.onBackToTimeline}
+              onCancelLiveCardio={liveCardio.onCancel}
               onFinishLiveCardio={liveCardio.onFinish}
               onOpenNextExerciseAfterLiveCardio={liveCardio.onOpenNextExercise}
               onStartLiveCardio={liveCardio.onStart}

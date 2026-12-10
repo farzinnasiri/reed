@@ -4,10 +4,8 @@ import type { Doc } from "./_generated/dataModel";
 import { requireViewerProfile } from "./profiles";
 import {
   detectSessionRecords,
-  calculatePersonalRecords,
   type ActivityRecordInput,
 } from "../domains/trainingKnowledge/personalRecords";
-import { summarizeMetrics } from "../domains/workout/recipes";
 export const sessionWhisperValidator = v.object({
   kind: v.union(v.literal("info"), v.literal("pr"), v.literal("caution")),
   text: v.string(),
@@ -35,7 +33,7 @@ function recordInput(
     warmup: log.warmup,
   };
 }
-/** Materialize only at set commitment. Stored info history enforces one per exercise across re-entry. */
+/** Materialize only at set commitment. */
 export async function saveSessionWhisper(
   ctx: MutationCtx,
   log: Doc<"activityLogs">,
@@ -84,31 +82,14 @@ export async function saveSessionWhisper(
       const historicalActivities = history.map((row) =>
         recordInput(row, exercise.exerciseName),
       );
-      const priorKinds = new Set(
-        calculatePersonalRecords({ activities: historicalActivities }).map(
-          (record) => record.kind,
-        ),
-      );
       const record = detectSessionRecords({
         historicalActivities,
         sessionActivities: [recordInput(log, exercise.exerciseName)],
-      }).records.find((record) => priorKinds.has(record.kind));
+      }).records[0];
       if (record)
         whisper = {
           kind: "pr",
           text: short(`${record.label}: ${record.summary}. New best.`),
-        };
-    }
-    if (!whisper && !previous.some((row) => row.reedWhisper?.kind === "info")) {
-      const priorSessionSet = history.find(
-        (row) => row.sessionId !== log.sessionId && !row.warmup,
-      );
-      if (priorSessionSet)
-        whisper = {
-          kind: "info",
-          text: short(
-            `Last time: ${summarizeMetrics(priorSessionSet.recipeKey, priorSessionSet.metrics)}.`,
-          ),
         };
     }
   }

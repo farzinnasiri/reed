@@ -6,6 +6,7 @@ import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { WorkoutRestRing } from './workout-rest-ring';
 import { styles } from './workout-exercise-rest-view.styles';
+import { formatClock } from './workout-surface.utils';
 import type { RestCard } from './workout-surface.types';
 import { WorkoutSwipeCard } from './workout-swipe-card';
 import { useRestCountdown } from './use-rest-countdown';
@@ -122,7 +123,7 @@ export function WorkoutExerciseRestView({
         </View>
 
         <View style={styles.presetRow}>
-          {[30, 60, 90, 120].map(seconds => {
+          {[60, 90, 120, 180, 300].map(seconds => {
             const selected = restCard.durationSeconds === seconds;
             return (
               <Pressable
@@ -136,7 +137,7 @@ export function WorkoutExerciseRestView({
                   { backgroundColor: selected ? theme.colors.accentSoft : theme.colors.surfaceRaised, ...getTapScaleStyle(pressed, false) },
                 ]}
               >
-                <ReedText tone={selected ? 'accent' : 'secondary'} variant="bodyStrong">{seconds}s</ReedText>
+                <ReedText tone={selected ? 'accent' : 'secondary'} variant="bodyStrong">{formatClock(seconds)}</ReedText>
               </Pressable>
             );
           })}

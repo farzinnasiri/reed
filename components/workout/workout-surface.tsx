@@ -1,7 +1,8 @@
 import { endWorkoutActivity } from '@/lib/live-activity/sync';
 import { WorkoutTimingEditor, type TimingEdit } from './workout-duration';
 import { normalizeMetricValueForField } from '@/domains/workout/metric-formatting';
-import { clampSeconds, getRestSnapshot } from '@/domains/workout/rest';
+import { loggedWorkSeconds } from '@/domains/workout/session-duration';
+import { clampSeconds, getRestSnapshot, MAX_REST_SECONDS, MIN_REST_SECONDS } from '@/domains/workout/rest';
 import { SessionDockMascot } from '@/components/reed/session/session-dock-mascot';
 import { SessionMascotProvider } from '@/components/reed/session/session-mascot';
 import { SessionWhisper } from '@/components/reed/session/session-whisper';
@@ -51,6 +52,9 @@ import { usePrefetchedSessionInsights } from './use-prefetched-session-insights'
 import { getErrorMessage } from './workout-surface.utils';
 import { createPanelHandoff } from './panel-handoff';
 import { closeLiveOverlay, liveOverlayForView, type LiveOverlay, type LiveOverlayKind } from './live-session-overlay';
+
+// Clear of the card's own buttons: a whisper must not cover Another set.
+const WHISPER_ABOVE_ACTIONS = 96;
 
 type WorkoutSurfaceProps = {
   entryIntent: WorkoutEntryIntent | null;
@@ -117,6 +121,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   const resumeLiveCardio = useMutation(api.liveSessions.resumeLiveCardio);
   const adjustLiveCardioMetric = useMutation(api.liveSessions.adjustLiveCardioMetric);
   const finishLiveCardio = useMutation(api.liveSessions.finishLiveCardio);
+  const discardSession = useMutation(api.liveSessions.discardSession);
+  const cancelLiveCardio = useMutation(api.liveSessions.cancelLiveCardio);
   const updateSessionNotes = useMutation(api.liveSessions.updateSessionNotes);
   const toggleFavorite = useMutation(api.exerciseCatalog.toggleFavorite);
 
@@ -145,7 +151,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     isLoading: isSessionInsightsLoading,
     refresh: refreshSessionInsights,
   } = usePrefetchedSessionInsights(session?.session.sessionId ?? null, session?.session.manualDurationSeconds);
-  const captureCard = session?.activeCard.capture ?? null;
+  // While an exercise rests its sets stay editable, so the editor keeps a card under the timer.
+  const editorCard = session?.activeCard.capture ?? session?.restCapture ?? null;
   const restCard = session?.activeCard.rest ?? null;
   const restRuntime = session?.restRuntime ?? null;
   const restExerciseId = session?.restRuntime?.sessionExerciseId;
@@ -161,7 +168,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     warmup,
     setWarmup,
     setEditingSet,
-  } = useWorkoutSetEditor(captureCard);
+  } = useWorkoutSetEditor(editorCard);
+  const captureCard = session?.activeCard.capture ?? (activeSetEditor ? editorCard : null);
   const captureKey = `${captureCard?.sessionExerciseId}|${captureCard?.currentSetNumber}|${captureCard?.exerciseCatalogId}|${editingSet?.setLogId}`;
   const restKey = `${restExerciseId}|${restNextSetNumber}`;
   const [previousCaptureKey, setPreviousCaptureKey] = useState(captureKey);
@@ -495,6 +503,24 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     });
   }
 
+  async function handleDiscardSession() {
+    await runMutation(async () => {
+      await discardSession({});
+      haptics.saved();
+      closeOverlay('finish');
+      setEditingSet(null);
+      openHistory();
+      showPage('timeline');
+    });
+  }
+
+  async function handleCancelLiveCardio() {
+    await runMutation(async () => {
+      await cancelLiveCardio({});
+      haptics.light();
+    });
+  }
+
   async function handleRestSwipeRight() {
     await runMutation(async () => {
       await endRest({});
@@ -536,7 +562,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
 
   async function handleAdjustRest(deltaSeconds: number) {
     const remaining = restCard ? getRestSnapshot(restCard).remainingSeconds : null;
-    const changed = remaining !== null && clampSeconds(remaining + deltaSeconds, 15, 240) !== remaining;
+    const changed = remaining !== null && clampSeconds(remaining + deltaSeconds, MIN_REST_SECONDS, MAX_REST_SECONDS) !== remaining;
     setErrorMessage(null);
     try {
       await updateRestProcess({ deltaSeconds, mode: 'adjustBy' });
@@ -611,7 +637,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           <>
             <SessionWhisper
               value={whisper ?? null}
-              bottom={dockBottom + DOCK_ROW_HEIGHT + theme.spacing.xs}
+              bottom={dockBottom + DOCK_ROW_HEIGHT + (page === 'exercise' ? WHISPER_ABOVE_ACTIONS : theme.spacing.xs)}
               left={theme.spacing.chromeGutter + (page === 'exercise' ? exerciseDockSize : reedSessionMetrics.dock) * 0.7}
               allowed={!isReedOpen && !isPickerInteracting && !isWorking && page === 'exercise'}
               onOpen={() => openReed(true)}
@@ -766,6 +792,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           finishSummary: liveCardioFinishSummary,
           isWorking,
           onAdjustMetric: handleAdjustLiveCardioMetric,
+          onCancel: handleCancelLiveCardio,
           onFinish: handleFinishLiveCardio,
           onOpenNextExercise: handleOpenNextExerciseAfterLiveCardio,
           onStart: handleStartLiveCardio,
@@ -846,8 +873,10 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           fromPlan={session.session.fromPlan}
           isWorking={isWorking}
           lastSetAt={lastSetAt}
+          loggedSeconds={loggedWorkSeconds(session.timeline.flatMap(row => row.sets))}
           manualDurationSeconds={session.session.manualDurationSeconds}
           onClose={() => closeOverlay('finish')}
+          onDiscard={() => void handleDiscardSession()}
           onFinish={durationSeconds => void handleFinishSession(durationSeconds)}
           open={overlay?.kind === 'finish'}
           startedAt={session.session.startedAt}

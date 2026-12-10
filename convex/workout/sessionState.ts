@@ -1,5 +1,6 @@
 import type { Doc, Id } from '../_generated/dataModel';
 import { getRestSnapshot } from '../../domains/workout/rest';
+import { summarizeSets } from '../../domains/workout/set-summary';
 import { formatSetOutcomeDetails } from '../../domains/workout/modifier-formatting';
 import {
   emptyExerciseModifierCapabilities,
@@ -50,11 +51,13 @@ function sessionSummary(session: ActiveSession) {
 
 export function buildCurrentLiveSessionState(args: {
   imageUrls?: ReadonlyMap<Id<'exerciseCatalog'>, string | null>;
+  /** The current exercise's working sets from the workout before this one. */
+  lastTime?: Doc<'activityLogs'>[] | null;
   logsByExercise: Map<Id<'liveSessionExercises'>, Doc<'activityLogs'>[]>;
   session: ActiveSession;
   sessionExercises: SessionExerciseWithRecipe[];
 }) {
-  const { imageUrls, logsByExercise, session, sessionExercises } = args;
+  const { imageUrls, lastTime, logsByExercise, session, sessionExercises } = args;
   const restProcess = session.activeProcess?.kind === 'rest' ? session.activeProcess : null;
   const liveCardioProcess = session.activeProcess?.kind === 'live_cardio' ? session.activeProcess : null;
   const requestedActiveSessionExerciseId = getRequestedActiveSessionExerciseId(session, sessionExercises[0]?._id ?? null);
@@ -77,6 +80,7 @@ export function buildCurrentLiveSessionState(args: {
     return {
       imageUrl: imageUrls?.get(sessionExercise.exerciseCatalogId) ?? null,
       exerciseName: sessionExercise.exerciseName,
+      recipeKey: sessionExercise.recipeKey,
       exerciseSetupModifiers: sessionExercise.setupModifiers ?? {},
       lastLoggedSummary: lastLog ? summarizeActivityLog(lastLog) : null,
       sessionExerciseId: sessionExercise._id,
@@ -103,6 +107,7 @@ export function buildCurrentLiveSessionState(args: {
     return {
       activeCard: { capture: null, liveCardio: null, rest: null },
       cardMode: 'capture',
+      restCapture: null,
       restRuntime: null,
       session: sessionSummary(session),
       timeline,
@@ -139,6 +144,7 @@ export function buildCurrentLiveSessionState(args: {
         rest: null,
       },
       cardMode: 'live_cardio',
+      restCapture: null,
       restRuntime,
       session: sessionSummary(session),
       timeline,
@@ -146,12 +152,14 @@ export function buildCurrentLiveSessionState(args: {
   }
 
   const setupSeedMetrics =
-    !previousSet && activeSessionExercise.recipeKey === 'assist_bodyweight'
-      ? { assistLoad: activeSessionExercise.setupModifiers?.assistanceSupportKg ?? 0 }
+    activeSessionExercise.recipeKey === 'assist_bodyweight' && activeSessionExercise.setupModifiers?.assistanceSupportKg !== undefined
+      ? { assistLoad: activeSessionExercise.setupModifiers.assistanceSupportKg }
       : null;
+  // The first set starts from what they opened with last time. A live tracker starts from zero.
+  const lastTimeSeed = activeRecipeDefinition.processKind !== 'live_cardio' ? lastTime?.[0].metrics : null;
   const captureInput = prepareRecipeCaptureInput(
     activeSessionExercise.recipeKey,
-    previousSet?.metrics ?? setupSeedMetrics,
+    previousSet?.metrics ?? { ...lastTimeSeed, ...setupSeedMetrics },
   );
   const targetMetrics = activeSessionExercise.targetDefaults?.[activeLogs.length]?.metrics;
   const captureCard = {
@@ -168,7 +176,8 @@ export function buildCurrentLiveSessionState(args: {
     modifierCapabilities: normalizeExerciseModifierCapabilities(
       activeSessionExercise.modifierCapabilities ?? emptyExerciseModifierCapabilities,
     ),
-    previousMetrics: captureInput.previousMetrics,
+    lastTime: lastTime ? { loggedAt: lastTime[0].loggedAt, summary: summarizeSets(lastTime) } : null,
+    previousMetrics: previousSet?.metrics ?? null,
     initialSetOutcomeDetails: previousSet?.setOutcomeDetails?.inclineAngleDegrees === undefined ? {} : { inclineAngleDegrees: previousSet.setOutcomeDetails.inclineAngleDegrees },
     previousSetSummary: previousSet ? summarizeActivityLog(previousSet) : null,
     processKind: captureInput.processKind,
@@ -184,6 +193,7 @@ export function buildCurrentLiveSessionState(args: {
         rest: null,
       },
       cardMode: 'capture',
+      restCapture: null,
       restRuntime,
       session: sessionSummary(session),
       timeline,
@@ -197,6 +207,8 @@ export function buildCurrentLiveSessionState(args: {
       rest: restRuntime,
     },
     cardMode: 'rest',
+    // The exercise stays editable while its rest runs: correcting the set just logged must not cost the timer.
+    restCapture: captureCard,
     restRuntime,
     session: sessionSummary(session),
     timeline,

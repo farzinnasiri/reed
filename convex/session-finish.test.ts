@@ -80,7 +80,7 @@ test('a live clock longer than the set limit still finishes, with the duration c
       searchText: 'run', secondaryMuscleGroups: [], skillTags: [], supportsLiveTracking: true, updatedAt: 1, usesBodyweight: false,
     });
     const sessionId = await ctx.db.insert('liveSessions', {
-      activeProcess: null, profileId, startedAt: NOW - 20_000_000, status: 'active',
+      activeProcess: null, profileId, startedAt: NOW - 100_000_000, status: 'active',
     });
     const exerciseId = await ctx.db.insert('liveSessionExercises', {
       addedAt: NOW, exerciseCatalogId, exerciseClass: 'cardio', exerciseName: 'Run', position: 0,
@@ -88,8 +88,8 @@ test('a live clock longer than the set limit still finishes, with the duration c
     });
     await ctx.db.patch(sessionId, {
       activeProcess: {
-        elapsedSeconds: 20_000, isRunning: false, kind: 'live_cardio', lastResumedAt: null,
-        recipeKey: 'cardio_live_duration_distance', sessionExerciseId: exerciseId, startedAt: NOW - 20_000_000,
+        elapsedSeconds: 100_000, isRunning: false, kind: 'live_cardio', lastResumedAt: null,
+        recipeKey: 'cardio_live_duration_distance', sessionExerciseId: exerciseId, startedAt: NOW - 100_000_000,
         trackedMetrics: { distance: 10, duration: 0 },
       },
     });
@@ -98,7 +98,7 @@ test('a live clock longer than the set limit still finishes, with the duration c
 
   await viewer.mutation(api.liveSessions.finishSession, {});
   const log = await t.run(ctx => ctx.db.query('activityLogs').withIndex('by_session_id_and_set_number', q => q.eq('sessionId', sessionId)).first());
-  expect(log?.metrics.duration).toBe(10_800);
+  expect(log?.metrics.duration).toBe(86_400);
   expect((await t.run(ctx => ctx.db.get(sessionId)))?.status).toBe('ended');
 });
 

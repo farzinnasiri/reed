@@ -33,18 +33,18 @@ test('whispers use committed owned data, prioritize caution, and respect their s
   await assert.rejects(() => handler(getSessionWhisper)(f.ctx, args), /sign|auth/i);
 });
 
-test('info is limited to one per exercise and records are never inferred from truncated history', async () => {
+test('records are never inferred from truncated history', async () => {
   const previous = { ...log, _id: 'old', sessionId: 'older', sessionExerciseId: 'olderExercise', loggedAt: 1, metrics: { load: 45, reps: 8, rpe: 8 } };
-  const f = fixture({ activityLogs: [previous, log] });
-  assert.equal((await saveSessionWhisper(f.ctx, log as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, []))?.kind, 'info');
-  f.tables.activityLogs[1].reedWhisper = { kind: 'info', text: 'Last time: 45 kg.', retired: true };
-  const next = { ...log, _id: 'next', setNumber: 2, loggedAt: 2000 };
-  f.tables.activityLogs.push(next);
-  assert.equal(await saveSessionWhisper(f.ctx, next as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, [f.tables.activityLogs[1] as unknown as Doc<'activityLogs'>]), null);
   const history = Array.from({ length: 201 }, (_, i) => ({ ...previous, _id: `history-${i}`, loggedAt: i }));
   const g = fixture({ activityLogs: [...history, { ...log, metrics: { load: 100, reps: 8, rpe: 8 } }] });
-  assert.notEqual((await saveSessionWhisper(g.ctx, g.tables.activityLogs.at(-1) as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, []))?.kind, 'pr');
+  assert.equal(await saveSessionWhisper(g.ctx, g.tables.activityLogs.at(-1) as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, []), null);
   assert.ok(g.bounds.some(bound => bound.table === 'activityLogs' && bound.limit === 201));
+});
+
+test('a set without a record or a warning gets no whisper: last time is on the exercise page', async () => {
+  const previous = { ...log, _id: 'old', sessionId: 'older', sessionExerciseId: 'olderExercise', loggedAt: 1, metrics: { load: 45, reps: 8, rpe: 8 } };
+  const f = fixture({ activityLogs: [previous, log] });
+  assert.equal(await saveSessionWhisper(f.ctx, log as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, []), null);
 });
 
 test('matching a previous best never becomes a PR because it was logged later', async () => {
@@ -56,7 +56,7 @@ test('matching a previous best never becomes a PR because it was logged later', 
   assert.equal((await saveSessionWhisper(f.ctx, improved as unknown as Doc<'activityLogs'>, exercise as unknown as Doc<'liveSessionExercises'>, session as unknown as Doc<'liveSessions'>, [f.tables.activityLogs[1] as unknown as Doc<'activityLogs'>]))?.kind, 'pr');
 });
 
-test('edited observations retire from display and question context while preserving the info limit', async () => {
+test('edited observations retire from display and question context', async () => {
   const observed = { ...log, reedWhisper: { kind: 'info', text: 'Last time: 45 kg.', retired: true } };
   const f = fixture({ liveSessions: [{ ...session }], liveSessionExercises: [exercise], activityLogs: [observed] });
   const context = { sessionId: 'session' as Id<'liveSessions'>, exerciseId: 'exercise' as Id<'liveSessionExercises'>, setIndex: 0 };

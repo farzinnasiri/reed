@@ -31,6 +31,7 @@ const card: CaptureCard = {
   previousMetrics: null,
   previousSetSummary: null,
   initialSetOutcomeDetails: {},
+  lastTime: null,
 };
 const oldSet: EditingSet = {
   sessionExerciseId: card.sessionExerciseId,

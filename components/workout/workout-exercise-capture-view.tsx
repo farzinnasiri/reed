@@ -101,12 +101,14 @@ export function WorkoutExerciseCaptureView({
   const optionsOwner = `${captureCard.sessionExerciseId}:${editingSetNumber ?? captureCard.currentSetNumber}`;
   const [previousOptionsOwner, setPreviousOptionsOwner] =
     useState(optionsOwner);
-  // Where the swipe goes after this set: rest for another, or on to the next exercise. Every set starts at rest.
-  const [moveOn, setMoveOn] = useState(false);
+  // Where the swipe goes after this set: rest for another, or on to the next exercise.
+  // Every set starts at rest; a run or a match is done once.
+  const doneOnce = captureCard.processKind !== 'rest_after_log';
+  const [moveOn, setMoveOn] = useState(doneOnce);
   if (previousOptionsOwner !== optionsOwner) {
     setPreviousOptionsOwner(optionsOwner);
     setShowModifierControls(false);
-    setMoveOn(false);
+    setMoveOn(doneOnce);
   }
   const reducedMotion = useReedReducedMotion();
   const face = useSharedValue(0);
@@ -160,7 +162,7 @@ export function WorkoutExerciseCaptureView({
               onPress={() => onCaptureSwipeRight(afterSet)}
             >
               <ReedText numberOfLines={1} style={{ color: showThen ? afterSetTone.ink : theme.colors.inkMuted, textAlign: "center" }} variant="caption">
-                {isEditingSet ? "Swipe right to save set" : afterSet === 'nextExercise' ? "Swipe right to log, then pick next" : "Swipe right to log, then rest"}
+                {isEditingSet ? "Swipe right to save set" : afterSet === 'nextExercise' ? "Swipe right to log, then pick next" : doneOnce ? "Swipe right to log set" : "Swipe right to log, then rest"}
               </ReedText>
             </HapticPressable>
             {showThen ? (

@@ -26,7 +26,10 @@ function getRemainingSeconds(process: RestProcessLike, now = Date.now()) {
   return clampSeconds(process.remainingSeconds - elapsedSeconds);
 }
 
-export function clampSeconds(value: number, min = 0, max = 240) {
+export const MIN_REST_SECONDS = 15;
+export const MAX_REST_SECONDS = 600;
+
+export function clampSeconds(value: number, min = 0, max = MAX_REST_SECONDS) {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 

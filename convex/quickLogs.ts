@@ -195,6 +195,18 @@ export const log = mutation({
   },
 });
 
+export const remove = mutation({
+  args: { logId: v.id('activityLogs') },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const profile = await requireViewerProfile(ctx);
+    const log = await ctx.db.get(args.logId);
+    if (!log || log.profileId !== profile._id || log.source !== 'quick_log') throw new ConvexError('Quick log not found.');
+    await ctx.db.delete(log._id);
+    return null;
+  },
+});
+
 function buildMetrics(
   preset: Doc<'quickLogPresets'>,
   args: { distanceKm: number | null; durationSeconds: number | null; reps: number | null },

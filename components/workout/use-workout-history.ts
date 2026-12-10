@@ -142,10 +142,10 @@ export function useWorkoutHistory(
     return currentPages
       .flatMap((page) => page.result.logs)
       .filter(
-        (log) => !seen.has(log._id) && seen.add(log._id),
+        (log) => !deletedIds.has(log._id) && !seen.has(log._id) && seen.add(log._id),
       )
       .sort((a, b) => b.loggedAt - a.loggedAt);
-  }, [quickPages, range]);
+  }, [quickPages, deletedIds, range]);
   const quickNextCursor =
     quickPages.find((page) => page.range === range && page.cursor === quickCursor)
       ?.result.nextBeforeLoggedAt ?? null;
@@ -178,6 +178,8 @@ export function useWorkoutHistory(
   return {
     sessions,
     forgetDeletedSession: (id: Id<'liveSessions'>) =>
+      setDeletedIds((current) => new Set([...current, id])),
+    forgetDeletedQuickLog: (id: Id<'activityLogs'>) =>
       setDeletedIds((current) => new Set([...current, id])),
     hasMore: nextCursor !== null,
     hasMoreQuickLogs: quickNextCursor !== null,
