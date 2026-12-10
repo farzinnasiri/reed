@@ -145,3 +145,8 @@ test('a burst reads as one message with times; one message reads as itself', () 
   assert.equal(renderTheirMessages([{ content: 'Hi', at: Date.UTC(2026, 0, 1, 9) }], 'UTC'), 'Hi');
   assert.equal(renderTheirMessages([{ content: 'Hi', at: Date.UTC(2026, 0, 1, 9) }, { content: 'Quick one', at: Date.UTC(2026, 0, 1, 9, 1) }], 'UTC'), 'They sent these one after another:\n[09:00] Hi\n[09:01] Quick one');
 });
+
+test('a holding line never calls their training his own', () => {
+  assert.equal(acceptHoldingLine('let me look over my training', 'Looking through your training'), null);
+  assert.equal(acceptHoldingLine('my brain is on it, one sec', null), 'my brain is on it, one sec');
+});

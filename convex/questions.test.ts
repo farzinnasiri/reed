@@ -152,3 +152,16 @@ test('a question remembers the skills it was worked on with, newest first, and m
   await apply(f, [{ key: 'left-knee-squat', explanations: [{ key: 'shoes', ruledOut: 'Same shoes' }], skills: ['load-and-recovery'] }]);
   expect((await question(f, 'left-knee-squat'))?.skills).toEqual(['mobility-and-movement-chain', 'pain-and-niggles']);
 });
+
+test('a reflection opens and moves questions, and one over older evidence leaves them alone', async () => {
+  const f = await fixture();
+  const reflect = (sourceThroughAt: number, questions: QuestionDraft[]) => f.t.mutation(internal.reedEngineWrites.saveReflection, {
+    profileId: f.profileId, mentalModel: null, sourceFingerprint: `fp-${sourceThroughAt}`, sourceThroughAt, journeys: null, notesToSave: [], notesToRetire: [], questions,
+  });
+  await reflect(20, [OPEN_KNEE]);
+  expect(await question(f, 'left-knee-squat')).toMatchObject({ status: 'open' });
+  await reflect(10, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heels raised hurt the same' }] }]);
+  expect(await belief(f, 'left-knee-squat--ankle-mobility')).toMatchObject({ status: 'hypothesis' });
+  await reflect(30, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heels raised hurt the same' }] }]);
+  expect(await belief(f, 'left-knee-squat--ankle-mobility')).toMatchObject({ status: 'ruled_out', retiredReason: 'Heels raised hurt the same' });
+});

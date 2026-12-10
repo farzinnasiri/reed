@@ -9,7 +9,8 @@ import { createTracer, engineModelRoles, reflect } from '../reed-engine';
 import { loadPersonMemory } from './reedEngine';
 
 // Twice a day Reed steps back and updates what he knows about people who trained or talked to
-// him recently: his picture of them (personModels), their journeys and his beliefs.
+// him recently: his picture of them (personModels), their journeys, his beliefs and the questions he is
+// working out, so a reply never has to spend time on them.
 
 const RECONCILE_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_CHANGED_PROFILES = 25;
@@ -69,6 +70,7 @@ async function reconcileProfile(ctx: ActionCtx, profileId: Id<'profiles'>, now: 
       notesToRetire: result.notesToRetire,
       notesToMakePast: result.notesToMakePast,
       merges: result.merges,
+      questions: result.questions,
     });
   } catch (error) {
     await ctx.runMutation(internal.reedCoachingMemory.saveReconciliationFailure, {

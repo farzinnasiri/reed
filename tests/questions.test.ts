@@ -10,6 +10,7 @@ import {
   type QuestionDraft,
   type QuestionState,
 } from '../reed-engine/questions';
+import { questionDrafts } from '../reed-engine/turns/memory-turns';
 
 const ROOM = { openOthers: 0, today: '2026-11-20' };
 
@@ -105,4 +106,12 @@ test('the prompt shows each open question where it stands, in days, and round-tr
   assert.doesNotMatch(text, /—/);
   // What the tool starts a turn from is the same question.
   assert.deepEqual(openQuestionOf(stateOfOpenQuestion(open)), open);
+});
+
+test('a reflection\'s question changes leave out what it left null, and never bring back a ruled-out explanation', () => {
+  const explanation = (key: string, ruledOut: string | null = null) => ({ key, text: 'Some words', confidence: 'guessing' as const, evidence: null, test: null, ruledOut });
+  assert.deepEqual(questionDrafts([{ key: 'left-knee', ask: null, about: 'health', explanations: [explanation('ankles'), explanation('shoes', 'Same shoes all year'), explanation('volume')], close: null }], [
+    { key: 'left-knee', question: 'Why?', about: 'health', openedOn: '2026-11-01', explanations: [], ruledOut: [{ key: 'ankles', text: 'Stiff ankles', why: 'Heels raised hurt the same' }] },
+  ]), [{ key: 'left-knee', about: 'health', explanations: [{ key: 'shoes', text: 'Some words', confidence: 'guessing', ruledOut: 'Same shoes all year' }, { key: 'volume', text: 'Some words', confidence: 'guessing' }] }]);
+  assert.deepEqual(questionDrafts([{ key: 'left-knee', ask: null, about: 'health', explanations: [], close: { conclusion: 'It was the ankles.', held: null } }]), [{ key: 'left-knee', about: 'health', close: { conclusion: 'It was the ankles.' } }]);
 });

@@ -4,11 +4,15 @@ import type { PersonMemory, PhotoKind } from '../core/types';
 import { DEFAULT_RETRY, invokeResilient, type ModelPair } from '../models/resilience';
 import { soulSection } from '../prompts/roles';
 import { renderMemory } from '../prompts/context';
+import type { OpenQuestion, QuestionDraft } from '../questions';
 import type { EngineTracer } from '../tracing/tracer';
 import { textOf } from '../agents/thinker';
 
 // Background memory work: reflecting on recent evidence to update Reed's picture of a person,
 // and compacting older conversation into a summary.
+
+/** Question changes one reflection may make. */
+const MAX_REFLECTION_QUESTIONS = 3;
 
 const reflectionSchema = z.object({
   mentalModel: z.string().describe('The full updated working picture of the person, in first person as Reed, under 300 words'),
@@ -31,9 +35,38 @@ const reflectionSchema = z.object({
   notesToRetire: z.array(z.object({ key: z.string(), reason: z.string() })).max(12).describe('Notes that were wrong'),
   notesToMakePast: z.array(z.object({ key: z.string(), reason: z.string() })).max(12).describe('Notes that were true but no longer are: they stay as history'),
   merges: z.array(z.object({ keep: z.string(), drop: z.array(z.string()).min(1), text: z.string() })).max(6).describe('Near-duplicate notes to fold into one, with the combined text'),
+  questions: z.array(z.object({
+    key: z.string().describe('The existing key, or a new kebab-case one'),
+    ask: z.string().nullable().describe('The question, in plain words. Only to open one; null otherwise'),
+    about: z.enum(['health', 'training', 'person']),
+    explanations: z.array(z.object({
+      key: z.string().describe('Short kebab-case, like "ankle-mobility"'),
+      text: z.string(),
+      confidence: z.enum(['guessing', 'fairly_sure', 'confident']),
+      evidence: z.string().nullable().describe('For and against so far'),
+      test: z.string().nullable().describe('Cheapest check that would settle it'),
+      ruledOut: z.string().nullable().describe('What showed it is wrong, when it is ruled out'),
+    })).max(4).describe('New explanations, or the ones that changed'),
+    close: z.object({ conclusion: z.string(), held: z.string().nullable().describe('Key of the explanation that held') }).nullable(),
+  })).max(MAX_REFLECTION_QUESTIONS).describe('Questions to open or move. Usually empty'),
 });
 
-type Reflection = z.infer<typeof reflectionSchema>;
+type ReflectionOutput = z.infer<typeof reflectionSchema>;
+export type Reflection = Omit<ReflectionOutput, 'questions'> & { questions: QuestionDraft[] };
+
+/**
+ * The model answers with null for what it leaves out; a question change simply omits it. An
+ * explanation already ruled out stays so: restating one here would bring it back into play.
+ */
+export function questionDrafts(questions: ReflectionOutput['questions'], open: readonly OpenQuestion[] = []): QuestionDraft[] {
+  const ruledOut = new Set(open.flatMap(question => question.ruledOut.map(item => `${question.key}--${item.key}`)));
+  const said = <T extends object>(item: T) => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== null && value !== ''));
+  return questions.map(question => ({ ...question, explanations: question.explanations.filter(item => !ruledOut.has(`${question.key}--${item.key}`)) })).map(question => ({
+    ...said({ key: question.key, ask: question.ask, about: question.about }) as Pick<QuestionDraft, 'key' | 'ask' | 'about'>,
+    ...(question.explanations.length ? { explanations: question.explanations.map(item => said(item) as NonNullable<QuestionDraft['explanations']>[number]) } : {}),
+    ...(question.close ? { close: said(question.close) as NonNullable<QuestionDraft['close']> } : {}),
+  }));
+}
 
 /**
  * Updates the picture of a person from new evidence. Early on the picture moves a lot; once it
@@ -63,6 +96,7 @@ export async function reflect(args: {
     '- Patterns and observations need the data to keep supporting them. If the last two months of evidence no longer show a pattern, make it past.',
     '- Notes that say the same thing under different keys get merged.',
     '- If two notes contradict each other and you can\'t tell which is right, leave both and note it in your picture, so you can ask them.',
+    'Questions: a conversation sometimes leaves something worth working out over days or weeks (an ache that keeps coming back, a lift that stalls, a habit that keeps failing). Open a question for it, with the plausible explanations from different areas and not only the obvious one, what speaks for and against each, and its cheapest test. A test you already gave them belongs to the explanation it tests. For a question you already have, move what the new evidence moved: what they tried and what it showed, what it rules out. Leave alone what they ruled out. Close it when one explanation held or it stopped mattering. Something answered on the spot is not a question.',
     'Learn how they want to be coached from how they respond. Their settings for that are theirs to change; if you think they want something different, say so in your picture rather than writing a coaching_style note that contradicts their settings.',
     'Journeys are the longer threads running through their training (a skill they are chasing, coming back from an injury, a season they are preparing for). Keep the list short, and keep a thread\'s key when you rename it.',
     'Notes they wrote or corrected themselves, and notes from what they told you, stay as they are; you can add your own observations next to them.',
@@ -72,10 +106,11 @@ export async function reflect(args: {
 
   return await invokeResilient(args.models, async (model, _spec, signal) => {
     const structured = model.withStructuredOutput(reflectionSchema, { name: 'reflection' });
-    return await structured.invoke([
+    const reflection = await structured.invoke([
       new SystemMessage(system),
       new HumanMessage(`New evidence since you last reflected:\n${JSON.stringify(args.evidence)}`),
-    ], { signal, callbacks: args.tracer.callbacks('reed.memory.reflect') }) as Reflection;
+    ], { signal, callbacks: args.tracer.callbacks('reed.memory.reflect') }) as ReflectionOutput;
+    return { ...reflection, questions: questionDrafts(reflection.questions, args.memory.questions) };
   }, DEFAULT_RETRY);
 }
 

@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 import { noteKind, turnEffectsValidator, type NoteKind, type TurnEffects } from './reedEngineValues';
+import { questionDraftValidator } from './memoryModelValues';
 import { internal } from './_generated/api';
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -243,6 +244,7 @@ export const saveReflection = internalMutation({
     notesToRetire: v.array(v.object({ key: v.string(), reason: v.string() })),
     notesToMakePast: v.optional(v.array(v.object({ key: v.string(), reason: v.string() }))),
     merges: v.optional(v.array(v.object({ keep: v.string(), drop: v.array(v.string()), text: v.string() }))),
+    questions: v.optional(v.array(questionDraftValidator)),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -258,6 +260,7 @@ export const saveReflection = internalMutation({
     if (accepted) {
       if (args.mentalModel !== null) await applyReflectionSummary(ctx, args.profileId, args.mentalModel, Date.now());
       if (journeys) await applyReflectionJourneys(ctx, args.profileId, journeys, args.sourceThroughAt);
+      for (const question of (args.questions ?? []).slice(0, MAX_QUESTION_CHANGES_PER_TURN)) await applyQuestionDraft(ctx, args.profileId, question);
     }
     for (const note of args.notesToSave.slice(0, 12)) await writeBelief(ctx, args.profileId, { ...note, source: 'inferred' }, 'reflection');
     for (const note of args.notesToRetire.slice(0, 12)) await retireBeliefByKey(ctx, args.profileId, note.key, note.reason, 'reflection');
