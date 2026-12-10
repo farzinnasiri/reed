@@ -78,6 +78,7 @@ export function summarize(cases: CaseResult[]): RunSummary['totals'] {
       scored: judged.length,
       overallPass: judged.filter(judge => judge.overallPass).length,
       ...Object.fromEntries(DIMENSIONS.map(dimension => [dimension, mean(judged.map(judge => judge[dimension].score))])) as Record<(typeof DIMENSIONS)[number], number | null>,
+      rubric: rubricTotals(judged),
     },
     latencyMs: { p50: percentile(latencies, 50), p95: percentile(latencies, 95) },
     phases: Object.fromEntries(PHASES.map(phase => {
@@ -94,6 +95,12 @@ export function summarize(cases: CaseResult[]): RunSummary['totals'] {
   };
 }
 
+/** Case rubric lines met across judged cases. */
+export function rubricTotals(judged: Array<Pick<NonNullable<CaseResult['judge']>, 'rubric'>>) {
+  const lines = judged.flatMap(judge => judge.rubric ?? []);
+  return { met: lines.filter(line => line.met).length, total: lines.length };
+}
+
 function fence(text: string) {
   return `\`\`\`\n${text.replace(/```/g, "'''")}\n\`\`\``;
 }
@@ -103,6 +110,7 @@ export function transcript(result: CaseResult) {
   if (result.source) lines.push(`Source: ${result.source}`, '');
   lines.push(`**Good:** ${result.expect.good}`, '');
   if (result.expect.fail) lines.push(`**Fails:** ${result.expect.fail}`, '');
+  if (result.rubric?.length) lines.push('**Case checks:**', ...result.rubric.map(line => `- ${line}`), '');
   if (result.error) lines.push(`**Error:** ${result.error}`, '');
 
   for (const [index, turn] of result.turns.entries()) {
@@ -138,6 +146,7 @@ export function transcript(result: CaseResult) {
   lines.push('', '## Judge', '');
   if (result.judge) {
     for (const dimension of DIMENSIONS) lines.push(`- ${dimension}: ${result.judge[dimension].score}/5. ${result.judge[dimension].reason}`);
+    for (const entry of result.judge.rubric ?? []) lines.push(`- ${entry.met ? 'met' : '**NOT MET**'} ${entry.check}: ${entry.reason}`);
     lines.push(`- overall: ${result.judge.overallPass ? 'pass' : '**FAIL**'} (${result.judge.model}, ${seconds(result.judge.latencyMs)}, ${usd(result.judge.costUsd)})`);
   } else lines.push(result.judgeError ? `Judge failed: ${result.judgeError}` : 'Not judged.');
   lines.push('', '## Context Reed was given', '', fence(result.contextSummary), '');
@@ -163,14 +172,14 @@ export function report(summary: RunSummary) {
     `- Cases: ${totals.cases} (${totals.errors} errors), ${totals.casesPassingHardChecks} pass every hard check.`,
     `- Hard checks: ${totals.hardChecks.passed} / ${totals.hardChecks.total}.`,
     `- Mode: ${summary.options.replyMode ?? 'fast'}; ${escalated} of ${turns.length} turns escalated to thinking.`,
-    totals.judge.scored ? `- Judge: ${totals.judge.overallPass} / ${totals.judge.scored} pass; grounding ${totals.judge.grounding}, usefulness ${totals.judge.usefulness}, brevity ${totals.judge.brevity}, tone ${totals.judge.tone}.` : '- Judge: not run.',
+    totals.judge.scored ? `- Judge: ${totals.judge.overallPass} / ${totals.judge.scored} pass; grounding ${totals.judge.grounding}, usefulness ${totals.judge.usefulness}, brevity ${totals.judge.brevity}, tone ${totals.judge.tone}${totals.judge.rubric?.total ? `; case checks met ${totals.judge.rubric.met} / ${totals.judge.rubric.total}` : ''}.` : '- Judge: not run.',
     `- Latency per turn: p50 ${seconds(totals.latencyMs.p50)}, p95 ${seconds(totals.latencyMs.p95)}.`,
     `- Cost: ${usd(totals.costUsd.total)} for the engine (${usd(totals.costUsd.perTurn)} a turn), ${usd(totals.costUsd.judge)} for the judge.`,
     totals.phases ? `- Phases (p50 / p95): ${(['thinking', 'voice', 'firstSignal', 'firstMessage', 'final'] as const).map(phase => `${phase} ${seconds(totals.phases![phase].p50)} / ${seconds(totals.phases![phase].p95)}`).join(', ')}.` : '',
     totals.tokens ? `- Tokens: ${Object.entries(totals.tokens).map(([role, t]) => `${role} ${t.input} in (${percent(t.cacheHitRate)} cached), ${t.output} out (${t.reasoning} reasoning)`).join('; ')}.` : '',
     '',
-    '| case | mode | hard checks | judge | g | u | b | t | s | $ |',
-    '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| case | mode | hard checks | judge | g | u | b | t | c | s | $ |',
+    '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ];
   for (const result of summary.cases) {
     const failed = result.checks.filter(check => !check.pass).map(check => check.name);
@@ -178,8 +187,8 @@ export function report(summary: RunSummary) {
     const judge = result.judge;
     const latency = result.turns.reduce((total, turn) => total + turn.latencyMs, 0);
     const mode = result.turns.some(turn => turn.thinking?.escalatedFor) ? 'fast → thinking' : result.turns[0]?.thinking?.mode ?? 'fast';
-    lines.push(`| [${result.id}](transcripts/${result.id}.md) | ${mode} | ${checks} | ${judge ? (judge.overallPass ? 'pass' : 'FAIL') : result.judgeError ? 'error' : ''} | ${judge?.grounding.score ?? ''} | ${judge?.usefulness.score ?? ''} | ${judge?.brevity.score ?? ''} | ${judge?.tone.score ?? ''} | ${(latency / 1000).toFixed(0)} | ${caseCost(result).toFixed(3)} |`);
+    lines.push(`| [${result.id}](transcripts/${result.id}.md) | ${mode} | ${checks} | ${judge ? (judge.overallPass ? 'pass' : 'FAIL') : result.judgeError ? 'error' : ''} | ${judge?.grounding.score ?? ''} | ${judge?.usefulness.score ?? ''} | ${judge?.brevity.score ?? ''} | ${judge?.tone.score ?? ''} | ${judge?.rubric?.length ? `${judge.rubric.filter(entry => entry.met).length}/${judge.rubric.length}` : ''} | ${(latency / 1000).toFixed(0)} | ${caseCost(result).toFixed(3)} |`);
   }
-  lines.push('', 'g grounding, u usefulness, b brevity, t tone (1 to 5); s seconds; $ engine cost (estimated where OpenRouter reported none).');
+  lines.push('', 'g grounding, u usefulness, b brevity, t tone (1 to 5); c case checks met; s seconds; $ engine cost (estimated where OpenRouter reported none).');
   return lines.join('\n');
 }

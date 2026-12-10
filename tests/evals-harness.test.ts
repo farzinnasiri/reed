@@ -12,7 +12,7 @@ import { loadPersonaBackend } from '../evals/backend';
 import { allCases, loadFlaggedCases, pendingFlaggedFiles } from '../evals/cases';
 import { johnCore } from '../evals/cases/john-core';
 import { countQuestions, hardChecks, wordCount } from '../evals/checks';
-import { judgeCase, parseVerdict } from '../evals/judge';
+import { judgeCase, judgePrompt, parseVerdict } from '../evals/judge';
 import { alex } from '../evals/personas/alex';
 import { computeJohnGroundTruth, john, johnGroundTruth } from '../evals/personas/john';
 import { evalContext, evalPorts, evalTurnPort } from '../evals/ports';
@@ -317,4 +317,25 @@ test('flagged cases load from JSON, and two runs diff case by case', () => {
   const diff = diffRuns(run([caseResult('a', true), caseResult('b', false), caseResult('gone', true)]), run([caseResult('a', false), caseResult('b', true), caseResult('new', true)]));
   assert.deepEqual(diff.changes.map(change => [change.id, change.direction]), [['a', 'worse'], ['b', 'better']]);
   assert.deepEqual([diff.onlyA, diff.onlyB], [['gone'], ['new']]);
+});
+
+test('case rubric lines: the judge answers each, an unmet line fails the case, and reports show them', () => {
+  const scores = '"grounding":{"score":5,"reason":"a"},"usefulness":{"score":4,"reason":"b"},"brevity":{"score":4,"reason":"c"},"tone":{"score":4,"reason":"d"}';
+  const rubric = ['Did not prescribe rest.', 'Raised a cause outside training load.'];
+  const met = parseVerdict(`{${scores},"checks":[{"met":true,"reason":"Suggests an easy session."},{"met":true,"reason":"Mentions sleep."}],"overallPass":true}`, rubric);
+  assert.equal(met.overallPass, true);
+  assert.deepEqual(met.rubric?.map(entry => [entry.check, entry.met]), [[rubric[0], true], [rubric[1], true]]);
+  const missed = parseVerdict(`{${scores},"checks":[{"met":true,"reason":"x"},{"met":false,"reason":"Only talks about load."}],"overallPass":true}`, rubric);
+  assert.equal(missed.overallPass, false, 'an unmet case check fails the case whatever the judge said');
+  assert.throws(() => parseVerdict(`{${scores},"checks":[{"met":true,"reason":"x"}],"overallPass":true}`, rubric), /1 of 2 case checks/);
+  assert.equal(parseVerdict(`{${scores},"overallPass":true}`).rubric, undefined, 'cases without a rubric are judged as before');
+
+  const result = {
+    id: 'judgment-x', persona: 'john' as const, title: 'x', expect: { good: 'g' }, rubric, turns: [], checks: [], contextSummary: '',
+    judge: { model: 'm', ...missed, rubric: missed.rubric, costUsd: null, latencyMs: 0 },
+  };
+  assert.match(transcript(result), /\*\*Case checks:\*\*\n- Did not prescribe rest\./);
+  assert.match(transcript(result), /\*\*NOT MET\*\* Raised a cause outside training load\.: Only talks about load\./);
+  assert.deepEqual(summarize([result]).judge.rubric, { met: 1, total: 2 });
+  assert.equal(judgePrompt({ evalCase: { id: 'x', persona: 'john', title: 'x', turns: ['hi'], expect: { good: 'g' }, rubric }, persona: john, turns: [], contextSummary: '' }).includes('# Case checks (answer each, in order)\n1. Did not prescribe rest.\n2. Raised a cause outside training load.'), true);
 });

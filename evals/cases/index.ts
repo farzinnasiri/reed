@@ -4,8 +4,9 @@ import { z } from 'zod/v4';
 import type { EvalCase } from '../types';
 import { alexCore } from './alex-core';
 import { johnCore } from './john-core';
+import { judgmentCases } from './judgment';
 
-// Every case: the core sets in code, plus replies flagged in the app and saved as JSON under
+// Every case: the core sets and the judgment set in code, plus replies flagged in the app and saved as JSON under
 // cases/flagged/ (one case per file, same shape minus code-only assertions). A flag pulled from
 // the app arrives without a persona or turns; it becomes a case once someone adds them (with
 // title and expect), and until then it is skipped and counted by pendingFlaggedFiles().
@@ -29,6 +30,7 @@ const flaggedCase = z.object({
   title: z.string().min(1),
   turns: z.array(z.union([z.string().min(1), z.object({ message: z.string().min(1), addedWhileThinking: z.array(z.string().min(1)).min(1) })])).min(1),
   expect: z.object({ good: z.string().min(1), fail: z.string().optional() }),
+  rubric: z.array(z.string().min(1)).optional(),
   now: z.number().optional(),
   agreement: z.object({ push: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), language: z.enum(['clean', 'casual', 'swearing']).optional(), depth: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), warmth: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), checkIns: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(), ownWords: z.string().nullable().optional(), setByPerson: z.boolean().optional() }).optional(),
   reentry: z.enum(['hot', 'warm', 'cold']).optional(),
@@ -72,7 +74,7 @@ export function loadFlaggedCases(dir = FLAGGED_DIR): EvalCase[] {
 }
 
 export function allCases(): EvalCase[] {
-  const cases = [...johnCore, ...alexCore, ...loadFlaggedCases()];
+  const cases = [...johnCore, ...alexCore, ...judgmentCases, ...loadFlaggedCases()];
   const seen = new Set<string>();
   for (const evalCase of cases) {
     if (seen.has(evalCase.id)) throw new Error(`Two cases share the id "${evalCase.id}".`);

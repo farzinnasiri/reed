@@ -34,7 +34,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
   const backend = await loadPersonaBackend(persona, start);
   let context = await evalContext(backend, evalCase, start);
   const contextSummary = [renderPerson(context), renderMoment(context)].join('\n\n');
-  const result: CaseResult = { id: evalCase.id, persona: evalCase.persona, title: evalCase.title, source: evalCase.source, expect: evalCase.expect, turns: [], checks: [], judge: null, contextSummary };
+  const result: CaseResult = { id: evalCase.id, persona: evalCase.persona, title: evalCase.title, source: evalCase.source, expect: evalCase.expect, ...(evalCase.rubric?.length ? { rubric: evalCase.rubric } : {}), turns: [], checks: [], judge: null, contextSummary };
 
   try {
     let now = start;

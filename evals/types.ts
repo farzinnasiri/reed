@@ -76,6 +76,11 @@ export type EvalCase = {
   turns: EvalTurn[];
   /** What good looks like and what fails, in plain words, for the judge and the transcript. */
   expect: { good: string; fail?: string };
+  /**
+   * Behaviour the judge must confirm, one plain line each ("did not prescribe rest"). Every line
+   * must be met for the judge to pass the case. Use it for judgement no pattern can check.
+   */
+  rubric?: string[];
   /** The moment, if not the persona's default. Epoch ms. */
   now?: number;
   agreement?: Partial<CoachingAgreement>;
@@ -128,12 +133,16 @@ export type TokenTotals = { calls: number; input: number; cached: number; output
 export type CheckResult = { name: string; pass: boolean; detail: string };
 
 export type JudgeScore = { score: number; reason: string };
+/** One of the case's rubric lines, as the judge answered it. */
+export type RubricVerdict = { check: string; met: boolean; reason: string };
 export type JudgeResult = {
   model: string;
   grounding: JudgeScore;
   usefulness: JudgeScore;
   brevity: JudgeScore;
   tone: JudgeScore;
+  /** The case's rubric lines, in order. Absent when the case has none, and in runs before 2026-12-10. */
+  rubric?: RubricVerdict[];
   overallPass: boolean;
   costUsd: number | null;
   latencyMs: number;
@@ -173,6 +182,7 @@ export type CaseResult = {
   title: string;
   source?: string;
   expect: EvalCase['expect'];
+  rubric?: string[];
   turns: TurnRecordOut[];
   checks: CheckResult[];
   judge: JudgeResult | null;
@@ -196,7 +206,8 @@ export type RunSummary = {
     errors: number;
     hardChecks: { passed: number; total: number };
     casesPassingHardChecks: number;
-    judge: { scored: number; overallPass: number; grounding: number | null; usefulness: number | null; brevity: number | null; tone: number | null };
+    /** `rubric` counts case rubric lines met; absent in runs before 2026-12-10. */
+    judge: { scored: number; overallPass: number; grounding: number | null; usefulness: number | null; brevity: number | null; tone: number | null; rubric?: { met: number; total: number } };
     latencyMs: { p50: number | null; p95: number | null };
     /** Per-phase latency percentiles. Absent in runs recorded before 2026-12-08. */
     phases?: Record<PhaseName, { p50: number | null; p95: number | null }>;

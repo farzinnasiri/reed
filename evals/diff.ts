@@ -31,6 +31,7 @@ export function diffRuns(a: RunSummary, b: RunSummary) {
   add('cases passing all checks', pct(ta.casesPassingHardChecks, ta.cases), pct(tb.casesPassingHardChecks, tb.cases), 1, '%');
   add('judge overall pass', pct(ta.judge.overallPass, ta.judge.scored), pct(tb.judge.overallPass, tb.judge.scored), 1, '%');
   for (const dimension of ['grounding', 'usefulness', 'brevity', 'tone'] as const) add(`judge ${dimension}`, ta.judge[dimension], tb.judge[dimension]);
+  if (ta.judge.rubric?.total || tb.judge.rubric?.total) add('judge case checks met', ta.judge.rubric ? pct(ta.judge.rubric.met, ta.judge.rubric.total) : null, tb.judge.rubric ? pct(tb.judge.rubric.met, tb.judge.rubric.total) : null, 1, '%');
   add('latency p50 (s)', ta.latencyMs.p50 === null ? null : ta.latencyMs.p50 / 1000, tb.latencyMs.p50 === null ? null : tb.latencyMs.p50 / 1000, 1);
   add('latency p95 (s)', ta.latencyMs.p95 === null ? null : ta.latencyMs.p95 / 1000, tb.latencyMs.p95 === null ? null : tb.latencyMs.p95 / 1000, 1);
   add('engine cost total ($)', ta.costUsd.total, tb.costUsd.total, 4);
