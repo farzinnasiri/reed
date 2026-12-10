@@ -11,7 +11,7 @@ import type { ModelSpec, OpenRouterSettings, ProviderRouting, ReasoningEffort } 
 //
 // A reply runs Fast or Thinking (the person's switch, or the thinker's think_harder in a Fast
 // turn). Fast is the table below. Thinking (`thinkingModelRoles`) runs the thinker and its
-// specialists at high effort and writes with Gemini 4 Neon (REED_VOICE_THINKING_MODEL), with
+// specialists at high effort (a Fast thinker runs at low) and writes with Gemini 4 Neon (REED_VOICE_THINKING_MODEL), with
 // the Fast voice as its backup.
 //
 // Every role reads the same five variables, with its prefix P from ROLE_ENV:
@@ -70,7 +70,9 @@ type RoleDefault = { model: string; effort?: ReasoningEffort; temperature?: numb
 
 const DEFAULTS: Record<ModelRole, RoleDefault> = {
   voice: { model: VOICE_MODEL, effort: 'low', temperature: 0.6 },
-  thinker: { model: DEFAULT_MODEL, effort: 'medium' },
+  // Low keeps a Fast reply to a few quick rounds (15 to 26 s live against 42 to 70 s at medium, with
+  // the same substance). Thinking replies and turns nobody waits on run at THINKING_EFFORT.
+  thinker: { model: DEFAULT_MODEL, effort: 'low' },
   analyst: { model: DEFAULT_MODEL, effort: 'medium', temperature: 0.2 },
   researcher: { model: DEFAULT_MODEL, effort: 'medium', temperature: 0.2 },
   // Reflection writes beliefs and journeys as structured output; it stays on Terra until an eval

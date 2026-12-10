@@ -21,7 +21,7 @@ test('the voice is Gemini 4 Hydrogen at low thinking backed by Neon, the thinker
   assert.equal(FLASH_MODEL, 'deepseek/deepseek-v4.1-flash-1017');
   const expected: Record<string, [string, string]> = {
     voice: [VOICE_MODEL, 'low'],
-    thinker: [DEFAULT_MODEL, 'medium'],
+    thinker: [DEFAULT_MODEL, 'low'],
     analyst: [DEFAULT_MODEL, 'medium'],
     researcher: [DEFAULT_MODEL, 'medium'],
     memory: [DEFAULT_MODEL, 'low'],
@@ -88,7 +88,7 @@ test('Thinking runs the thinker and its specialists at high effort and writes wi
   for (const role of ['thinker', 'analyst', 'researcher'] as const) {
     assert.equal(thinking[role].primary.model, fast[role].primary.model, role);
     assert.equal(thinking[role].primary.reasoningEffort, 'high', role);
-    assert.equal(fast[role].primary.reasoningEffort, 'medium', role);
+    assert.equal(fast[role].primary.reasoningEffort, role === 'thinker' ? 'low' : 'medium', role);
     assert.equal(thinking[role].backup?.openRouter?.model, 'z-ai/glm-5.3-flash', role);
   }
   assert.deepEqual(thinking.voice.primary, { model: THINKING_VOICE_MODEL, reasoningEffort: 'low', temperature: 0.6 });

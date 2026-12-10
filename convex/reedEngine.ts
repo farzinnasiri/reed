@@ -98,6 +98,11 @@ export function loadCoachModels(profileId: Id<'profiles'>): CoachModels {
   return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding, thinking: withSessionAffinity(thinkingModelRoles(), profileId) };
 }
 
+/** For turns nobody is waiting on (background jobs, speaking first): the Thinking thinker, the usual voice. */
+function unhurried(models: CoachModels): CoachModels {
+  return models.thinking ? { ...models, thinker: models.thinking.thinker } : models;
+}
+
 export async function loadPersonMemory(ctx: ActionCtx, profileId: Id<'profiles'>, now = Date.now()): Promise<PersonMemory> {
   return await ctx.runQuery(internal.reedEngineData.loadMemory, { profileId, now });
 }
@@ -382,7 +387,7 @@ export const runJob = internalAction({
         job: { kind: job.kind, title: job.title, brief: job.brief },
         context,
         ports: buildPorts(ctx, job.profileId, now, null),
-        models: loadCoachModels(job.profileId),
+        models: unhurried(loadCoachModels(job.profileId)),
         tracer,
         deadlineAt: now + JOB_BUDGET_MS,
       });
@@ -411,7 +416,7 @@ export async function decideOutreach(ctx: ActionCtx, args: { profileId: Id<'prof
   const tracer = createTracer({ distinctId: args.profileId, properties: { surface: args.surface, ...args.traceProperties } });
   try {
     const { context } = await loadQuietContext(ctx, args.profileId, now);
-    const models = loadCoachModels(args.profileId);
+    const models = unhurried(loadCoachModels(args.profileId));
     const result = await runOutreachTurn({
       surface: args.surface,
       context,

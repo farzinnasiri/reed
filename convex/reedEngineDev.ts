@@ -44,6 +44,6 @@ export const converse = internalAction({
       throw error;
     }
     if (!result) throw new ConvexError('That reply was already handled by another run.');
-    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, thinking: result.thinking, models: result.models ? { ...result.models, escalated: Boolean(result.thinking?.escalatedFor) } : null, kits: result.kits ?? null, timedOut: result.timedOut, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, thinking: result.thinking, models: result.models ? { ...result.models, escalated: Boolean(result.thinking?.escalatedFor) } : null, kits: result.kits ?? null, timedOut: result.timedOut, timings: result.timings ?? null, seconds: Math.round((Date.now() - started) / 100) / 10 };
   },
 });

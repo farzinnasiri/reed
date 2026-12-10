@@ -10,7 +10,7 @@ Set in `reed-engine/models/roles.ts`. Every model goes through **OpenRouter** (s
 | --- | --- | --- | --- |
 | Voice, final reply, Fast (`VOICE`) | `google/gemini-4-hydrogen` | low | `google/gemini-4-neon` (low) |
 | Voice, final reply, Thinking (`REED_VOICE_THINKING_MODEL`) | `google/gemini-4-neon` | low | the Fast voice |
-| Thinker, analyst, researcher (`THINKER`, `ANALYST`, `RESEARCH`) | `openai/gpt-6.1-terra` | medium; high in Thinking | GLM 5.3 Flash |
+| Thinker, analyst, researcher (`THINKER`, `ANALYST`, `RESEARCH`) | `openai/gpt-6.1-terra` | thinker low, specialists medium; all high in Thinking, background jobs and when Reed speaks first | GLM 5.3 Flash |
 | Memory reflection (`MEMORY`) | `openai/gpt-6.1-terra` | low | GLM 5.3 Flash |
 | Journal summary (`SUMMARY`), profile page text (`PROFILE_INSIGHT`) | `deepseek/deepseek-v4.1-flash-1017` | low | GLM 5.3 Flash |
 | Holding line (`HOLDING`) | `deepseek/deepseek-v4.1-flash-1017` | none, latency-sorted hosts | none: a late holding line is not sent |

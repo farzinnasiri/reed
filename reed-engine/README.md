@@ -14,7 +14,7 @@ so the file is bundled into `assets.generated.ts`; a test fails when it's stale)
 person's message(s): everything sent in a 1.5 s burst, answered as one
    │
    ▼
-thinker (LangChain agent, GPT, medium reasoning)
+thinker (LangChain agent, GPT, low reasoning; high in Thinking)
    - reads the moment: time, app state, memory, conversation
    - uses tools: training data, calculate, memory, proposals, UI, background jobs;
      each call carries a core set plus the tool kits the moment calls for (see Tool kits)
@@ -83,7 +83,7 @@ ended; outreach and jobs) run Fast.
 
 | | Fast (default) | Thinking |
 | --- | --- | --- |
-| Thinker, analyst, researcher | Terra, medium | Terra, high (`THINKING_EFFORT`) |
+| Thinker, analyst, researcher | Terra, low (specialists medium) | Terra, high (`THINKING_EFFORT`) |
 | Voice | Gemini 4 Hydrogen, low; backup Neon | Gemini 4 Neon, low; backup Hydrogen |
 | Thinker budget, chat | 14 model calls, 30 tool calls, 150 s | 22, 45, 330 s |
 | Thinker budget, workout | 8, 14, 50 s | 12, 20, 110 s |
