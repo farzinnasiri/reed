@@ -79,6 +79,7 @@ function ProposedCommitment({ commitment }: { commitment: CommitmentRow }) {
       <View style={{ gap: theme.spacing.sm }}>
         <ReedText tone="secondary" variant="body">{commitment.finishLine}</ReedText>
         {details ? <ReedText tone="muted" variant="caption">{details}</ReedText> : null}
+        <Experiment experiment={commitment.experiment} />
         <IfThen text={commitment.woop?.ifThen} />
         {error ? <ReedText accessibilityRole="alert" tone="danger" variant="caption">{error}</ReedText> : null}
         <View style={[styles.actions, { gap: theme.spacing.sm }]}>
@@ -115,6 +116,7 @@ function ActiveCommitment({ commitment }: { commitment: CommitmentRow }) {
         <ReedText tone="muted" variant="caption">
           {[counted ? 'Counts itself from your logs' : null, commitment.reserveSkips === 0 ? null : skipsLeft ? `${skipsLabel(skipsLeft, 'reserve skip')} left` : 'No reserve skips left'].filter(Boolean).join(' · ')}
         </ReedText>
+        <Experiment experiment={commitment.experiment} />
         <IfThen text={commitment.woop?.ifThen} />
         {error ? <ReedText accessibilityRole="alert" tone="danger" variant="caption">{error}</ReedText> : null}
         <View style={[styles.actions, { gap: theme.spacing.sm }]}>
@@ -170,6 +172,20 @@ function CommitmentReceipt({ summary }: { summary: string }) {
   );
 }
 
+/** An experiment: what Reed is testing with it, and what he'll check at the end. */
+function Experiment({ experiment }: { experiment: CommitmentRow['experiment'] }) {
+  const { theme } = useReedTheme();
+  if (!experiment) return null;
+  return (
+    <View style={[styles.experiment, { gap: theme.spacing.xs }]}>
+      <Ionicons color={String(theme.colors.accentInk)} name="flask-outline" size={14} style={styles.experimentIcon} />
+      <ReedText style={[styles.shrink, { color: theme.colors.accentInk }]} variant="caption">
+        {experiment.explanation ? `Tests whether: ${experiment.explanation}. ` : ''}At the end: {experiment.check}
+      </ReedText>
+    </View>
+  );
+}
+
 function IfThen({ text }: { text?: string | null }) {
   return text ? <ReedText tone="muted" variant="caption">{text}</ReedText> : null;
 }
@@ -205,6 +221,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
+  },
+  experiment: {
+    alignItems: 'flex-start',
+    flexDirection: 'row',
+    minWidth: 0,
+  },
+  experimentIcon: {
+    marginTop: 2,
   },
   badge: {
     alignItems: 'center',

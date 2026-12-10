@@ -11,6 +11,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
 import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 import { CommitmentView } from '@/components/reed/widgets/commitment-card';
+import { QuestionsSection } from '@/components/home/questions-section';
 import { GoalSheet, type GoalSheetMode } from '@/components/home/goal-sheet';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
@@ -71,7 +72,8 @@ function confidenceLabel(confidence: Confidence) {
  * The Map (M1.3): a calm view of the person's movement journeys with Reed's one-line belief about
  * each, focus-shift proposals confirmed in one tap, and inline corrections. A journey can track one
  * number ("Bench 100 kg") counted from their logs; their commitments (M3) sit on top, and some count
- * themselves. This is where goals live now. Opens from Home; not a tab.
+ * themselves; then what Reed is figuring out, with his experiments, which they can correct. This is
+ * where goals live now. Opens from Home; not a tab.
  */
 export function MapPageSurface({ onBack }: { onBack: () => void }) {
   const { theme } = useReedTheme();
@@ -223,6 +225,8 @@ export function MapPageSurface({ onBack }: { onBack: () => void }) {
       ) : null}
 
       <CommitmentsSection now={now} onCount={() => setGoalSheet({ kind: 'commitment' })} />
+
+      <QuestionsSection now={now} />
 
       {data === undefined ? (
         <View style={styles.loading}>
