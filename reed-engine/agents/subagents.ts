@@ -18,7 +18,7 @@ import { DEFAULT_MODEL } from '../models/roles';
 export function analystSubagent(data: TrainingDataPort, models: ModelPair, deadlineAt: number, escalation?: Escalation): SubAgent {
   return {
     name: 'analyst',
-    description: 'Digs through the person\'s training data to answer one specific question with numbers, e.g. "how has weekly volume changed since June" or "do they fade in the second half of sessions". Give it the question, the date range and what you want back.',
+    description: 'Answers one question from their training data with numbers, e.g. "do they fade in the second half of sessions since June".',
     systemPrompt: [
       'You analyse one person\'s training data for their coach, Reed. You never talk to the person.',
       'Use the data tools, pull raw rows when the fixed analyses are not enough, and use calculate for every number.',
@@ -34,7 +34,7 @@ export function researcherSubagent(models: ModelPair, deadlineAt: number, escala
   const canSearch = webSearchAvailable();
   return {
     name: 'researcher',
-    description: 'Looks up something Reed doesn\'t know well: a sport\'s skill progressions, what research says about a training question, how a technique works. Give it the exact question, written as a general training question without personal details.',
+    description: 'Looks up what you don\'t know well: a sport\'s progressions, what research says, how a technique works. Ask a general training question, no personal details.',
     systemPrompt: [
       'You research training questions for a coach, Reed. You never talk to the person.',
       canSearch

@@ -44,7 +44,7 @@ export function memoryTools(record: TurnRecord, memory?: MemoryPort) {
     return `Will save ${kept.map(note => `"${note.key}"`).join(', ') || 'nothing'} with your reply.${dropped ? ` ${dropped} not kept: at most ${MAX_NOTES_PER_TURN} notes per turn.` : ''}`;
   }, {
     name: 'remember',
-    description: 'Save or update what would change how you coach them next time: a fact, a preference, how they like to be coached beyond their settings (coaching_style), a pattern you noticed (observation), a promise (commitment, with due), an injury or health issue (health). Never small talk.',
+    description: 'Save or update what would change how you coach them next time, never small talk: a fact, a preference, how they like to be coached beyond their settings (coaching_style), a pattern (observation), a promise (commitment, with due), an injury or illness (health).',
     schema: z.object({ notes: z.array(noteSchema).min(1).max(MAX_NOTES_PER_TURN) }),
   });
 
@@ -86,7 +86,7 @@ export function contextTool(record: TurnRecord) {
     return 'Your scratchpad will be updated with your reply.';
   }, {
     name: 'update_context',
-    description: 'Your scratchpad for a topic that runs over several messages: the topic, what is settled (at most 6), what is still to ask (at most 3). You see it each turn; a list you pass replaces the current one. topicChanged: true clears it and its mounted skills when the subject shifts. Not memory (use remember). Skip for one-off questions.',
+    description: 'Your scratchpad for a topic that runs over several messages: what is settled (keeps 6) and still to ask (keeps 3). A list you pass replaces the current one. topicChanged: true clears it and its mounted skills. Not memory. Skip for one-off questions.',
     schema: z.object({
       topic: z.string().max(200).nullable().optional(),
       topicChanged: z.boolean().optional(),

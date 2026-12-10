@@ -114,11 +114,11 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'Attached the workout summary card.';
   }, {
     name: 'show_widget',
-    description: 'Attach an app card under your reply (opens a manual flow, logs nothing): a past workout summary, a weigh-in entry, quick-log presets, or their Map when the reply is about journeys or focus.',
+    description: 'Attach an app card under your reply (opens a manual flow, logs nothing): a past workout, a weigh-in entry, quick-log presets, or their Map when the reply is about journeys or focus.',
     schema: z.object({
       kind: z.enum(['session_summary', 'weigh_in', 'quick_log', 'map']),
-      sessionId: z.string().optional().describe('session_summary: a recent ended session id from the context'),
-      presetKeys: z.array(z.string()).optional().describe('quick_log: preset keys from the context'),
+      sessionId: z.string().optional().describe('session_summary: an id from the context'),
+      presetKeys: z.array(z.string()).optional().describe('quick_log: keys from the context'),
     }),
   });
 
@@ -129,16 +129,16 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'A probe card will appear under your reply. Say in a sentence what you cannot see and why this settles it; do not repeat the card.';
   }, {
     name: 'ask_probe',
-    description: 'Ask, as a card under your reply, for the cheapest evidence that would change your recommendation when logs cannot settle it: camera_markup (a photo they mark up), quick_test (a hold, max reps or one number), choices (a few taps), screenshot_import (numbers from another app), map_link (which journey leads). One per reply; replaces any other card.',
+    description: 'A card asking for the cheapest evidence that would change your call when logs can\'t settle it: camera_markup (a photo they mark up), quick_test (a hold, max reps or one number), choices (a few taps), screenshot_import (numbers from another app), map_link (which journey leads). One per reply; replaces any other card.',
     schema: z.object({
       kind: z.enum(['camera_markup', 'quick_test', 'choices', 'screenshot_import', 'map_link']),
-      prompt: z.string().min(3).max(180).describe('The card\'s instruction in your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),
+      prompt: z.string().min(3).max(180).describe('In your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),
       why: z.string().max(200).optional(),
-      options: z.array(z.string().min(1).max(48)).min(2).max(5).optional().describe('choices: 2-5 options in their words'),
+      options: z.array(z.string().min(1).max(48)).min(2).max(5).optional().describe('choices: in their words'),
       testSpec: z.object({
         mode: z.enum(['timed_hold', 'max_reps', 'number']),
         label: z.string().min(2).max(48).describe('e.g. "Hollow body hold"'),
-        unit: z.string().max(16).optional().describe('e.g. "reps", "kg"'),
+        unit: z.string().max(16).optional(),
       }).optional().describe('quick_test only'),
     }),
   });
@@ -150,7 +150,7 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return `Suggested replies set: ${clean.join(' | ')}`;
   }, {
     name: 'suggest_replies',
-    description: 'Offer 1-3 replies they are likely to send next, under 24 characters each, in their voice. Skip when there is no obvious next message.',
+    description: 'Up to 3 replies they are likely to send next, under 24 characters, in their voice. Skip when there is no obvious next message.',
     schema: z.object({ replies: z.array(z.string()) }),
   });
 
@@ -162,7 +162,7 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'Reaction set.';
   }, {
     name: 'react',
-    description: `React to their message with one emoji on a real moment (an achievement, a joke, a setback). Most need none. One of ${MESSAGE_REACTIONS.join(' ')}.`,
+    description: `React to their message on a real moment (an achievement, a joke, a setback). Most need none. One of ${MESSAGE_REACTIONS.join(' ')}.`,
     schema: z.object({ emoji: z.string() }),
   });
 
@@ -173,11 +173,11 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'A suggestion card will appear under your reply.';
   }, {
     name: 'suggest_coaching_change',
-    description: 'Suggest a change to how they asked to be coached (push 0-3, language clean/casual/swearing, depth 0-2, warmth 0-2, checkIns 0-2) when their messages clearly show they want something different. They accept it.',
+    description: 'Suggest changing how they asked to be coached when their messages clearly show they want something different; they accept it. push 0-3, language clean/casual/swearing, depth 0-2, warmth 0-2, checkIns 0-2.',
     schema: z.object({
       setting: z.enum(['push', 'language', 'depth', 'warmth', 'checkIns']),
       value: z.union([z.number().int(), z.string()]),
-      why: z.string().max(160).describe('What you noticed, one sentence in your voice'),
+      why: z.string().max(160).describe('What you noticed, in your voice'),
     }),
   });
 
@@ -242,15 +242,15 @@ export function commitmentTool(record: TurnRecord, context: Pick<TurnContext, 'n
     return 'A commitment card will appear under your reply. Say in a sentence why this one and this size; do not repeat the card.';
   }, {
     name: 'propose_commitment',
-    description: `Propose one bounded commitment or challenge as a card they accept with a tap: finish line, small dose, dates (at most ${MAX_COMMITMENT_DAYS} days, inclusive), reserve skips (default 2). Only once they want it and you have the shape (commitments-and-challenges skill). At most ${MAX_ACTIVE_COMMITMENTS} run at once. Replaces any other card. woop* fields are their WOOP in their words.`,
+    description: `One bounded commitment or challenge as a card they accept with a tap: a finish line, a small dose, at most ${MAX_COMMITMENT_DAYS} days (inclusive). Only once they want it and you have its shape (commitments-and-challenges skill). Replaces any other card. woop*: their WOOP in their words.`,
     schema: z.object({
       title: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.title).describe('e.g. "Handstand block"'),
       finishLine: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.finishLine).describe('e.g. "8 handstand sessions before the trip"'),
       dose: z.string().min(2).max(COMMITMENT_TEXT_LIMITS.dose).describe('e.g. "10 minutes of wall holds"'),
       startsOn: z.string(),
       endsOn: z.string(),
-      targetCount: z.number().int().min(1).max(MAX_TARGET_COUNT).optional().describe('Doses that mark the finish line, when it is a count'),
-      reserveSkips: z.number().int().min(0).max(MAX_RESERVE_SKIPS).optional(),
+      targetCount: z.number().int().min(1).max(MAX_TARGET_COUNT).optional().describe('When the finish line is a count of doses'),
+      reserveSkips: z.number().int().min(0).max(MAX_RESERVE_SKIPS).optional().describe('Default 2'),
       woopWish: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
       woopOutcome: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),
       woopObstacle: z.string().max(COMMITMENT_TEXT_LIMITS.woop).optional(),

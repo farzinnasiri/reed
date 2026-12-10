@@ -50,7 +50,7 @@ export function dataTools(data: TrainingDataPort) {
     }),
     tool(input => safely(() => data.listSets({ range: { from: input.from, to: input.to }, exercise: input.exercise, includeWarmups: input.includeWarmups ?? false, limit: input.limit ?? 100, cursor: input.cursor })), {
       name: 'list_sets',
-      description: 'Raw logged sets, oldest first, optionally for one exercise, for your own analysis when analyze_training does not answer it. Keep paging while nextCursor is not null.',
+      description: 'Raw logged sets, oldest first, optionally for one exercise, when analyze_training doesn\'t answer it. Keep paging while nextCursor is not null.',
       schema: z.object({
         ...range,
         exercise: z.string().optional(),
@@ -62,10 +62,10 @@ export function dataTools(data: TrainingDataPort) {
     tool(input => safely(() => data.analyze({ metric: input.metric, range: { from: input.from, to: input.to }, exercise: input.exercise })), {
       name: 'analyze_training',
       description: [
-        'Analyses computed in code over a period (long periods are read newest first; the result says where it stopped).',
-        'weekly_load: sessions, sets, hard sets, minutes per week. session_times: when sessions start and how regular.',
-        'intensity_by_set_order: how load and effort change from first to last sets of each exercise.',
-        'exercise_frequency. consistency: active days per week, gaps, streaks. personal_records: bests and when.',
+        'Computed over a period (long ones are read newest first; the result says where it stopped).',
+        'weekly_load: sessions, sets, hard sets, minutes per week. session_times: start times, regularity.',
+        'intensity_by_set_order: load and effort from first to last sets.',
+        'exercise_frequency. consistency: active days a week, gaps, streaks. personal_records: bests and when.',
       ].join(' '),
       schema: z.object({
         metric: z.enum(['weekly_load', 'session_times', 'intensity_by_set_order', 'exercise_frequency', 'consistency', 'personal_records']),
@@ -85,7 +85,7 @@ export function dataTools(data: TrainingDataPort) {
     }),
     tool(input => safely(() => data.goals(input.status ?? 'active')), {
       name: 'training_goals',
-      description: 'What they are working toward, counted from their logs: journey numbers and self-counting commitments, with progress.',
+      description: 'What they are working toward (journey numbers, commitments), with progress counted from their logs.',
       schema: z.object({ status: z.enum(['all', 'active', 'completed', 'missed', 'archived']).optional() }),
     }),
     tool(input => safely(() => data.searchExercises(input.query, input.limit ?? 8)), {

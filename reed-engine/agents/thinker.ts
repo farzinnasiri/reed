@@ -218,9 +218,7 @@ function steerMiddleware(steer: Steer) {
 
 export function subagentMiddleware(model: BaseChatModel, subagents: SubAgent[]) {
   const taskDescription = [
-    'Hand one focused piece of work to a specialist and get its report back. The person never sees the report; use it in your brief.',
-    'Each specialist starts with nothing but what you write, so give it the exact question, the dates and what you want back. Independent tasks can run at the same time.',
-    'Specialists:',
+    'Hand one focused question to a specialist. It starts with only what you write (the exact question, dates, what you want back) and reports to you, never to them. Independent tasks can run at once.',
     ...subagents.map(agent => `- ${agent.name}: ${agent.description}`),
   ].join('\n');
   return createSubAgentMiddleware({ defaultModel: model, defaultTools: [], subagents, generalPurposeAgent: false, taskDescription });
