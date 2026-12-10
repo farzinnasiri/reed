@@ -282,6 +282,8 @@ export type TurnResult = {
   thinking?: { mode: ReplyMode; escalatedFor: string | null };
   /** Replies to the person only: which models answered the thinker and voice, for dev checks. */
   models?: ModelsUsed;
+  /** Replies to the person only: the tool kits the first call carried, and those loaded mid-turn (agents/tool-kits.ts). */
+  kits?: { start: string[]; loaded: string[] };
 };
 
 /** Which models actually answered a turn's thinker and voice calls, and whether a backup stepped in. */

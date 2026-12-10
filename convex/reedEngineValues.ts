@@ -26,6 +26,8 @@ export const noteDraftValidator = v.object({
 export const activeContextValidator = v.object({
   topic: v.union(v.string(), v.null()),
   mountedSkills: v.array(v.object({ name: v.string(), turnsLeft: v.number() })),
+  // Tool kits used lately (reed-engine/agents/tool-kits.ts). Optional: older scratchpads have none.
+  kits: v.optional(v.array(v.object({ name: v.string(), turnsLeft: v.number() }))),
   established: v.array(v.string()),
   openQuestions: v.array(v.string()),
   updatedAt: v.number(),

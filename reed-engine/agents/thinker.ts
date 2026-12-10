@@ -11,6 +11,7 @@ import type { EngineTracer } from '../tracing/tracer';
 import { escalationMiddleware, type Escalation, type EscalationRole } from './escalation';
 import { REED_SKILLS, readSkillTool, skillsIndex } from './skills';
 import { toolGuardMiddleware } from './tool-guard';
+import { loadToolsTool, toolKitMiddleware, type ToolKits } from './tool-kits';
 
 // The thinking loop: an agent with Reed's tools and skills, and specialists it can delegate to
 // through Deep Agents' `task` tool. It gathers what it needs, records what it wants to change,
@@ -64,6 +65,8 @@ type ThinkArgs = {
   steer?: Steer;
   /** A Fast turn that may escalate: then the loop switches to the Thinking model, limits and deadline. */
   escalation?: Escalation;
+  /** Which situational tools each model call carries (agents/tool-kits.ts). Without it, every tool, every call. */
+  kits?: ToolKits;
 };
 
 /**
@@ -149,11 +152,12 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
   const agent = createAgent({
     name: args.name,
     model,
-    tools: thinkingTools(args.tools, args.onReadSkill, args.openSkills),
+    tools: [...thinkingTools(args.tools, args.onReadSkill, args.openSkills), ...(args.kits ? [loadToolsTool(args.kits)] : [])],
     systemPrompt: composeSystemPrompt(args.systemPrompt, args.person),
     middleware: [
       ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery, args.escalation && { state: args.escalation, role: 'thinker' }),
       toolGuardMiddleware(args.onToolStart),
+      ...(args.kits ? [toolKitMiddleware(args.kits)] : []),
       ...(args.steer ? [steerMiddleware(args.steer)] : []),
       ...(subagents.length ? [subagentMiddleware(model, subagents)] : []),
     ],

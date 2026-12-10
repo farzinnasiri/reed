@@ -2,7 +2,8 @@ import type { SkillDoc } from './agents/skills';
 
 // What Reed is in the middle of with the person, carried across a few turns of one conversation:
 // the topic, the skills that topic needed (kept mounted so the thinker doesn't reopen them every
-// turn), what is settled and what is still to ask. Memory and the journal hold long-term facts;
+// turn), the tool kits it used (kept loaded the same way, agents/tool-kits.ts), what is settled
+// and what is still to ask. Memory and the journal hold long-term facts;
 // this is the short-lived scratchpad. It decays on its own: skills drop after a few turns without
 // being reopened, everything resets when the topic changes, and a long silence wipes it.
 
@@ -11,6 +12,8 @@ export type MountedSkill = { name: string; turnsLeft: number };
 export type ActiveContext = {
   topic: string | null;
   mountedSkills: MountedSkill[];
+  /** Tool kits used lately, loaded on the next turns' first call. Absent on scratchpads saved before kits. */
+  kits?: MountedSkill[];
   established: string[];
   openQuestions: string[];
   updatedAt: number;
@@ -26,6 +29,8 @@ export type ActiveContextUpdate = {
 };
 
 export const SKILL_MOUNT_TURNS = 3;
+/** Turns a used tool kit stays loaded, as a skill stays mounted. */
+export const KIT_STICKY_TURNS = 3;
 export const MAX_MOUNTED_SKILLS = 3;
 export const MAX_ESTABLISHED = 6;
 export const MAX_OPEN_QUESTIONS = 3;
@@ -34,10 +39,10 @@ export const MAX_TOPIC_CHARS = 80;
 /** After this long without a turn, the conversation starts fresh. */
 export const ACTIVE_CONTEXT_TTL_MS = 48 * 60 * 60 * 1000;
 
-const EMPTY: Omit<ActiveContext, 'updatedAt'> = { topic: null, mountedSkills: [], established: [], openQuestions: [] };
+const EMPTY: Omit<ActiveContext, 'updatedAt'> = { topic: null, mountedSkills: [], kits: [], established: [], openQuestions: [] };
 
 export function isActiveContextEmpty(context: ActiveContext | null | undefined) {
-  return !context || (!context.topic && !context.mountedSkills.length && !context.established.length && !context.openQuestions.length);
+  return !context || (!context.topic && !context.mountedSkills.length && !context.kits?.length && !context.established.length && !context.openQuestions.length);
 }
 
 function isStale(context: ActiveContext, now: number) {
@@ -66,9 +71,9 @@ function bullets(items: readonly string[], max: number) {
 /** The context after one turn: decay, the skills read this turn, and what the thinker wrote down. */
 export function advanceActiveContext(
   previous: ActiveContext | null | undefined,
-  args: { readSkills: readonly string[]; update?: ActiveContextUpdate | null; validSkillNames?: ReadonlySet<string>; now: number },
+  args: { readSkills: readonly string[]; usedKits?: readonly string[]; update?: ActiveContextUpdate | null; validSkillNames?: ReadonlySet<string>; validKitNames?: ReadonlySet<string>; now: number },
 ): ActiveContext {
-  const { update, validSkillNames, now } = args;
+  const { update, validSkillNames, validKitNames, now } = args;
   const prior = previous && !isStale(previous, now) ? previous : { ...EMPTY, updatedAt: now };
   const valid = (name: string) => !validSkillNames || validSkillNames.has(name);
   const changed = update?.topicChanged === true;
@@ -86,12 +91,27 @@ export function advanceActiveContext(
     ...carried.filter(skill => !readNow.includes(skill.name)),
   ].slice(0, MAX_MOUNTED_SKILLS);
 
+  // Kits decay like skills; a topic change clears them too.
+  const usedNow = [...new Set(args.usedKits ?? [])].filter(name => !validKitNames || validKitNames.has(name));
+  const keptKits = changed
+    ? []
+    : (prior.kits ?? [])
+      .map(kit => ({ name: kit.name, turnsLeft: kit.turnsLeft - 1 }))
+      .filter(kit => kit.turnsLeft > 0 && !usedNow.includes(kit.name) && (!validKitNames || validKitNames.has(kit.name)));
+  const kits = [...usedNow.map(name => ({ name, turnsLeft: KIT_STICKY_TURNS })), ...keptKits];
+
   const topicSource = update?.topic !== undefined ? update.topic : changed ? null : prior.topic;
   const topic = topicSource ? clip(topicSource, MAX_TOPIC_CHARS) || null : null;
   const established = bullets(update?.established ?? (changed ? [] : prior.established), MAX_ESTABLISHED);
   const openQuestions = bullets(update?.openQuestions ?? (changed ? [] : prior.openQuestions), MAX_OPEN_QUESTIONS);
 
-  return { topic, mountedSkills, established, openQuestions, updatedAt: now };
+  return { topic, mountedSkills, ...(kits.length ? { kits } : {}), established, openQuestions, updatedAt: now };
+}
+
+/** The kits still sticky from the last few turns (not stale). */
+export function stickyKitNames(activeContext: ActiveContext | null | undefined, now: number): string[] {
+  if (!activeContext || isStale(activeContext, now)) return [];
+  return (activeContext.kits ?? []).map(kit => kit.name);
 }
 
 /** The skills already open in the thinker's last message (mounted and not stale). */

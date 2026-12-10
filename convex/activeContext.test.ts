@@ -53,3 +53,13 @@ test('a reply without an active context leaves it, and an empty one clears it', 
   await f.reply({ activeContext: { topic: null, mountedSkills: [], established: [], openQuestions: [], updatedAt: 40 } });
   expect((await f.thread())?.activeContext).toBeUndefined();
 });
+
+test('the tool kits Reed used are kept with the scratchpad, and a scratchpad with only kits is not cleared', async () => {
+  const f = await fixture();
+  const withKits = { ...SCRATCHPAD, kits: [{ name: 'planning', turnsLeft: 3 }] };
+  await f.reply({ activeContext: withKits });
+  expect((await f.thread())?.activeContext).toEqual(withKits);
+  const kitsOnly = { topic: null, mountedSkills: [], kits: [{ name: 'planning', turnsLeft: 2 }], established: [], openQuestions: [], updatedAt: 50 };
+  await f.reply({ activeContext: kitsOnly });
+  expect((await f.thread())?.activeContext).toEqual(kitsOnly);
+});

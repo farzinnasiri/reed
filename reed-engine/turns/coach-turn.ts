@@ -5,8 +5,9 @@ import { cleanReply, enforceWordBudget, speak, splitBubbles, WORD_BUDGET } from 
 import { ReplyProgress } from './reply-progress';
 import type { EnginePorts, RecoveryListener, TurnPort } from '../core/ports';
 import type { ReplyMode, TurnContext, TurnResult } from '../core/types';
-import { advanceActiveContext, isActiveContextEmpty, openSkillNames } from '../active-context';
+import { advanceActiveContext, isActiveContextEmpty, openSkillNames, stickyKitNames } from '../active-context';
 import { routeSkill } from '../agents/skill-route';
+import { KITS, kitsForTurn } from '../agents/tool-kits';
 import { REED_SKILLS } from '../agents/skills';
 import type { ModelPair } from '../models/resilience';
 import { renderMoment, renderPerson, withMoment } from '../prompts/context';
@@ -69,7 +70,10 @@ export function defaultCoachMode(env: Record<string, string | undefined> = proce
   return env.REED_ENGINE_MODE === 'single' ? 'single' : 'split';
 }
 
-/** The tools a reply's thinking gets on each surface. Shared with the prompt audit (evals/prompt-audit.ts). */
+/**
+ * Every tool a reply's thinking can use on each surface. Each model call carries only the core
+ * and the loaded kits (agents/tool-kits.ts). Shared with the prompt audit (evals/prompt-audit.ts).
+ */
 export function coachTools(args: { surface: CoachSurface; context: TurnContext; ports: EnginePorts; record: TurnRecord; reactionAllowed: boolean; escalation?: Escalation | null }) {
   const { surface, context, ports, record } = args;
   const inWorkout = surface === 'workout';
@@ -135,6 +139,9 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   const routedDocs = REED_SKILLS.filter(skill => skill.name === routedSkill);
   const openSkills = new Set([...mounted, ...routedDocs.map(skill => skill.name)]);
   const lastMessage = withMoment(context, input.message, 'Their message', routedDocs);
+  // The situational tools the first call carries, chosen here in code; the rest load with load_tools.
+  const lastReply = context.recentMessages.findLast(item => item.role === 'assistant')?.content ?? null;
+  const kits = kitsForTurn({ surface, message: input.message, lastReply, hasImages: context.images.length > 0, openSkills, sticky: stickyKitNames(context.activeContext, context.now) });
   progress.startHoldingTimer({ message: () => progress.withAdded(input.message), language: context.agreement.language, models: input.models.holding, tracer: input.tracer });
   const steer = progress.steer();
   // Everything the voice needs once thinking is over: their messages, and the holding line if one went out.
@@ -170,6 +177,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       openSkills,
       onToolStart: progress.onToolStart,
       steer,
+      kits,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -220,6 +228,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       openSkills,
       onToolStart: progress.onToolStart,
       steer,
+      kits,
     });
     toolCalls = thought.toolCalls;
     timedOut = thought.timedOut;
@@ -249,8 +258,10 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   // something to clear, so a quiet turn on an empty thread writes nothing.
   const activeContext = advanceActiveContext(context.activeContext, {
     readSkills,
+    usedKits: [...kits.used],
     update: record.effects.activeContextUpdate,
     validSkillNames: new Set(REED_SKILLS.map(skill => skill.name)),
+    validKitNames: new Set(Object.keys(KITS)),
     now: context.now,
   });
   if (!isActiveContextEmpty(activeContext) || context.activeContext) record.effects.activeContext = activeContext;
@@ -297,10 +308,13 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     jobs: record.effects.jobs.length,
     activities: record.effects.activities?.length ?? 0,
     routed_skill: routedSkill,
+    kits_start: kits.start.join(','),
+    kits_loaded: kits.loadedMidTurn.join(','),
     bubbles: bubbles.length,
     holding_line: Boolean(progress.holdingLine),
     added_messages: progress.added.length,
     mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
+    sticky_kits: (activeContext.kits ?? []).map(kit => kit.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
   const thinking = { mode: replyMode, escalatedFor: escalation?.reason ?? null };
@@ -309,7 +323,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     thinker: [models.thinker.primary.model, ...(escalation?.escalated ? [thinkingModels.thinker.primary.model] : [])],
     voice: [...(mode === 'single' ? [models.voice.primary.model] : []), voiceModels().primary.model],
   });
-  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy };
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy, kits: { start: [...kits.start], loaded: [...kits.loadedMidTurn] } };
 }
 
 /**
