@@ -11,7 +11,7 @@ import type {
 } from './workout-surface.types';
 import { styles } from './workout-session-insights.styles';
 import { RecapVisuals } from './recap-visuals';
-import { formatCompactDuration } from './session-time-format';
+import { formatCompactDuration, formatRestDuration } from './session-time-format';
 
 export type SessionInsightsValue = {
   fullInsights: LiveSessionFullInsights;
@@ -104,7 +104,7 @@ export function SessionInsights({
     [
       'Average rest',
       summary.recovery.averageRestSeconds !== null
-        ? formatCompactDuration(summary.recovery.averageRestSeconds)
+        ? formatRestDuration(summary.recovery.averageRestSeconds)
         : null,
     ],
     [
@@ -116,7 +116,7 @@ export function SessionInsights({
     [
       'Longest rest',
       fullInsights.recoveryAnalysis.longestRestSeconds !== null
-        ? formatCompactDuration(
+        ? formatRestDuration(
             fullInsights.recoveryAnalysis.longestRestSeconds,
           )
         : null,
@@ -124,7 +124,7 @@ export function SessionInsights({
     [
       'Shortest rest',
       fullInsights.recoveryAnalysis.shortestRestSeconds !== null
-        ? formatCompactDuration(
+        ? formatRestDuration(
             fullInsights.recoveryAnalysis.shortestRestSeconds,
           )
         : null,

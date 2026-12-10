@@ -94,7 +94,8 @@ const rules: RecordRule[] = [
     calculate: activity => {
       // Loaded and assisted work already has heaviest-load, estimated 1RM, and set-volume records.
       // Derived bodyweight is not external load, so an unassisted pull-up can still hold a rep record.
-      if (hasExternalLoad(activity)) return null;
+      // A weighted lift logged at 0 kg is a missing weight, not a rep record.
+      if (hasExternalLoad(activity) || activity.recipeKey === 'standard_load' || activity.recipeKey === 'unilateral_load_pair') return null;
       const reps = getReps(activity.metrics);
       if (reps <= 0) return null;
       return buildCandidate(activity, 'rep_best', 'Rep best', reps, 'reps', `${formatInteger(reps)} reps`, `${formatInteger(reps)} reps`);
@@ -202,7 +203,9 @@ export function detectSessionRecords(input: { historicalActivities: ActivityReco
   for (const record of sessionRecords) {
     const previous = historicalByKey.get(getRecordKey(record.exerciseCatalogId, record.kind));
     const rule = getRule(record.kind);
-    if (!previous || (record.value !== previous.value && compareRecords(record, previous, rule) > 0)) {
+    // The first time someone does an exercise sets the mark; it does not beat one.
+    if (!previous) continue;
+    if (record.value !== previous.value && compareRecords(record, previous, rule) > 0) {
       records.push(record);
       continue;
     }
@@ -303,8 +306,10 @@ function formatInteger(value: number) {
 
 function formatDuration(seconds: number) {
   const rounded = Math.round(seconds);
-  const minutes = Math.floor(rounded / 60);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor(rounded / 60) % 60;
   const remainingSeconds = rounded % 60;
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
   if (minutes === 0) return `${remainingSeconds}s`;
   return `${minutes}:${String(remainingSeconds).padStart(2, '0')}`;
 }

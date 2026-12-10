@@ -585,8 +585,8 @@ function buildPerformance(historicalEntries: HistoricalPerformanceEntry[], enric
     } satisfies ActivityRecordInput)),
   });
 
-  const currentBest = new Map<string, { exerciseName: string; score: number }>();
-  const topSets: TopSet[] = [];
+  // One set per exercise: its best.
+  const topSets = new Map<string, TopSet>();
   for (const setEntry of enrichedSets) {
     const score = getComparisonScalarForRecipe(
       setEntry.log.recipeKey,
@@ -599,25 +599,21 @@ function buildPerformance(historicalEntries: HistoricalPerformanceEntry[], enric
       },
     );
     if (score > 0) {
-      const current = currentBest.get(setEntry.exercise.exerciseCatalogId);
+      const current = topSets.get(setEntry.exercise.exerciseCatalogId);
       if (!current || score > current.score) {
-        currentBest.set(setEntry.exercise.exerciseCatalogId, {
+        topSets.set(setEntry.exercise.exerciseCatalogId, {
           exerciseName: setEntry.exercise.exerciseName,
           score,
+          summary: summarizeMetrics(setEntry.log.recipeKey, setEntry.log.metrics),
         });
       }
-      topSets.push({
-        exerciseName: setEntry.exercise.exerciseName,
-        score,
-        summary: summarizeMetrics(setEntry.log.recipeKey, setEntry.log.metrics),
-      });
     }
   }
 
   return {
     nearPrExercises: uniqueSorted(sessionRecordResult.nearRecords.map(record => record.exerciseName)),
     prExercises: uniqueSorted(sessionRecordResult.records.map(record => record.exerciseName)),
-    topSets: topSets.sort((left, right) => right.score - left.score).slice(0, 3),
+    topSets: [...topSets.values()].sort((left, right) => right.score - left.score).slice(0, 3),
   };
 }
 

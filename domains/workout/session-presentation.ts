@@ -40,7 +40,8 @@ export function presentSession(
   }
   const areas = [...groups]
     .filter(([id]) => id !== 'other' && id !== 'cardio')
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    // Equal counts keep the order the muscles were worked in, main muscle first.
+    .sort((a, b) => b[1] - a[1])
     .map(([id]) => weeklyMuscleGroupLabels[id]);
   const cardio = logged.filter((exercise) => exercise.isCardio).length;
   const upper = ['chest', 'back', 'shoulders', 'arms'].some((id) =>
