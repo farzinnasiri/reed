@@ -78,7 +78,7 @@ export function backgroundTools(actions: ActionsPort, record: TurnRecord) {
     return 'It starts as soon as your reply is sent, and you will post the result in the chat when it is done.';
   }), {
     name: 'start_background_job',
-    description: 'Hand off long work and reply now: a deep look through months of history (analysis) or something you do not know well (research). The result is posted to the chat within minutes; tell them you will get back to them.',
+    description: 'Hand off long work and reply now: a deep look through months of history (analysis) or something you do not know well (research). Not when a data tool already said it covers their whole history. The result is posted to the chat within minutes; tell them you will get back to them.',
     schema: z.object({
       kind: z.enum(['analysis', 'research']),
       title: z.string().max(80),

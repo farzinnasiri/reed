@@ -157,7 +157,9 @@ test('when the logs cannot settle it, Reed asks for one probe; it is saved with 
   assert.deepEqual(result.effects.probe, { kind: 'quick_test', prompt: 'Hold a hollow body as long as you can.', why: 'Tells core from shoulders.', testSpec: { mode: 'timed_hold', label: 'Hollow hold' } });
   assert.deepEqual(result.presentation.widget, { kind: 'probe' });
   assert.match(textOf(voice.seen[0].at(-1)!.content), /A card asking them: "Hold a hollow body/);
-  assert.match(system0(thinker), /ask_probe/);
+  // When to probe lives in the soul and the tool's own description, not in the work rules.
+  assert.ok(thinker.boundTools[0].includes('ask_probe'));
+  assert.match(system0(thinker), /cheapest evidence/);
 });
 
 test('a probe without what its kind needs is refused, and a later card replaces it', async () => {

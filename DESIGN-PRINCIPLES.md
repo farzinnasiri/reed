@@ -71,7 +71,23 @@ Every screen must earn its existence.
 
 ## Principles
 
-### 1. Clarity first
+### 1. Build capability, not dependence
+
+Reed should leave people more able to train on their own, not more reliant on Reed.
+
+It does three jobs:
+
+- **Enable:** make the next action easier (a ready session, a small first step, one tap to log).
+- **Develop:** help them understand why, so their own judgment about training gets better over time.
+- **Support:** feedback, structure and accountability when they need it.
+
+Support is scaffolding. Add it when someone is struggling, then let it fade as they get capable: fewer check-ins, more of their own calls, a habit that becomes theirs.
+
+Pushing hard and easing off both follow the person and the moment. Some days the right coaching is "five push-ups today, no excuses"; some days it is "just walk". Neither is the default.
+
+---
+
+### 2. Clarity first
 
 The user should understand what to do almost immediately.
 
@@ -87,7 +103,7 @@ obvious stations, obvious tools, obvious next move.
 
 ---
 
-### 2. The workout is the product
+### 3. The workout is the product
 
 Do not design around features.  
 Design around the live training loop.
@@ -108,7 +124,7 @@ When in doubt, improve the session screen, the logging flow, the plan-following 
 
 ---
 
-### 3. Remove before adding
+### 4. Remove before adding
 
 Default move: cut.
 
@@ -125,7 +141,7 @@ Protect the app from “useful” clutter.
 
 ---
 
-### 4. Strong hierarchy over equal-weight noise
+### 5. Strong hierarchy over equal-weight noise
 
 Everything cannot shout.
 
@@ -144,7 +160,7 @@ Good hierarchy reduces cognitive fatigue.
 
 ---
 
-### 5. Design for interrupted attention
+### 6. Design for interrupted attention
 
 The user may be:
 
@@ -172,7 +188,7 @@ Reed should work when the user is not in a perfect “app usage mode.”
 
 ---
 
-### 6. Speed is a feature
+### 7. Speed is a feature
 
 Perceived speed matters as much as visual polish.
 
@@ -193,7 +209,7 @@ Rhythm matters in training.
 
 ---
 
-### 7. Motion serves understanding
+### 8. Motion serves understanding
 
 Motion should communicate state change, spatial relationship, and feedback.  
 Motion should never exist to show off.
@@ -212,7 +228,7 @@ Current platform guidance continues to emphasize motion as feedback and continui
 
 ---
 
-### 8. Trend awareness, trend restraint
+### 9. Trend awareness, trend restraint
 
 Know the visual language of the moment. Do not become its victim.
 
@@ -230,7 +246,7 @@ The app should feel current, but not trend-chasing.
 
 ---
 
-### 9. Personalization should reduce effort, not increase weirdness
+### 10. Personalization should reduce effort, not increase weirdness
 
 Adaptive UI is useful when it helps the user reach the thing they do most.  
 It becomes garbage when it makes the app unpredictable.
@@ -253,7 +269,7 @@ The user trains better when the app becomes more familiar, not more magical.
 
 ---
 
-### 10. Serious products still need feeling
+### 11. Serious products still need feeling
 
 Reed should not be cold.
 
@@ -271,7 +287,7 @@ Emotion comes from control, not decoration.
 
 ---
 
-### 11. Detail is where trust is won
+### 12. Detail is where trust is won
 
 Sweat the invisible stuff.
 
@@ -300,7 +316,7 @@ A great one fixes it before anyone else sees it.
 
 ---
 
-### 12. Accessibility is not a compliance afterthought
+### 13. Accessibility is not a compliance afterthought
 
 Accessible products are usually better products.
 
@@ -320,7 +336,7 @@ small text, weak contrast, tiny controls, and chaotic motion are simply bad trai
 
 ---
 
-### 13. Coach energy, not nag energy
+### 14. Coach energy, not nag energy
 
 The product should feel like a strong training partner.
 
@@ -346,7 +362,7 @@ The app should respect the user’s effort.
 
 ---
 
-### 14. Real metrics beat vanity metrics
+### 15. Real metrics beat vanity metrics
 
 In fitness products, it is easy to show data. It is harder to show useful data.
 
@@ -374,7 +390,7 @@ Avoid dashboards that impress in screenshots and teach nothing.
 
 ---
 
-### 15. Respect training diversity
+### 16. Respect training diversity
 
 Not every session is a barbell session.
 

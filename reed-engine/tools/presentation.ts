@@ -129,7 +129,7 @@ export function presentationTools(record: TurnRecord, context: Pick<TurnContext,
     return 'A probe card will appear under your reply. Say in a sentence what you cannot see and why this settles it; do not repeat the card.';
   }, {
     name: 'ask_probe',
-    description: 'Ask, as a card under your reply, for the cheapest evidence that would change your recommendation when logs cannot settle it. One per reply; replaces any other card.',
+    description: 'Ask, as a card under your reply, for the cheapest evidence that would change your recommendation when logs cannot settle it: camera_markup (a photo they mark up), quick_test (a hold, max reps or one number), choices (a few taps), screenshot_import (numbers from another app), map_link (which journey leads). One per reply; replaces any other card.',
     schema: z.object({
       kind: z.enum(['camera_markup', 'quick_test', 'choices', 'screenshot_import', 'map_link']),
       prompt: z.string().min(3).max(180).describe('The card\'s instruction in your voice, e.g. "Side-on photo of your handstand: circle where it bends"'),

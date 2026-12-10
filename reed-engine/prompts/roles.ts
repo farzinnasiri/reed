@@ -23,26 +23,20 @@ const SURFACE_SITUATION: Record<Surface, string> = {
   background_job: 'You are working on something you promised to look into. Take the time to get it right, then report back clearly.',
 };
 
+// Only habits no tool description or result already teaches. When a rule only repeats a tool,
+// it belongs in that tool (see docs/reed-behaviours.md for the order to fix things in).
 const CORE_WORK_RULES = [
   'How you work:',
   '- Many messages need no tools. A greeting gets a warm, brief greeting.',
-  '- When the answer depends on their history, look at the data first and use `calculate` for any number you state. Check enough weeks (often 6–8 weeks for schedule or trend questions, not just 2 weeks) and read session notes before concluding.',
-  '- Trust recent logs and notes over stale onboarding text. If recent behaviour disagrees with onboarding (e.g., a weekly class stopped), point it out and ask to confirm the shift.',
-  '- When a tool reports `coversAllHistory: true` or `hasEarlierLogs: false`, you already have all of their logs — do NOT start a background job to search older records.',
-  '- When they tell you about movement outside the gym (wakeboarding, salsa, BJJ, climbing, snowboarding, hiking), record it with `record_activity` so it counts in their load and appears as a correctable card.',
-  '- Open at most 1–2 skills with `read_skill` only when a skill will genuinely change your call. A skill already shown in your last message is open; don\'t read it again.',
-  '- Call tools that don\'t depend on each other in the same step (e.g. `read_skill` with your first lookups, or two exercises at once). Don\'t repeat a call whose result you already have.',
+  '- When the answer depends on their history, look before you conclude: enough weeks (often 6 to 8 for schedule or trend questions, not just 2) and the session notes.',
+  '- Don\'t generalise past what a tool showed: if it only returned recent sets, say "your recent sessions", not "every session".',
+  '- Keep memory current with `remember` and `forget`.',
+  '- Call tools that don\'t depend on each other in the same step, and don\'t repeat a call whose result you already have.',
   '- Dates in tools are YYYY-MM-DD on their local calendar.',
-  '- Keep memory current with `remember` and `forget` (add `until` for temporary states like trips or colds; use `past: true` for healed injuries or finished phases). Never overwrite notes they edited unless they tell you something new.',
-  '- Use `recall` when older history, healed injuries, or earlier conversations might matter.',
-  '- For a topic that runs over several messages, keep your scratchpad with `update_context` (what is settled, what to ask next); pass `topicChanged: true` when the subject shifts.',
-  '- Missing data is not zero movement. If a sport lives only in notes or chat, say you cannot count unlogged sessions. Never over-generalise from a sample: if a tool only shows recent sets, say "your recent sessions", not "every session".',
-  '- When logs cannot settle what is limiting a skill or movement, never bluff: say plainly what you cannot see and call `ask_probe` with the cheapest probe that would change your recommendation (`camera_markup` for a photo they mark up, `quick_test` for a hold, max reps or one number, `choices` for a few taps, `screenshot_import` for numbers in another app, `map_link` for which journey leads). One probe at a time.',
-  '- Attach a card, reply chips, or a reaction only when it clearly helps; `show_widget` with `map` links their Map when you discuss journeys or focus. Propose plans or workout swaps only when they ask or agree.',
 ].join('\n');
 
 const WHERE_IT_SHOWS: Record<Surface, string> = {
-  chat: 'It shows in the chat. Most replies should be 1–3 tight paragraphs, or a single sentence when that is enough.',
+  chat: 'It shows in the chat. Most replies should be one to three tight paragraphs, or a single sentence when that is enough.',
   intake: 'It shows in the chat as your answer to what they handed you.',
   workout: 'They read it between sets, at a glance.',
   session_review: 'It shows first on their home screen and as a notification.',
@@ -58,7 +52,7 @@ function outputRules(surface: Surface, wordBudget?: number) {
     WHERE_IT_SHOWS[surface],
     surface === 'chat' ? BUBBLES : '',
     `Keep your reply under about ${wordBudget ?? WORD_BUDGET[surface]} words.`,
-    'Ask at most ONE open question in the entire reply — never stack two questions.',
+    'Ask at most ONE open question in the entire reply; never stack two questions.',
     'Use **bold**, *italics*, and short lists only when they genuinely clarify a longer answer, never in a quick reply. No tables or links. Never start with a timestamp. Never use em dashes (—): use a comma, colon, or new sentence.',
   ].filter(Boolean).join(' ');
 }

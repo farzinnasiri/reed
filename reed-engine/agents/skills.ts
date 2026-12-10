@@ -44,7 +44,7 @@ export function readSkillTool(skills: Skill[], onRead?: (name: string) => void, 
     return skill ? skill.content : `No skill "${name}". Available: ${skills.map(item => item.name).join(', ')}.`;
   }, {
     name: 'read_skill',
-    description: 'Open one of the skills listed in your instructions and read its full procedure.',
+    description: 'Open one of the skills listed in your instructions and read its full procedure, only when it would change your call (one or two at most).',
     schema: z.object({ name: z.string() }),
   });
 }
