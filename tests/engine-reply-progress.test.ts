@@ -86,11 +86,44 @@ test('no holding line when thinking ends first, or when the server says it is to
 });
 
 test('a holding line that asks, rambles or wraps is not sent', () => {
-  assert.equal(acceptHoldingLine('"give me a sec, checking your runs"'), 'give me a sec, checking your runs');
-  assert.equal(acceptHoldingLine('want me to check your runs?'), null);
-  assert.equal(acceptHoldingLine('one sec\nchecking'), null);
-  assert.equal(acceptHoldingLine('x'.repeat(130)), null);
-  assert.equal(acceptHoldingLine('checking — one sec'), 'checking, one sec');
+  const runs = 'Looking at your outdoor run';
+  assert.equal(acceptHoldingLine('"give me a sec, checking your runs"', runs), 'give me a sec, checking your runs');
+  assert.equal(acceptHoldingLine('want me to check your runs?', runs), null);
+  assert.equal(acceptHoldingLine('one sec\nchecking', runs), null);
+  assert.equal(acceptHoldingLine('x'.repeat(130), runs), null);
+  assert.equal(acceptHoldingLine('checking — one sec', runs), 'checking, one sec');
+});
+
+test('a holding line never names work that is not running', () => {
+  // The live failure: nothing was looking at his setup, so the line was a fiction.
+  assert.equal(acceptHoldingLine('Give me a sec, looking at your squat setup now.', null), null);
+  assert.equal(acceptHoldingLine('Give me a sec, looking at your squat setup now.', 'Looking at your back squat'), null, 'a setup check is not a look at squat history');
+  assert.equal(acceptHoldingLine('pulling up your squat sessions, one sec', 'Thinking it through'), null);
+  assert.equal(acceptHoldingLine('pulling up your squat sessions, one sec', 'Looking at your back squat'), 'pulling up your squat sessions, one sec');
+  assert.equal(acceptHoldingLine('looking at your photo again, one sec', 'Looking at your photo again'), 'looking at your photo again, one sec');
+  assert.equal(acceptHoldingLine('give me a sec to think this one through', null), 'give me a sec to think this one through');
+  assert.equal(acceptHoldingLine('one sec, thinking about your knee', 'Thinking it through'), 'one sec, thinking about your knee');
+});
+
+test('with nothing running, the holding line is told Reed is only thinking, and a lookup claim is dropped', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const model = new OneLine('looking at your squat setup now');
+    const { port: watched, sent } = port();
+    const progress = new ReplyProgress(watched, 'UTC');
+    progress.startHoldingTimer({ message: () => 'Knee hurts at the bottom of my squat', language: 'casual', models: { primary: { model: 'scripted', instance: model } }, tracer: noopTracer() });
+    mock.timers.tick(HOLDING_LINE_AFTER_MS);
+    for (let index = 0; index < 5; index += 1) await flush();
+    await progress.startWriting();
+    await progress.settleHolding();
+    const prompt = model.seen[0].map(message => String(message.content)).join('\n');
+    assert.match(prompt, /thinking it over \(nothing is being looked up\)/);
+    assert.match(prompt, /Never name work that is not happening/);
+    assert.deepEqual(sent, []);
+    assert.equal(progress.holdingLine, null);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('labels name what the running tool is doing, and recording tools keep the last label', () => {
