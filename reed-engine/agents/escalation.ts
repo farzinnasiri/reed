@@ -53,7 +53,7 @@ export function escalationMiddleware(escalation: Escalation, role: EscalationRol
   });
 }
 
-export const THINK_HARDER_DESCRIPTION = 'Give this turn more time and deeper reasoning. Only for real difficulty, where a quick answer would likely be wrong: a decision about pain or injury, a plan over several weeks, evidence that conflicts across their sports, a stall with no clear cause. Never for lookups, greetings or routine questions. Call it first, then do the work.';
+export const THINK_HARDER_DESCRIPTION = 'Give the rest of this turn more time and deeper reasoning. Rarely needed. Look first, and call it only if you then still cannot make a call that matters: evidence that conflicts, a plan over several weeks, or a problem that earlier advice did not fix. Never for lookups, greetings, routine questions, a new niggle, or a vague message (ask about it instead).';
 
 /** Offered only in a Fast turn. Its schema is one short field: tool schemas lead every thinker request. */
 export function thinkHarderTool(escalation: Escalation) {

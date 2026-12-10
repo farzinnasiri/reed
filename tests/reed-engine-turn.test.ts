@@ -534,7 +534,7 @@ test('a Fast turn (the default) thinks on the Fast models, offers think_harder, 
   assert.equal(fast.thinker.seen.length, 1);
   assert.equal(thinking.thinker.seen.length, 0);
   assert.ok(fast.thinker.boundTools[0].includes('think_harder'));
-  assert.match(fast.thinker.descriptions.get('think_harder') ?? '', /Only for real difficulty.*Never for lookups/);
+  assert.match(fast.thinker.descriptions.get('think_harder') ?? '', /Look first.*Never for lookups/);
   assert.match(textOf(fast.thinker.seen[0][0].content), /call think_harder/);
 });
 

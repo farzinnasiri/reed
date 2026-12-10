@@ -78,7 +78,7 @@ export function singleCoachPrompt(args: { surface: Surface; uiPrompt: string | n
  * The thinker's system prompt (used in split thinker→voice mode, outreach, and background jobs).
  */
 /** In a Fast turn the thinker may ask for more time with think_harder. Kept short; the tool's description says when. */
-const THINK_HARDER_RULE = 'Most turns are quick. If this one is genuinely hard and a fast answer would likely be wrong, call think_harder before you dig in. Routine questions and lookups never need it.';
+const THINK_HARDER_RULE = 'Most turns are quick: look, decide, answer. Only when you have looked and still cannot make a call that matters, call think_harder.';
 
 export function thinkerPrompt(args: { surface: Surface; uiPrompt: string | null; canThinkHarder?: boolean }) {
   return [
@@ -91,8 +91,9 @@ export function thinkerPrompt(args: { surface: Surface; uiPrompt: string | null;
     [
       'Your final message is the brief, in plain text, for the part of you that talks:',
       '- What is going on, briefly.',
-      '- The exact facts, numbers, recommendation, and (at most one) question to ask.',
-      '- Tone/caution notes for this moment, and what is attached under the reply if anything.',
+      '- The exact facts, numbers and recommendation. If what they assume is not what the data shows, say so.',
+      '- A question only if its answer would change the call (at most one).',
+      '- The tone for this moment, one safety line only if there are warning signs, and what is attached under the reply if anything.',
     ].join('\n'),
     args.uiPrompt ? `# Reed UI\n${args.uiPrompt}` : '',
   ].filter(Boolean).join('\n\n');
