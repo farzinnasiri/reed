@@ -286,6 +286,8 @@ export type TurnResult = {
   kits?: { start: string[]; loaded: string[] };
   /** Replies to the person only: the skills open this turn and why, what the thinker read, what stays mounted, and what left. */
   skills?: TurnSkills;
+  /** Replies to the person only: every model call's time and tokens, for dev checks. */
+  calls?: Array<{ role: string; latencyMs: number; inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningTokens: number }>;
 };
 
 /** A turn's skills (reed-engine/skill-lifecycle.ts): what came in, and when it left. */

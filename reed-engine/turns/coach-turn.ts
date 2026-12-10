@@ -331,7 +331,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     thinker: [models.thinker.primary.model, ...(escalation?.escalated ? [thinkingModels.thinker.primary.model] : [])],
     voice: [...(mode === 'single' ? [models.voice.primary.model] : []), voiceModels().primary.model],
   });
-  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy, kits: { start: [...kits.start], loaded: [...kits.loadedMidTurn] }, skills };
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking, models: answeredBy, kits: { start: [...kits.start], loaded: [...kits.loadedMidTurn] }, skills, calls: meter.calls.map(({ role, latencyMs, inputTokens, cachedInputTokens, outputTokens, reasoningTokens }) => ({ role, latencyMs, inputTokens, cachedInputTokens, outputTokens, reasoningTokens })) };
 }
 
 /**

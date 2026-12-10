@@ -15,7 +15,7 @@ import { replyModeValidator } from './reedEngineValues';
 // The exchange is saved in that person's chat, exactly as if they had typed it, and the result
 // includes the thinker's brief, tool calls and `models`: which models answered the thinker and
 // voice, whether a backup stepped in, and whether the turn escalated to Thinking; and `kits`: the
-// tool kits the thinker's first call carried and any it loaded mid-turn.
+// tool kits the thinker's first call carried and any it loaded mid-turn; and `calls`: each model call's time and tokens.
 
 export const converse = internalAction({
   args: { email: v.optional(v.string()), profileId: v.optional(v.id('profiles')), message: v.string(), shared: v.optional(v.boolean()), replyMode: v.optional(replyModeValidator) },
@@ -44,6 +44,6 @@ export const converse = internalAction({
       throw error;
     }
     if (!result) throw new ConvexError('That reply was already handled by another run.');
-    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, thinking: result.thinking, models: result.models ? { ...result.models, escalated: Boolean(result.thinking?.escalatedFor) } : null, kits: result.kits ?? null, timedOut: result.timedOut, timings: result.timings ?? null, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, thinking: result.thinking, models: result.models ? { ...result.models, escalated: Boolean(result.thinking?.escalatedFor) } : null, kits: result.kits ?? null, timedOut: result.timedOut, timings: result.timings ?? null, calls: result.calls ?? [], seconds: Math.round((Date.now() - started) / 100) / 10 };
   },
 });
