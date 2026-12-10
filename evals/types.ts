@@ -188,6 +188,8 @@ export type TurnRecordOut = {
   timings?: TurnTimings;
   /** The mode the turn started in and why it escalated to Thinking, if it did (absent before 2026-12-10). */
   thinking?: { mode: ReplyMode; escalatedFor: string | null };
+  /** Tool kits the first call carried, and those loaded mid-turn with load_tools (absent before 2026-12-10). */
+  kits?: { start: string[]; loaded: string[] };
 };
 
 export type CaseResult = {

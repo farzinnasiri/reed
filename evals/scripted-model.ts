@@ -38,18 +38,21 @@ export const SCRIPTED_THINKING_VOICE_REPLY = 'Thought it through.\n---\nHere is 
 /**
  * Fast and Thinking sets, each voice named after the model it stands in for. With `escalate`, the
  * Fast thinker calls think_harder on its first round of every turn, as it would for a hard question.
+ * With `loadKit`, it loads that kit with load_tools, calls the kit's first tool, then briefs.
  */
-export function scriptedModels(options: { escalate?: boolean } = {}): CoachModels {
+export function scriptedModels(options: { escalate?: boolean; loadKit?: { kit: string; tool: string } } = {}): CoachModels {
   const BRIEF = 'They asked something; answer briefly from what you know.';
   const pair = (model: ScriptedModel, name = 'scripted') => ({ primary: { model: name, instance: model } });
   const brief = () => pair(new ScriptedModel([BRIEF]));
+  const call = (name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ id: `${name}-${Math.random()}`, name, args, type: 'tool_call' }] });
+  const loading = (kit: { kit: string; tool: string }) => pair(new ScriptedModel([call('load_tools', { names: [kit.kit] }), call(kit.tool, {}), BRIEF]));
   const thinker = options.escalate
     ? pair(new EscalatingThinker(BRIEF))
-    : brief();
+    : options.loadKit ? loading(options.loadKit) : brief();
   return {
     thinker, analyst: brief(), researcher: brief(),
     voice: pair(new ScriptedModel([SCRIPTED_VOICE_REPLY], VOICE_MODEL), VOICE_MODEL),
-    thinking: { thinker: brief(), analyst: brief(), researcher: brief(), voice: pair(new ScriptedModel([SCRIPTED_THINKING_VOICE_REPLY], THINKING_VOICE_MODEL), THINKING_VOICE_MODEL) },
+    thinking: { thinker: options.loadKit ? loading(options.loadKit) : brief(), analyst: brief(), researcher: brief(), voice: pair(new ScriptedModel([SCRIPTED_THINKING_VOICE_REPLY], THINKING_VOICE_MODEL), THINKING_VOICE_MODEL) },
   };
 }
 

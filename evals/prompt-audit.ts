@@ -5,12 +5,14 @@ import { Escalation } from '../reed-engine/agents/escalation';
 import { analystSubagent, researcherSubagent } from '../reed-engine/agents/subagents';
 import { composeSystemPrompt, subagentMiddleware, thinkingTools, toLangChainHistory, textOf } from '../reed-engine/agents/thinker';
 import { REED_SKILLS, skillsIndex } from '../reed-engine/agents/skills';
+import { routeSkill } from '../reed-engine/agents/skill-route';
+import { KITS, kitOf, kitsForTurn, loadToolsTool, surfaceKits, type KitName } from '../reed-engine/agents/tool-kits';
 import { createChatModel } from '../reed-engine/models/provider';
 import { agreementSection } from '../reed-engine/prompts/agreement';
 import { renderMemory, renderMoment, renderPerson, withMoment } from '../reed-engine/prompts/context';
 import { soulSection, thinkerPrompt, voicePrompt, voiceTask } from '../reed-engine/prompts/roles';
 import { TurnRecord } from '../reed-engine/tools/presentation';
-import { coachTools } from '../reed-engine/turns/coach-turn';
+import { coachTools, type CoachSurface } from '../reed-engine/turns/coach-turn';
 import { WORD_BUDGET } from '../reed-engine/agents/voice';
 import { loadPersonaBackend } from './backend';
 import { PERSONAS } from './personas';
@@ -19,8 +21,12 @@ import type { PersonaKey } from './types';
 
 // pnpm run evals:audit
 // Token counts per prompt section for the first thinker call and the voice call of a Fast chat
-// turn (think_harder included), for each persona at its default moment. No model calls. Counts use the o200k tokenizer, which
-// is OpenAI's; Gemini's counts differ by a few percent, so compare sections, not providers.
+// turn (think_harder included), for each persona at its default moment; then, per surface, the
+// core tools every call carries, each tool kit, and the tools the first call of a typical
+// message carries. No model calls. Counts use the o200k tokenizer, which is OpenAI's; Gemini's
+// counts differ by a few percent, so compare sections, not providers. Tool schemas are counted as
+// the JSON LangChain sends, which overstates each tool's fixed overhead a little against what
+// the provider renders; billed numbers come from a live run's report.
 
 const requireFromCore = createRequire(require.resolve('@langchain/core/package.json'));
 const { Tiktoken } = requireFromCore('js-tiktoken/lite') as { Tiktoken: new (ranks: unknown) => { encode(text: string): number[] } };
@@ -29,12 +35,23 @@ const encoder = new Tiktoken(ranks.default ?? ranks);
 export const countTokens = (text: string) => encoder.encode(text).length;
 
 type Section = { name: string; tokens: number };
+type ToolSize = { name: string; tokens: number };
 
-function toolSchemaTokens(tools: StructuredToolInterface[]) {
+function toolSchemaTokens(tools: StructuredToolInterface[]): ToolSize[] {
   return tools.map(tool => ({ name: tool.name, tokens: countTokens(JSON.stringify(convertToOpenAITool(tool))) }));
 }
 
-export async function auditPersona(key: PersonaKey) {
+const sum = (tools: ToolSize[]) => tools.reduce((total, tool) => total + tool.tokens, 0);
+
+/** A plain message for each surface: what most turns there look like. */
+export const TYPICAL_MESSAGE: Record<CoachSurface, string> = {
+  chat: 'How did my week go?',
+  workout: 'Shoulder feels a bit off on these presses. Keep going?',
+  intake: 'Here are my notes from my old coach.',
+};
+
+/** Everything a turn on this surface could use, and what its first call carries for `message`. */
+async function surfaceTools(key: PersonaKey, surface: CoachSurface, message = TYPICAL_MESSAGE[surface]) {
   const persona = PERSONAS[key];
   const backend = await loadPersonaBackend(persona, persona.now);
   const context = await evalContext(backend, {}, persona.now);
@@ -42,12 +59,26 @@ export async function auditPersona(key: PersonaKey) {
   // A Fast turn offers think_harder; the escalation target is never used here.
   const unused = { primary: { model: 'x', instance: fakeModel() } };
   const escalation = new Escalation({ thinker: unused, analyst: unused, researcher: unused, limits: { modelCalls: 1, toolCalls: 1, timeoutMs: 1 }, deadlineAt: 0 });
-  const tools = thinkingTools(coachTools({ surface: 'chat', context, ports, record: new TurnRecord(), reactionAllowed: true, escalation }));
+  const skills = new Set(REED_SKILLS.map(skill => skill.name));
+  const routed = surface === 'intake' ? null : routeSkill(message, skills);
+  const kits = kitsForTurn({ surface, message, hasImages: false, openSkills: routed ? [routed] : [], sticky: [] });
+  const subagents = surface === 'workout' ? [] : [analystSubagent(ports.data, unused, Date.now() + 1), researcherSubagent(unused, Date.now() + 1)];
+  const task = subagents.length ? (subagentMiddleware(fakeModel(), subagents).tools ?? []) as StructuredToolInterface[] : [];
+  const all = [...thinkingTools(coachTools({ surface, context, ports, record: new TurnRecord(), reactionAllowed: true, escalation })), loadToolsTool(kits), ...task];
+  const sizes = toolSchemaTokens(all);
+  const onSurface = new Set(surfaceKits(surface).available);
+  const kitSizes = Object.fromEntries([...onSurface].map(kit => [kit, sizes.filter(tool => kitOf(tool.name) === kit)])) as Partial<Record<KitName, ToolSize[]>>;
+  const core = sizes.filter(tool => !kitOf(tool.name) || !onSurface.has(kitOf(tool.name)!));
+  const firstCall = kits.arrange(sizes.filter(tool => kits.visible(tool.name)));
+  return { context, kits, routed, all: sizes, core, kitSizes, firstCall, everyToolButLoadTools: sizes.filter(tool => tool.name !== 'load_tools') };
+}
+
+export async function auditPersona(key: PersonaKey) {
+  const surface = await surfaceTools(key, 'chat');
+  const { context } = surface;
   const person = renderPerson(context);
   const role = thinkerPrompt({ surface: 'chat', uiPrompt: null, canThinkHarder: true }).slice(soulSection().length);
-  const message = 'How did my week go?';
-  const subagents = [analystSubagent(ports.data, { primary: { model: 'x', instance: fakeModel() } }, Date.now() + 1), researcherSubagent({ primary: { model: 'x', instance: fakeModel() } }, Date.now() + 1)];
-  const task = subagentMiddleware(fakeModel(), subagents).tools ?? [];
+  const message = TYPICAL_MESSAGE.chat;
   const history = toLangChainHistory(context.recentMessages, context.person.timeZone).map(item => textOf(item.content)).join('\n');
   const memory = renderMemory(context.memory);
   const agreement = agreementSection(context.agreement);
@@ -58,7 +89,7 @@ export async function auditPersona(key: PersonaKey) {
     { name: 'person: agreement', tokens: countTokens(agreement) },
     { name: 'person: memory (picture, notes, journeys, journal)', tokens: countTokens(memory) },
     { name: 'person: rest (name, profile, commitments)', tokens: countTokens(person) - countTokens(agreement) - countTokens(memory) },
-    { name: 'tool schemas', tokens: toolSchemaTokens([...tools, ...(task as StructuredToolInterface[])]).reduce((sum, tool) => sum + tool.tokens, 0) },
+    { name: `tool schemas (${surface.firstCall.length} tools: core${surface.kits.start.length ? ` + ${surface.kits.start.join(', ')}` : ''})`, tokens: sum(surface.firstCall) },
     { name: 'history', tokens: countTokens(history) },
     { name: 'moment and message', tokens: countTokens(withMoment(context, message)) },
   ];
@@ -77,9 +108,27 @@ export async function auditPersona(key: PersonaKey) {
     persona: key,
     thinker,
     voice,
-    tools: toolSchemaTokens([...tools, ...(task as StructuredToolInterface[])]).sort((a, b) => b.tokens - a.tokens),
+    tools: [...surface.all].sort((a, b) => b.tokens - a.tokens),
+    /** Every tool in one call, as before kits (load_tools aside). */
+    allToolsTokens: sum(surface.everyToolButLoadTools),
     thinkerSystemTokens: countTokens(composeSystemPrompt(thinkerPrompt({ surface: 'chat', uiPrompt: null, canThinkHarder: true }), person)),
   };
+}
+
+/** Core and kit sizes on each surface, and what the first call of a typical message there carries. */
+export async function auditKits(key: PersonaKey) {
+  const surfaces: CoachSurface[] = ['chat', 'workout', 'intake'];
+  return await Promise.all(surfaces.map(async name => {
+    const surface = await surfaceTools(key, name);
+    return {
+      surface: name,
+      message: TYPICAL_MESSAGE[name],
+      core: { tools: surface.core.length, tokens: sum(surface.core) },
+      kits: Object.entries(surface.kitSizes).map(([kit, tools]) => ({ kit, tools: tools!.map(tool => tool.name), tokens: sum(tools!) })),
+      firstCall: { tools: surface.firstCall.length, tokens: sum(surface.firstCall), kits: [...surface.kits.start] },
+      allTools: { tools: surface.everyToolButLoadTools.length, tokens: sum(surface.everyToolButLoadTools) },
+    };
+  }));
 }
 
 function fakeModel() {
@@ -100,7 +149,14 @@ async function main() {
     print('First thinker call', audit.thinker);
     print('Voice call', audit.voice);
     console.log('\n  Largest tool schemas:', audit.tools.slice(0, 8).map(tool => `${tool.name} ${tool.tokens}`).join(', '));
+    console.log(`\n  Tool kits (first call: core plus the kits chosen for the message; every tool at once was ${audit.allToolsTokens}):`);
+    for (const surface of await auditKits(key)) {
+      console.log(`  ${surface.surface.padEnd(8)} "${surface.message}"`);
+      console.log(`    core ${surface.core.tools} tools ${surface.core.tokens}; ${surface.kits.map(kit => `${kit.kit} ${kit.tokens}`).join(', ')}`);
+      console.log(`    first call ${surface.firstCall.tools} tools ${surface.firstCall.tokens}${surface.firstCall.kits.length ? ` (with ${surface.firstCall.kits.join(', ')})` : ''}; all ${surface.allTools.tools} tools ${surface.allTools.tokens}`);
+    }
   }
+  console.log(`\nKits: ${Object.entries(KITS).map(([kit, { tools }]) => `${kit} (${tools.join(', ')})`).join('; ')}`);
 }
 
 if (require.main === module) {

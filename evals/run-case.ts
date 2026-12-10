@@ -78,6 +78,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
         widget: turn.presentation.widget?.kind ?? null,
         ...(turn.timings ? { timings: turn.timings } : {}),
         ...(turn.thinking ? { thinking: turn.thinking } : {}),
+        ...(turn.kits ? { kits: turn.kits } : {}),
       };
       result.turns.push(record);
       const surfaceWordBudget = Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]);

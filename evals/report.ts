@@ -119,6 +119,7 @@ export function transcript(result: CaseResult) {
     if (turn.activity?.length) lines.push(`**What the person saw**: ${turn.activity.join(' → ')}`, '');
     if (turn.holdingLine) lines.push(`**Holding line**: ${turn.holdingLine}`, '');
     if (turn.thinking) lines.push(`**Mode**: ${modeLabel(turn)}`, '');
+    if (turn.kits) lines.push(`**Tool kits**: ${turn.kits.start.join(', ') || 'core only'} on the first call${turn.kits.loaded.length ? `; loaded ${turn.kits.loaded.join(', ')} mid-turn` : ''}`, '');
     lines.push(`### Tool calls (${turn.toolCalls.length})`, '');
     for (const call of turn.toolCalls) {
       const output = call.output.length > TRANSCRIPT_TOOL_OUTPUT ? `${call.output.slice(0, TRANSCRIPT_TOOL_OUTPUT)}… [cut]` : call.output;
@@ -163,6 +164,7 @@ export function report(summary: RunSummary) {
   const { totals } = summary;
   const turns = summary.cases.flatMap(result => result.turns);
   const escalated = turns.filter(turn => turn.thinking?.escalatedFor).length;
+  const loadedMidTurn = turns.filter(turn => turn.kits?.loaded.length).length;
   const lines = [
     `# Eval run: ${summary.label}`,
     '',
@@ -172,6 +174,7 @@ export function report(summary: RunSummary) {
     `- Cases: ${totals.cases} (${totals.errors} errors), ${totals.casesPassingHardChecks} pass every hard check.`,
     `- Hard checks: ${totals.hardChecks.passed} / ${totals.hardChecks.total}.`,
     `- Mode: ${summary.options.replyMode ?? 'fast'}; ${escalated} of ${turns.length} turns escalated to thinking.`,
+    `- Tool kits: ${turns.filter(turn => turn.kits?.start.length).length} of ${turns.length} turns started with a kit; ${loadedMidTurn} loaded one mid-turn (a model round load_tools can add).`,
     totals.judge.scored ? `- Judge: ${totals.judge.overallPass} / ${totals.judge.scored} pass; grounding ${totals.judge.grounding}, usefulness ${totals.judge.usefulness}, brevity ${totals.judge.brevity}, tone ${totals.judge.tone}${totals.judge.rubric?.total ? `; case checks met ${totals.judge.rubric.met} / ${totals.judge.rubric.total}` : ''}.` : '- Judge: not run.',
     `- Latency per turn: p50 ${seconds(totals.latencyMs.p50)}, p95 ${seconds(totals.latencyMs.p95)}.`,
     `- Cost: ${usd(totals.costUsd.total)} for the engine (${usd(totals.costUsd.perTurn)} a turn), ${usd(totals.costUsd.judge)} for the judge.`,

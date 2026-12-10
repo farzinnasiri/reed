@@ -103,6 +103,7 @@ async function dryRun(cases: EvalCase[], replyMode: ReplyMode) {
     console.log(`ok  ${evalCase.id.padEnd(36)} ${evalCase.turns.length} turn${evalCase.turns.length === 1 ? ' ' : 's'}${doubleTexts ? `, ${doubleTexts} mid-turn` : ''}  ${context.momentum[0] ?? ''}  notes ${context.memory.notes.length}, history ${context.recentMessages.length}`);
   }
   if (replyMode === 'fast') await dryRunEscalation(cases[0]);
+  await dryRunKits(cases, replyMode);
   console.log(`\nDry run passed: ${cases.length} ${replyMode} cases through the real turn on scripted models, no network.`);
 }
 
@@ -116,6 +117,27 @@ async function dryRunEscalation(evalCase: EvalCase) {
   if (!voices.length || voices.some(model => model !== THINKING_VOICE_MODEL)) throw new Error(`escalation: the reply should be written by ${THINKING_VOICE_MODEL}, got ${voices.join(', ') || 'no voice call'}.`);
   if (!turn.toolCalls.some(call => call.name === 'think_harder')) throw new Error('escalation: think_harder was not recorded.');
   console.log(`ok  ${`${evalCase.id} (escalated)`.padEnd(36)} think_harder → Thinking thinker and ${THINKING_VOICE_MODEL}`);
+}
+
+/**
+ * Tool kits through the real turn: a message whose words call for planning starts with that kit,
+ * and a plain one starts with the core and loads it with load_tools, whose tool then runs.
+ */
+async function dryRunKits(cases: EvalCase[], replyMode: ReplyMode) {
+  const base = cases.find(evalCase => evalCase.persona === 'john') ?? cases[0];
+  const planned = await runCase({ ...base, id: `${base.id}-kit-routed`, turns: ['Help me plan my week with BJJ.'] }, { models: scriptedModels(), judge: false, replyMode });
+  if (planned.error) throw new Error(`kits: the routed turn failed: ${planned.error}`);
+  if (!planned.turns[0].kits?.start.includes('planning')) throw new Error(`kits: "plan my week" should start with the planning kit, got ${JSON.stringify(planned.turns[0].kits)}.`);
+  console.log(`ok  ${`${base.id} (kit routed)`.padEnd(36)} "plan my week" → first call with ${planned.turns[0].kits.start.join(', ')}`);
+
+  const loaded = await runCase({ ...base, id: `${base.id}-kit-loaded`, turns: ['hey'] }, { models: scriptedModels({ loadKit: { kit: 'planning', tool: 'planning_options' } }), judge: false, replyMode });
+  if (loaded.error) throw new Error(`kits: the load_tools turn failed: ${loaded.error}`);
+  const [turn] = loaded.turns;
+  if (turn.kits?.start.length || turn.kits?.loaded.join() !== 'planning') throw new Error(`kits: expected the core first and planning loaded mid-turn, got ${JSON.stringify(turn.kits)}.`);
+  const options = turn.toolCalls.find(call => call.name === 'planning_options');
+  if (!options || options.error || /^Error/.test(options.output)) throw new Error(`kits: planning_options should run once loaded, got ${JSON.stringify(options ?? null)}.`);
+  if (turn.effects.activeContext?.kits?.[0]?.name !== 'planning') throw new Error('kits: a loaded kit should stay for the next turns.');
+  console.log(`ok  ${`${base.id} (kit loaded)`.padEnd(36)} "hey" → core only, load_tools planning → planning_options ran`);
 }
 
 async function pool<T, R>(items: T[], concurrency: number, run: (item: T) => Promise<R>) {
