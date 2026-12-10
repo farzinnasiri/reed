@@ -3,7 +3,9 @@
 
 import type { ActiveContext, ActiveContextUpdate } from '../active-context';
 import type { CommitmentDraft, CommitmentRecord } from '../commitments';
+import type { OpenQuestion, QuestionDraft } from '../questions';
 
+export type { OpenQuestion, QuestionDraft, Explanation, QuestionAbout } from '../questions';
 export type { ActiveContext, ActiveContextUpdate, MountedSkill } from '../active-context';
 export type { CommitmentDraft, CommitmentRecord } from '../commitments';
 
@@ -117,6 +119,8 @@ export type TurnEffects = {
   probe?: ProbeDraft;
   /** A commitment Reed proposed this turn, saved as `proposed` with the reply; they tap Start. */
   commitment?: CommitmentDraft;
+  /** Changes to the questions Reed is working out (track_question), saved in order with the reply. */
+  questions?: QuestionDraft[];
 };
 
 /** Reed's journal: one entry per day they talked, in his words. */
@@ -153,6 +157,8 @@ export type PersonMemory = {
   inTheirWords?: { values?: string; howToTalk?: string; constraints?: string; levers?: string };
   /** What is running or proposed, and what resolved lately (reed-engine/commitments.ts). */
   commitments?: CommitmentRecord[];
+  /** Questions Reed is working out over days or weeks (reed-engine/questions.ts). Closed ones are found with `recall`. */
+  questions?: OpenQuestion[];
 };
 
 /** How the person has asked to be coached (Settings → How Reed coaches you). */

@@ -60,7 +60,7 @@ export function memoryTools(record: TurnRecord, memory?: MemoryPort) {
 
   const recall = memory ? [tool(input => safely(() => memory.recall(input)), {
     name: 'recall',
-    description: 'Look back: notes that used to be true (old injuries, past routines, finished goals) and your journal of earlier days. Search by words, or read a date range.',
+    description: 'Look back: notes that used to be true (old injuries, past routines, finished goals), closed questions with their conclusion, explanations you ruled out, and your journal of earlier days. Search by words, or read a date range.',
     schema: z.object({
       query: z.string().max(120).optional(),
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

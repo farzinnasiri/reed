@@ -62,7 +62,7 @@ export class TurnRecord {
     return this.notes;
   }
 
-  /** What survives a turn that ran out of time: notes, but no half-made cards, proposals, probes, commitments, activity records or scratchpad edits. */
+  /** What survives a turn that ran out of time: notes and question changes, but no half-made cards, proposals, probes, commitments, activity records or scratchpad edits. */
   abandon() {
     this.state = {};
     this.notes = [];

@@ -1,6 +1,7 @@
 import { renderActiveContext } from '../active-context';
 import { REED_SKILLS, type SkillDoc } from '../agents/skills';
 import { formatCommitmentsForPrompt } from '../commitments';
+import { formatQuestionsForPrompt } from '../questions';
 import type { MemoryNote, PersonMemory, TurnContext } from '../core/types';
 import { agreementSection } from './agreement';
 
@@ -64,7 +65,11 @@ function noteLine(note: MemoryNote) {
   return `- [${note.key}] ${note.text} (${meta})`;
 }
 
-export function renderMemory(memory: PersonMemory) {
+/**
+ * What Reed carries about them. `questions: false` leaves out the questions he is working out:
+ * the voice writes one clear call from the thinker's brief, not the whole search.
+ */
+export function renderMemory(memory: PersonMemory, options: { questions?: boolean } = {}) {
   const lines: string[] = ['## What you know about them'];
   if (memory.mentalModel?.trim()) {
     lines.push(`Your picture of them (revision ${memory.mentalModelRevisions}${memory.mentalModelUpdatedOn ? `, updated ${memory.mentalModelUpdatedOn}` : ''}):`, memory.mentalModel.trim());
@@ -82,6 +87,8 @@ export function renderMemory(memory: PersonMemory) {
   if (memory.pastNoteCount) {
     lines.push('', `You also have ${memory.pastNoteCount} older notes about things that used to be true (past injuries, old routines, finished goals). Use recall when the history might matter.`);
   }
+  const questions = options.questions === false ? '' : formatQuestionsForPrompt(memory.questions ?? []);
+  if (questions) lines.push('', questions);
 
   const journeys = memory.journeys.filter(journey => journey.status !== 'archived' && journey.strength >= 0.4).slice(0, 8);
   if (journeys.length) {
@@ -107,7 +114,7 @@ export function renderMemory(memory: PersonMemory) {
  * Who they are and what you know. Stable across a day of turns: commitments are counted against
  * their local day (not the minute), so the cached prefix changes only when they or the day do.
  */
-export function renderPerson(context: Pick<TurnContext, 'now' | 'person' | 'memory' | 'agreement'>) {
+export function renderPerson(context: Pick<TurnContext, 'now' | 'person' | 'memory' | 'agreement'>, options: { questions?: boolean } = {}) {
   const { person } = context;
   const commitments = formatCommitmentsForPrompt(context.memory.commitments ?? [], isoLocalDate(context.now, person.timeZone));
   return [
@@ -117,7 +124,7 @@ export function renderPerson(context: Pick<TurnContext, 'now' | 'person' | 'memo
     '',
     agreementSection(context.agreement),
     '',
-    renderMemory(context.memory),
+    renderMemory(context.memory, options),
     ...(commitments ? ['', commitments] : []),
   ].join('\n');
 }

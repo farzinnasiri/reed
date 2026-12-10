@@ -283,6 +283,60 @@ test('a skill read in one turn stays mounted in the next turn\'s last message, a
   assert.equal(timedOut.effects.activeContext?.topic, 'Sore left knee');
 });
 
+const KNEE_QUESTION = {
+  key: 'left-knee-squat',
+  question: 'Why does the left knee hurt in deep squats?',
+  about: 'health' as const,
+  openedOn: '2026-10-01',
+  explanations: [{ key: 'ankle-mobility', text: 'Stiff ankles push the knee forward at depth', confidence: 'guessing' as const, test: 'Heel-elevated squats for a week' }],
+  ruledOut: [{ key: 'too-much-volume', text: 'Too much squat volume', why: 'Two weeks easier: no change' }],
+};
+
+test('track_question records each change in order with the reply; the thinker sees where questions stand, the voice does not', async () => {
+  const thinker = new ScriptedModel([
+    call('track_question', { key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', confidence: 'fairly_sure', evidence: 'For: pain only below parallel' }] }),
+    // Rejected as a whole: there is no such explanation to rule out.
+    call('track_question', { key: 'left-knee-squat', explanations: [{ key: 'shoes', ruledOut: 'Same shoes all year' }] }),
+    call('track_question', { key: 'tired-legs', ask: 'Why do the legs feel flat on long runs?', about: 'training', explanations: [{ key: 'under-fuelled', text: 'Not eating enough before long runs', confidence: 'guessing', test: 'A proper breakfast before the next two' }] }),
+    new AIMessage('Keep testing the ankle.'),
+  ]);
+  const voice = new ScriptedModel([new AIMessage('Try the heel-raised squats this week.')]);
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const result = await runCoachTurn({
+    surface: 'chat', context: { ...context, memory: { ...context.memory, questions: [KNEE_QUESTION] } }, message: 'Knee is still grumpy.', ports: ports(),
+    models: { thinker: pair(thinker), analyst: pair(thinker), researcher: pair(thinker), voice: pair(voice) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+  });
+  assert.ok(thinker.boundTools[0].includes('track_question'));
+  assert.deepEqual(result.effects.questions?.map(draft => draft.key), ['left-knee-squat', 'tired-legs']);
+  assert.deepEqual(result.effects.questions?.[0].explanations, [{ key: 'ankle-mobility', confidence: 'fairly_sure', evidence: 'For: pain only below parallel' }]);
+  assert.match(textOf(thinker.seen[2].at(-1)!.content), /Nothing saved\. Explanation "shoes" needs some words/);
+
+  assert.match(system0(thinker), /- \[left-knee-squat\] Why does the left knee hurt in deep squats\? \(open since 2026-10-01\)/);
+  assert.match(system0(thinker), /Ruled out \[too-much-volume\] Too much squat volume\. Why: Two weeks easier: no change\./);
+  assert.doesNotMatch(system0(voice), /left-knee-squat|Ruled out/);
+});
+
+test('question changes are memory: they survive a turn that runs out of time', async () => {
+  const thinker = new ScriptedModel([
+    call('track_question', { key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heel-elevated squats hurt the same' }] }),
+    'hang',
+  ]);
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const result = await runCoachTurn({
+    surface: 'chat', context: { ...context, memory: { ...context.memory, questions: [KNEE_QUESTION] } }, message: 'Heel-raised squats hurt too.', ports: ports(),
+    models: { thinker: pair(thinker), analyst: pair(new ScriptedModel(['hang'])), researcher: pair(new ScriptedModel(['hang'])), voice: pair(new ScriptedModel([new AIMessage('On it.')])) },
+    tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 40_500,
+  });
+  assert.equal(result.timedOut, true);
+  assert.deepEqual(result.effects.questions, [{ key: 'left-knee-squat', explanations: [{ key: 'ankle-mobility', ruledOut: 'Heel-elevated squats hurt the same' }] }]);
+});
+
+test('no open questions leaves the cached person section as it was', () => {
+  assert.equal(renderPerson({ ...context, memory: { ...context.memory, questions: [] } }), renderPerson(context));
+  assert.equal(renderPerson({ ...context, memory: { ...context.memory, questions: [KNEE_QUESTION] } }, { questions: false }), renderPerson(context));
+});
+
 const HANDSTAND = {
   title: '  Handstand   block ',
   finishLine: '8 handstand sessions before the trip',

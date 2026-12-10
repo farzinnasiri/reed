@@ -79,7 +79,7 @@ export async function runOutreachTurn(input: {
   const chatMessage = await speak({
     name: `reed.${input.surface}.voice`,
     wordBudget: WORD_BUDGET[input.surface],
-    systemPrompt: voicePrompt({ surface: input.surface, person }),
+    systemPrompt: voicePrompt({ surface: input.surface, person: renderPerson(input.context, { questions: false }) }),
     history: input.context.recentMessages,
     task: voiceTask({ moment: renderMoment(input.context), message: null, brief: thought.brief, attachments: [] }),
     timeZone: input.context.person.timeZone,

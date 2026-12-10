@@ -17,6 +17,7 @@ import { cacheHitRate, meteredTracer, modelsUsed, totalUsage, UsageMeter } from 
 import { activityTool, backgroundTools, bodyweightTool, planTools, workoutTools } from '../tools/actions';
 import { dataTools } from '../tools/data';
 import { contextTool, memoryTools } from '../tools/memory';
+import { questionTool } from '../tools/questions';
 import { photoTools } from '../tools/photos';
 import { TurnRecord, commitmentTool, presentationTools } from '../tools/presentation';
 import { webSearchAvailable, webSearchTool } from '../tools/research';
@@ -76,6 +77,7 @@ export function coachTools(args: { surface: CoachSurface; context: TurnContext; 
     ...dataTools(ports.data),
     ...memoryTools(record, ports.memory),
     contextTool(record),
+    questionTool(record, context),
     ...presentationTools(record, context, { reactionAllowed: args.reactionAllowed && surface !== 'intake' }),
     bodyweightTool(record),
     activityTool(record),
@@ -120,6 +122,8 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
   const deadlineAt = () => (inThinking() ? thinkingDeadlineAt : input.deadlineAt);
   const tools = coachTools({ surface, context, ports, record, reactionAllowed: input.reactionAllowed, escalation });
   const person = renderPerson(context);
+  // The voice writes the one clear call from the brief; the questions under investigation stay with the thinker.
+  const voicePerson = renderPerson(context, { questions: false });
   const wordBudget = surface === 'chat' ? Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]) : WORD_BUDGET[surface];
   const thinkingDeadline = deadlineAt() - VOICE_RESERVE_MS;
   const subagents = inWorkout ? [] : [analystSubagent(ports.data, models.analyst, thinkingDeadline, escalation ?? undefined), researcherSubagent(models.researcher, thinkingDeadline, escalation ?? undefined)];
@@ -176,7 +180,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       text = await speak({
         name: `reed.${surface}.voice`,
         wordBudget,
-        systemPrompt: voicePrompt({ surface, person, wordBudget }),
+        systemPrompt: voicePrompt({ surface, person: voicePerson, wordBudget }),
         history: context.recentMessages,
         timeZone: context.person.timeZone,
         task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
@@ -190,7 +194,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       text = await enforceWordBudget(cleanReply(thought.brief), {
         name: `reed.${surface}.voice`,
         wordBudget,
-        systemPrompt: voicePrompt({ surface, person, wordBudget }),
+        systemPrompt: voicePrompt({ surface, person: voicePerson, wordBudget }),
         models: voiceModels(),
         deadlineAt: deadlineAt(),
         tracer: input.tracer,
@@ -225,7 +229,7 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     text = await speak({
       name: `reed.${surface}.voice`,
       wordBudget,
-      systemPrompt: voicePrompt({ surface, person, wordBudget }),
+      systemPrompt: voicePrompt({ surface, person: voicePerson, wordBudget }),
       history: context.recentMessages,
       timeZone: context.person.timeZone,
       task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
@@ -372,7 +376,7 @@ export async function runBackgroundJob(input: {
   const text = await speak({
     name: `reed.job.${job.kind}.voice`,
     wordBudget: WORD_BUDGET.background_job,
-    systemPrompt: voicePrompt({ surface: 'background_job', person }),
+    systemPrompt: voicePrompt({ surface: 'background_job', person: renderPerson(context, { questions: false }) }),
     history: context.recentMessages,
     timeZone: context.person.timeZone,
     // The last chat turn may be an open question about something else; the job result comes first.
