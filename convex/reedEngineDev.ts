@@ -5,27 +5,30 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { internalAction } from './_generated/server';
 import { respondToMessage } from './reedEngine';
-import { REPLY_BUDGET_MS } from './reedEngineBudget';
+import { replyBudgetMs } from './reedEngineBudget';
+import { replyModeValidator } from './reedEngineValues';
 
 // Talk to Reed without the app:
 //   npx convex run reedEngineDev:converse '{"email":"someone@example.com","message":"How did my week go?"}'
-// Pass "shared": true to hand Reed something to take in, as Settings does.
+// Pass "shared": true to hand Reed something to take in, as Settings does, and "replyMode": "thinking"
+// for a Thinking reply.
 // The exchange is saved in that person's chat, exactly as if they had typed it, and the result
 // includes the thinker's brief and tool calls for inspection.
 
 export const converse = internalAction({
-  args: { email: v.optional(v.string()), profileId: v.optional(v.id('profiles')), message: v.string(), shared: v.optional(v.boolean()) },
+  args: { email: v.optional(v.string()), profileId: v.optional(v.id('profiles')), message: v.string(), shared: v.optional(v.boolean()), replyMode: v.optional(replyModeValidator) },
   handler: async (ctx, args) => {
     const profileId: Id<'profiles'> | null = args.profileId ?? (args.email ? await ctx.runQuery(internal.reedEngineDevData.findProfileByEmail, { email: args.email }) : null);
     if (!profileId) throw new ConvexError('No profile found. Pass profileId or the email of an existing account.');
-    const turn = await ctx.runMutation(internal.reedEngineDevData.startTurn, { profileId, content: args.message, shared: args.shared ?? false });
+    const replyMode = args.replyMode ?? 'fast';
+    const turn = await ctx.runMutation(internal.reedEngineDevData.startTurn, { profileId, content: args.message, shared: args.shared ?? false, replyMode });
     const started = Date.now();
     let result;
     try {
       result = await respondToMessage(ctx, {
         assistantMessageId: turn.assistantMessageId,
         attempt: 1,
-        budgetMs: REPLY_BUDGET_MS[args.shared ? 'intake' : 'chat'],
+        budgetMs: replyBudgetMs(args.shared ? 'intake' : 'chat', replyMode),
         userMessageId: turn.userMessageId,
         threadId: turn.threadId,
         clientNow: turn.now,
@@ -39,6 +42,6 @@ export const converse = internalAction({
       throw error;
     }
     if (!result) throw new ConvexError('That reply was already handled by another run.');
-    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, timedOut: result.timedOut, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    return { reply: result.text, bubbles: result.bubbles, holdingLine: result.holdingLine, presentation: result.presentation, effects: result.effects, brief: result.brief, toolCalls: result.toolCalls, surface: result.surface, thinking: result.thinking, timedOut: result.timedOut, seconds: Math.round((Date.now() - started) / 100) / 10 };
   },
 });

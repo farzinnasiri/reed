@@ -15,7 +15,7 @@ import { sanitizeReedPresentation } from './reedWidgets';
 import { describeReedUi, sanitizeReedUi } from '../reed-engine/ui/types';
 import { isActiveContextEmpty } from '../reed-engine/active-context';
 import { applyTurnEffects } from './reedEngineWrites';
-import { turnEffectsValidator } from './reedEngineValues';
+import { replyModeValidator, turnEffectsValidator } from './reedEngineValues';
 import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
 import { replySurface } from './reedEngineBudget';
 import { BURST_WINDOW_MS, HISTORY_MAX, failReply, insertReply, pendingReply, scheduleReply, startFollowUp, type ReplyArgs } from './reedReplies';
@@ -272,6 +272,8 @@ export const sendMessage = mutation({
     clientTimeZone: v.optional(v.string()),
     content: v.string(),
     source: composerSourceValidator,
+    /** Fast (default) or Thinking. Only a message that starts a reply sets its mode; one that joins a running reply leaves it as it is. */
+    replyMode: v.optional(replyModeValidator),
   },
   returns: v.object({ threadId: v.id('reedThreads'), userMessageId: v.id('reedMessages'), assistantMessageId: v.union(v.id('reedMessages'), v.null()) }),
   handler: async (ctx, args) => {
@@ -307,6 +309,7 @@ async function startTurn(ctx: MutationCtx, args: {
   clientTimeZone?: string;
   content: string;
   source: 'quick-action' | 'typed' | 'voice' | 'shared';
+  replyMode?: 'fast' | 'thinking';
 }) {
   const content = args.content.trim();
   const attachments = args.attachments ?? [];
@@ -370,7 +373,8 @@ async function startTurn(ctx: MutationCtx, args: {
   // thinks, or, once it is writing, a follow-up reply answers it.
   if (await pendingReply(ctx, thread._id, now)) return { threadId: thread._id, userMessageId, assistantMessageId: null };
 
-  const assistantMessageId = await insertReply(ctx, { thread, chapterId, answersFrom: now, createdAt: now + 1 });
+  const replyMode = args.replyMode ?? 'fast';
+  const assistantMessageId = await insertReply(ctx, { thread, chapterId, answersFrom: now, createdAt: now + 1, replyMode });
   // Wait out a burst: messages sent in the next moment are answered together.
   await scheduleReply(ctx, {
     assistantMessageId,
@@ -382,7 +386,7 @@ async function startTurn(ctx: MutationCtx, args: {
     reentryState: state,
     threadId: thread._id,
     userMessageId,
-  } satisfies ReplyArgs, replySurface({ context: args.context, source: args.source }), BURST_WINDOW_MS);
+  } satisfies ReplyArgs, replySurface({ context: args.context, source: args.source }), replyMode, BURST_WINDOW_MS);
 
   return { threadId: thread._id, userMessageId, assistantMessageId };
 }
@@ -437,6 +441,8 @@ export const retryAssistantMessage = mutation({
       answersThrough: assistantMessage.answersThrough ?? userMessage.createdAt,
       completedAt: undefined,
       replyRecovery: undefined,
+      // The retry runs in the mode the person chose; whether it needs more thought is decided afresh.
+      replyEscalated: undefined,
       error: undefined,
       widget: undefined,
       ui: undefined,
@@ -453,7 +459,7 @@ export const retryAssistantMessage = mutation({
       reentryState: state,
       threadId: assistantMessage.threadId,
       userMessageId: userMessage._id,
-    }, replySurface(userMessage));
+    }, replySurface(userMessage), assistantMessage.replyMode ?? 'fast');
 
     return { assistantMessageId: assistantMessage._id, status: 'pending' as const };
   },
@@ -654,7 +660,7 @@ export const completeAssistantMessage = internalMutation({
     // schedule a later write; the earlier one sees them and stands down.
     await ctx.scheduler.runAfter(JOURNAL_AFTER_MS, internal.reedMemory.writeJournalDay, { profileId: message.profileId, afterMessageAt: lastAt });
     // They wrote while this was being written: answer that next.
-    await startFollowUp(ctx, message.threadId, lastAt);
+    await startFollowUp(ctx, message.threadId, lastAt, message.replyMode);
     return { status: 'completed' as const, widgetKind: presentation.widget?.kind ?? null, replyCount: presentation.replies?.length ?? 0, hasUi: Boolean(ui), proposalError: applied.proposalError ?? null };
   },
 });

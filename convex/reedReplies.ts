@@ -2,7 +2,8 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
-import { EXPIRY_GRACE_MS, REPLY_BUDGET_MS, replySurface, type ReplySurface } from './reedEngineBudget';
+import type { ReplyMode } from '../reed-engine/core/types';
+import { EXPIRY_GRACE_MS, THINKING_REPLY_BUDGET_MS, replyBudgetMs, replySurface, type ReplySurface } from './reedEngineBudget';
 
 // The life of one Reed reply (docs/state-machines.md §4). A reply is a pending assistant row:
 //   received → reading → looking → writing → sent | failed
@@ -22,7 +23,7 @@ export const HISTORY_MAX = 30;
 const MAX_ACTIVITY_CHARS = 60;
 const MAX_HOLDING_CHARS = 160;
 /** A pending reply older than any budget allows is dead even if its expiry never ran. */
-const DEAD_AFTER_MS = Math.max(...Object.values(REPLY_BUDGET_MS)) + EXPIRY_GRACE_MS + BURST_WINDOW_MS + 60_000;
+const DEAD_AFTER_MS = Math.max(...Object.values(THINKING_REPLY_BUDGET_MS)) + EXPIRY_GRACE_MS + BURST_WINDOW_MS + 60_000;
 
 export type ReplyArgs = {
   assistantMessageId: Id<'reedMessages'>;
@@ -47,7 +48,7 @@ export async function pendingReply(ctx: MutationCtx, threadId: Id<'reedThreads'>
 }
 
 /** A new pending reply that will answer the person's messages from `answersFrom` on. */
-export async function insertReply(ctx: MutationCtx, args: { thread: Doc<'reedThreads'>; chapterId?: Id<'reedChapters'>; answersFrom: number; createdAt: number }) {
+export async function insertReply(ctx: MutationCtx, args: { thread: Doc<'reedThreads'>; chapterId?: Id<'reedChapters'>; answersFrom: number; createdAt: number; replyMode: ReplyMode }) {
   return await ctx.db.insert('reedMessages', {
     ...(args.chapterId ? { chapterId: args.chapterId } : {}),
     threadId: args.thread._id,
@@ -59,28 +60,33 @@ export async function insertReply(ctx: MutationCtx, args: { thread: Doc<'reedThr
     attempt: 1,
     answersFrom: args.answersFrom,
     createdAt: args.createdAt,
+    replyMode: args.replyMode,
   });
 }
 
-/** Starts the engine on a pending reply after `delayMs`, and the expiry that fails it if the run dies. */
-export async function scheduleReply(ctx: MutationCtx, args: ReplyArgs, surface: ReplySurface, delayMs = 0) {
-  const budgetMs = REPLY_BUDGET_MS[surface];
+/**
+ * Starts the engine on a pending reply after `delayMs`, and the expiry that fails it if the run
+ * dies. The expiry waits for the Thinking budget even for a Fast reply, which may escalate.
+ */
+export async function scheduleReply(ctx: MutationCtx, args: ReplyArgs, surface: ReplySurface, replyMode: ReplyMode, delayMs = 0) {
+  const budgetMs = replyBudgetMs(surface, replyMode);
   await ctx.scheduler.runAfter(delayMs, internal.reedEngine.respond, { ...args, budgetMs });
-  await ctx.scheduler.runAfter(delayMs + budgetMs + EXPIRY_GRACE_MS, internal.reed.expireAssistantReply, { assistantMessageId: args.assistantMessageId, attempt: args.attempt });
+  await ctx.scheduler.runAfter(delayMs + THINKING_REPLY_BUDGET_MS[surface] + EXPIRY_GRACE_MS, internal.reed.expireAssistantReply, { assistantMessageId: args.assistantMessageId, attempt: args.attempt });
 }
 
 /**
  * A reply ended (sent or failed). If the person wrote while it was writing, those messages were
- * not taken in: start the reply that answers them, now, without the burst pause.
+ * not taken in: start the reply that answers them, now, without the burst pause. It runs in the
+ * mode of the reply that ended.
  */
-export async function startFollowUp(ctx: MutationCtx, threadId: Id<'reedThreads'>, at: number) {
+export async function startFollowUp(ctx: MutationCtx, threadId: Id<'reedThreads'>, at: number, replyMode: ReplyMode = 'fast') {
   const thread = await ctx.db.get(threadId);
   if (thread?.takenThrough === undefined || await pendingReply(ctx, threadId)) return null;
   const waiting = (await ctx.db.query('reedMessages')
     .withIndex('by_thread_id_and_created_at', q => q.eq('threadId', threadId).gt('createdAt', thread.takenThrough!))
     .take(MAX_BATCH * 2)).find(isPersonMessage);
   if (!waiting) return null;
-  const assistantMessageId = await insertReply(ctx, { thread, chapterId: waiting.chapterId, answersFrom: waiting.createdAt, createdAt: at + 1 });
+  const assistantMessageId = await insertReply(ctx, { thread, chapterId: waiting.chapterId, answersFrom: waiting.createdAt, createdAt: at + 1, replyMode });
   await scheduleReply(ctx, {
     assistantMessageId,
     attempt: 1,
@@ -90,7 +96,7 @@ export async function startFollowUp(ctx: MutationCtx, threadId: Id<'reedThreads'
     reentryState: 'hot',
     threadId,
     userMessageId: waiting._id,
-  }, replySurface(waiting));
+  }, replySurface(waiting), replyMode);
   return assistantMessageId;
 }
 
@@ -110,7 +116,7 @@ export async function failReply(ctx: MutationCtx, reply: Doc<'reedMessages'>, er
     replyActivity: undefined,
     holdingSentAt: undefined,
   });
-  if (options.followUp) await startFollowUp(ctx, reply.threadId, failedAt);
+  if (options.followUp) await startFollowUp(ctx, reply.threadId, failedAt, reply.replyMode);
 }
 
 function isPersonMessage(row: Doc<'reedMessages'>) {
@@ -248,6 +254,17 @@ async function batchSurface(ctx: QueryCtx, reply: Doc<'reedMessages'>) {
     .first();
   return latest ? replySurface(latest) : 'chat';
 }
+
+/** A Fast reply's thinking asked for more time (think_harder): from here on it runs as Thinking. */
+export const escalateReply = internalMutation({
+  args: { assistantMessageId: v.id('reedMessages'), attempt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const reply = await ctx.db.get(args.assistantMessageId);
+    if (ownsRun(reply, args.attempt) && !reply.replyEscalated) await ctx.db.patch(reply._id, { replyEscalated: true });
+    return null;
+  },
+});
 
 /**
  * The holding line: one short real message ("pulling up your squat, give me a sec") when a reply

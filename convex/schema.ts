@@ -6,7 +6,7 @@ import { v } from 'convex/values';
 import { sessionActionFields } from './reedSessionActionValues';
 import { plannedExerciseValidator, plannedStatusValidator, targetSetValidator } from './plannedSessionValues';
 import { reedWidgetValidator } from './reedWidgets';
-import { activeContextValidator } from './reedEngineValues';
+import { activeContextValidator, replyModeValidator } from './reedEngineValues';
 import { evalFlagSnapshotValidator, evalMetaValidator } from './reedEvalFlagValues';
 import { speakingBudgetsTable, speakingCandidatesTable } from './speakingGateValues';
 import { commitmentsTable } from './commitmentValues';
@@ -299,6 +299,10 @@ export default defineSchema({
     answersThrough: v.optional(v.number()),
     // When this pending reply's holding line went out. One per reply.
     holdingSentAt: v.optional(v.number()),
+    // Fast or Thinking, as chosen when the reply started (absent: Fast). A retry keeps it.
+    replyMode: v.optional(replyModeValidator),
+    // A Fast reply whose thinking asked for more time (think_harder) and ran as Thinking from then on.
+    replyEscalated: v.optional(v.boolean()),
     // A holding line, or a second or third bubble, belongs to this reply.
     replyOf: v.optional(v.id('reedMessages')),
     completedAt: v.optional(v.number()),

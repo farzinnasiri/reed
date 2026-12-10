@@ -5,6 +5,9 @@ import { commitmentDraftValidator } from './commitmentValues';
 // Validators for what the engine hands back to Convex. Kept apart from the functions that use
 // them so modules can share them without importing each other.
 
+/** Fast or Thinking (reed-engine ReplyMode). Absent on replies from before the switch: Fast. */
+export const replyModeValidator = v.union(v.literal('fast'), v.literal('thinking'));
+
 export const noteKind = v.union(v.literal('fact'), v.literal('preference'), v.literal('coaching_style'), v.literal('observation'), v.literal('commitment'), v.literal('health'));
 export type NoteKind = Infer<typeof noteKind>;
 

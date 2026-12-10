@@ -5,7 +5,7 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { internalAction, type ActionCtx } from './_generated/server';
 import type { DataRequest } from './reedEngineData';
-import { JOB_BUDGET_MS, replySurface } from './reedEngineBudget';
+import { JOB_BUDGET_MS, THINKING_REPLY_BUDGET_MS, replySurface } from './reedEngineBudget';
 import { toEvalMeta } from './reedEvalFlagValues';
 import {
   createTracer,
@@ -13,6 +13,7 @@ import {
   lookAgain,
   photoLine,
   engineModelRoles,
+  thinkingModelRoles,
   withSessionAffinity,
   providerForModel,
   runBackgroundJob,
@@ -87,12 +88,13 @@ async function runData(ctx: ActionCtx, scope: { profileId: Id<'profiles'>; now: 
 }
 
 /**
- * The coach's models, pinned to one OpenRouter session per person (an opaque hash of the profile
- * id) so their turns keep landing on the provider that holds their cached prompt prefix.
+ * The coach's models, Fast and Thinking, pinned to one OpenRouter session per person (an opaque
+ * hash of the profile id) so their turns keep landing on the provider that holds their cached
+ * prompt prefix.
  */
 export function loadCoachModels(profileId: Id<'profiles'>): CoachModels {
   const roles = withSessionAffinity(engineModelRoles(), profileId);
-  return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding };
+  return { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding, thinking: withSessionAffinity(thinkingModelRoles(), profileId) };
 }
 
 export async function loadPersonMemory(ctx: ActionCtx, profileId: Id<'profiles'>, now = Date.now()): Promise<PersonMemory> {
@@ -225,6 +227,7 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       takeAdded: async () => added((await ctx.runMutation(internal.reedReplies.steerReply, { ...run, take: true, finish: false })).messages),
       startWriting: async allowMore => added((await ctx.runMutation(internal.reedReplies.steerReply, { ...run, take: allowMore, finish: true })).messages),
       sendHoldingLine: content => ctx.runMutation(internal.reedReplies.sendHoldingLine, { ...run, content }),
+      escalate: () => ctx.runMutation(internal.reedReplies.escalateReply, run),
     };
     const result = await runCoachTurn({
       surface,
@@ -236,6 +239,9 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
       tracer,
       reactionAllowed: context.reactionAllowed,
       deadlineAt,
+      // The mode the reply was started (or retried) in; a Fast reply may still escalate.
+      replyMode: context.assistantMessage.replyMode ?? 'fast',
+      thinkingDeadlineAt: startedAt + Math.max(args.budgetMs, THINKING_REPLY_BUDGET_MS[surface]),
       onRecovery: phase => ctx.runMutation(internal.reed.markAssistantRecovery, { assistantMessageId: refs.assistantMessageId, threadId: refs.threadId, phase }),
     });
     const saved = await ctx.runMutation(internal.reed.completeAssistantMessage, {
