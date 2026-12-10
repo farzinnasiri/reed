@@ -102,6 +102,7 @@ export function evalTurnPort(addedWhileThinking: string[], at: number) {
   const activity: string[] = [];
   let writing = false;
   let holdingLine: string | null = null;
+  let escalated = false;
   const take = () => {
     const messages = waiting.splice(0);
     taken.push(...messages.map(message => message.content));
@@ -121,6 +122,7 @@ export function evalTurnPort(addedWhileThinking: string[], at: number) {
       holdingLine = text;
       return true;
     },
+    escalate: async () => { escalated = true; },
   };
-  return { port, record: () => ({ taken: [...taken], activity: [...activity], holdingLine, untaken: waiting.map(message => message.content) }) };
+  return { port, record: () => ({ taken: [...taken], activity: [...activity], holdingLine, escalated, untaken: waiting.map(message => message.content) }) };
 }

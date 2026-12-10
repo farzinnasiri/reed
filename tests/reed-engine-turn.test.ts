@@ -418,6 +418,7 @@ function scriptedPort(script: { added?: string[][]; atFinish?: string[] }) {
       return more.map(content => ({ content, at: context.now }));
     },
     sendHoldingLine: async () => true,
+    escalate: async () => { calls.push('escalate'); },
   };
   return { port, calls };
 }
@@ -454,4 +455,96 @@ test('outside the chat a reply stays one message, even if the voice splits it', 
   const voice = new ScriptedModel([new AIMessage('Do two more sets.\n---\nThen stop.')]);
   const result = await turn('workout', thinker, voice);
   assert.deepEqual(result.bubbles, ['Do two more sets.\n\nThen stop.']);
+});
+
+// Fast and Thinking. Each role gets its own scripted model, so a test can see which one answered.
+function modeModels() {
+  const brief = () => new ScriptedModel([new AIMessage('Brief.')]);
+  const fast = { thinker: brief(), analyst: brief(), researcher: brief(), voice: new ScriptedModel([new AIMessage('Fast voice.')]) };
+  const thinking = { thinker: brief(), analyst: brief(), researcher: brief(), voice: new ScriptedModel([new AIMessage('Thinking voice.')]) };
+  const pair = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+  const pairs = (set: typeof fast) => ({ thinker: pair(set.thinker), analyst: pair(set.analyst), researcher: pair(set.researcher), voice: pair(set.voice) });
+  return { fast, thinking, models: { ...pairs(fast), thinking: pairs(thinking) } };
+}
+
+const manyLookups = (count: number) => Array.from({ length: count }, (_, index) => call('training_summary', { from: '2026-09-01', to: `2026-10-${String(index + 1).padStart(2, '0')}` }));
+
+test('a Fast turn (the default) thinks on the Fast models, offers think_harder, and writes with the Fast voice', async () => {
+  const { fast, thinking, models } = modeModels();
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'How was my week?', ports: ports(), models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+  assert.equal(result.text, 'Fast voice.');
+  assert.deepEqual(result.thinking, { mode: 'fast', escalatedFor: null });
+  assert.equal(fast.thinker.seen.length, 1);
+  assert.equal(thinking.thinker.seen.length, 0);
+  assert.ok(fast.thinker.boundTools[0].includes('think_harder'));
+  assert.match(fast.thinker.descriptions.get('think_harder') ?? '', /Only for real difficulty.*Never for lookups/);
+  assert.match(textOf(fast.thinker.seen[0][0].content), /call think_harder/);
+});
+
+test('a Thinking turn uses the Thinking thinker and voice, more rounds, and never offers think_harder', async () => {
+  const { fast, thinking, models } = modeModels();
+  // 16 lookups and a brief: past the Fast chat budget of 14 model calls, inside Thinking's 22.
+  thinking.thinker = new ScriptedModel([...manyLookups(16), new AIMessage('Deep brief.')]);
+  models.thinking.thinker = { primary: { model: 'scripted', instance: thinking.thinker } };
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'Build me a 6-week plan around my knee.', ports: ports(), models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000, replyMode: 'thinking' });
+  assert.equal(result.text, 'Thinking voice.');
+  assert.equal(result.brief, 'Deep brief.');
+  assert.deepEqual(result.thinking, { mode: 'thinking', escalatedFor: null });
+  assert.equal(fast.thinker.seen.length, 0);
+  assert.equal(fast.voice.seen.length, 0);
+  assert.equal(thinking.thinker.seen.length, 17);
+  assert.ok(!thinking.thinker.boundTools[0].includes('think_harder'));
+  assert.doesNotMatch(textOf(thinking.thinker.seen[0][0].content), /think_harder/);
+});
+
+test('the same 16 lookups stop at the Fast round budget', async () => {
+  const { fast, models } = modeModels();
+  fast.thinker = new ScriptedModel([...manyLookups(16), new AIMessage('Deep brief.')]);
+  models.thinker = { primary: { model: 'scripted', instance: fast.thinker } };
+  await runCoachTurn({ surface: 'chat', context, message: 'How was my week?', ports: ports(), models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+  assert.equal(fast.thinker.seen.length, 14);
+});
+
+test('think_harder switches the rest of a Fast turn to Thinking: thinker, round budget, voice, and an honest label', async () => {
+  const { fast, thinking, models } = modeModels();
+  fast.thinker = new ScriptedModel([call('think_harder', { reason: 'knee pain and a plan' }), new AIMessage('never reached')]);
+  thinking.thinker = new ScriptedModel([...manyLookups(15), new AIMessage('Escalated brief.')]);
+  models.thinker = { primary: { model: 'scripted', instance: fast.thinker } };
+  models.thinking.thinker = { primary: { model: 'scripted', instance: thinking.thinker } };
+  const { port, calls } = scriptedPort({});
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'My knee hurts when I squat. Plan my next month?', ports: ports(), turn: port, models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000, thinkingDeadlineAt: Date.now() + 200_000 });
+  assert.equal(fast.thinker.seen.length, 1, 'only the round that escalated ran on the Fast thinker');
+  // 1 + 16 model calls: over the Fast budget of 14, so the Thinking budget applied after escalating.
+  assert.equal(thinking.thinker.seen.length, 16);
+  assert.equal(result.brief, 'Escalated brief.');
+  assert.equal(result.text, 'Thinking voice.');
+  assert.equal(fast.voice.seen.length, 0);
+  assert.deepEqual(result.thinking, { mode: 'fast', escalatedFor: 'knee pain and a plan' });
+  assert.ok(calls.includes('activity:Thinking it through'));
+  assert.ok(calls.includes('escalate'));
+});
+
+test('think_harder is offered once: calling it again changes nothing', async () => {
+  const { fast, thinking, models } = modeModels();
+  fast.thinker = new ScriptedModel([call('think_harder', { reason: 'hard' })]);
+  thinking.thinker = new ScriptedModel([call('think_harder', { reason: 'again' }), new AIMessage('Brief.')]);
+  models.thinker = { primary: { model: 'scripted', instance: fast.thinker } };
+  models.thinking.thinker = { primary: { model: 'scripted', instance: thinking.thinker } };
+  const { port, calls } = scriptedPort({});
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'Why has my bench stalled for two months?', ports: ports(), turn: port, models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000 });
+  assert.equal(result.thinking?.escalatedFor, 'hard');
+  assert.equal(calls.filter(entry => entry === 'escalate').length, 1);
+  const answer = thinking.thinker.seen[1].map(message => textOf(message.content)).join('\n');
+  assert.match(answer, /Already thinking this through/);
+});
+
+test('a long turn with someone watching ends at its round budget, not at LangGraph\'s recursion limit', async () => {
+  const { thinking, models } = modeModels();
+  thinking.thinker = new ScriptedModel([...manyLookups(30), new AIMessage('Brief.')]);
+  models.thinking.thinker = { primary: { model: 'scripted', instance: thinking.thinker } };
+  const { port } = scriptedPort({});
+  // Each round is about six graph steps with the steering middleware; 22 rounds used to overflow.
+  const result = await runCoachTurn({ surface: 'chat', context, message: 'Plan my next six weeks.', ports: ports(), turn: port, models, tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000, replyMode: 'thinking' });
+  assert.equal(thinking.thinker.seen.length, 22);
+  assert.equal(result.text, 'Thinking voice.');
 });

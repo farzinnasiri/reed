@@ -41,6 +41,11 @@ export class ReplyProgress {
     };
   }
 
+  /** A Fast reply escalated to Thinking: recorded on the reply. The label comes from think_harder's own activity. */
+  escalate() {
+    void this.port?.escalate().catch(() => undefined);
+  }
+
   /** Thinking is over: the reply is writing, and nothing more is folded in. */
   async startWriting() {
     if (this.port) this.fold(await this.port.startWriting(false).catch(() => []));

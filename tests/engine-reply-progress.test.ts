@@ -27,6 +27,7 @@ function port(options: { accept?: boolean } = {}) {
     takeAdded: async () => [],
     startWriting: async () => [],
     sendHoldingLine: async text => { sent.push(text); return options.accept ?? true; },
+    escalate: async () => undefined,
   };
   return { port: value, sent };
 }

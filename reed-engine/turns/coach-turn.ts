@@ -1,9 +1,10 @@
 import { analystSubagent, researcherSubagent } from '../agents/subagents';
-import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, WORKOUT_LIMITS, type Limits } from '../agents/thinker';
+import { Escalation, thinkHarderTool } from '../agents/escalation';
+import { BACKGROUND_LIMITS, CHAT_LIMITS, INTAKE_LIMITS, think, THINKING_CHAT_LIMITS, THINKING_INTAKE_LIMITS, THINKING_WORKOUT_LIMITS, WORKOUT_LIMITS, type Limits } from '../agents/thinker';
 import { cleanReply, enforceWordBudget, speak, splitBubbles, WORD_BUDGET } from '../agents/voice';
 import { ReplyProgress } from './reply-progress';
 import type { EnginePorts, RecoveryListener, TurnPort } from '../core/ports';
-import type { TurnContext, TurnResult } from '../core/types';
+import type { ReplyMode, TurnContext, TurnResult } from '../core/types';
 import { advanceActiveContext, isActiveContextEmpty, openSkillNames } from '../active-context';
 import { routeSkill } from '../agents/skill-route';
 import { REED_SKILLS } from '../agents/skills';
@@ -25,7 +26,10 @@ import { DEFAULT_MODEL } from '../models/roles';
 // something they handed Reed to take in. All three share the same core; they differ in budget,
 // situation and which tools they get.
 
-export type CoachModels = { thinker: ModelPair; analyst: ModelPair; researcher: ModelPair; voice: ModelPair; holding?: ModelPair };
+type ReplyModels = { thinker: ModelPair; analyst: ModelPair; researcher: ModelPair; voice: ModelPair };
+
+/** The Fast models, plus the Thinking ones (`thinkingModelRoles`). Without `thinking`, Thinking uses the Fast models with its own limits. */
+export type CoachModels = ReplyModels & { holding?: ModelPair; thinking?: ReplyModels };
 
 export type CoachSurface = 'chat' | 'workout' | 'intake';
 
@@ -42,6 +46,10 @@ type CoachTurnInput = {
   reactionAllowed: boolean;
   /** Epoch ms by which the whole turn, voice included, must be done. */
   deadlineAt: number;
+  /** Fast (default) or Thinking, as the person chose. A Fast turn may escalate to Thinking. */
+  replyMode?: ReplyMode;
+  /** The deadline once the turn runs as Thinking (chosen or escalated). Defaults to `deadlineAt`. */
+  thinkingDeadlineAt?: number;
   /** Split mode (default) runs thinker (Terra) then voice (Neon); single runs voice directly with tools. */
   mode?: CoachMode;
   /** The person watching the reply: progress labels, double texting, the holding line. */
@@ -49,7 +57,10 @@ type CoachTurnInput = {
 };
 
 const SKILL_NAMES = new Set(REED_SKILLS.map(skill => skill.name));
-const LIMITS: Record<CoachSurface, Limits> = { chat: CHAT_LIMITS, workout: WORKOUT_LIMITS, intake: INTAKE_LIMITS };
+const LIMITS: Record<ReplyMode, Record<CoachSurface, Limits>> = {
+  fast: { chat: CHAT_LIMITS, workout: WORKOUT_LIMITS, intake: INTAKE_LIMITS },
+  thinking: { chat: THINKING_CHAT_LIMITS, workout: THINKING_WORKOUT_LIMITS, intake: THINKING_INTAKE_LIMITS },
+};
 /** Time kept back from thinking for the voice to write the message. */
 const VOICE_RESERVE_MS = 40_000;
 
@@ -58,7 +69,7 @@ export function defaultCoachMode(env: Record<string, string | undefined> = proce
 }
 
 /** The tools a reply's thinking gets on each surface. Shared with the prompt audit (evals/prompt-audit.ts). */
-export function coachTools(args: { surface: CoachSurface; context: TurnContext; ports: EnginePorts; record: TurnRecord; reactionAllowed: boolean }) {
+export function coachTools(args: { surface: CoachSurface; context: TurnContext; ports: EnginePorts; record: TurnRecord; reactionAllowed: boolean; escalation?: Escalation | null }) {
   const { surface, context, ports, record } = args;
   const inWorkout = surface === 'workout';
   return [
@@ -72,6 +83,7 @@ export function coachTools(args: { surface: CoachSurface; context: TurnContext; 
     ...(surface === 'chat' ? [...planTools(ports.data, ports.actions, record), commitmentTool(record, context)] : []),
     ...(inWorkout ? workoutTools(ports.data, ports.actions, record) : []),
     ...(inWorkout ? [] : backgroundTools(ports.actions, record)),
+    ...(args.escalation ? [thinkHarderTool(args.escalation)] : []),
   ];
 }
 
@@ -91,13 +103,26 @@ export async function runCoachTurn(input: CoachTurnInput): Promise<TurnResult> {
 async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageMeter, progress: ReplyProgress): Promise<TurnResult> {
   const { context, ports, surface } = input;
   const mode = input.mode ?? defaultCoachMode();
+  const replyMode = input.replyMode ?? 'fast';
   const record = new TurnRecord();
   const inWorkout = surface === 'workout';
-  const tools = coachTools({ surface, context, ports, record, reactionAllowed: input.reactionAllowed });
+  // Fast or Thinking. A Fast split turn can escalate: from then on it runs as Thinking.
+  const thinkingModels = input.models.thinking ?? input.models;
+  const thinkingDeadlineAt = Math.max(input.deadlineAt, input.thinkingDeadlineAt ?? input.deadlineAt);
+  const startsThinking = replyMode === 'thinking';
+  const models = startsThinking ? thinkingModels : input.models;
+  const escalation = !startsThinking && mode === 'split'
+    ? new Escalation({ thinker: thinkingModels.thinker, analyst: thinkingModels.analyst, researcher: thinkingModels.researcher, limits: LIMITS.thinking[surface], deadlineAt: thinkingDeadlineAt - VOICE_RESERVE_MS })
+    : null;
+  escalation?.onEscalate(() => progress.escalate());
+  const inThinking = () => startsThinking || Boolean(escalation?.escalated);
+  const voiceModels = () => (inThinking() ? thinkingModels.voice : input.models.voice);
+  const deadlineAt = () => (inThinking() ? thinkingDeadlineAt : input.deadlineAt);
+  const tools = coachTools({ surface, context, ports, record, reactionAllowed: input.reactionAllowed, escalation });
   const person = renderPerson(context);
   const wordBudget = surface === 'chat' ? Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]) : WORD_BUDGET[surface];
-  const thinkingDeadline = input.deadlineAt - VOICE_RESERVE_MS;
-  const subagents = inWorkout ? [] : [analystSubagent(ports.data, input.models.analyst, thinkingDeadline), researcherSubagent(input.models.researcher, thinkingDeadline)];
+  const thinkingDeadline = deadlineAt() - VOICE_RESERVE_MS;
+  const subagents = inWorkout ? [] : [analystSubagent(ports.data, models.analyst, thinkingDeadline, escalation ?? undefined), researcherSubagent(models.researcher, thinkingDeadline, escalation ?? undefined)];
   const readSkills: string[] = [];
   const onReadSkill = (name: string) => readSkills.push(name);
   // Open the skill their words plainly call for, saving the round that would only read it.
@@ -132,8 +157,8 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       message: lastMessage,
       tools,
       subagents,
-      models: input.models.voice,
-      limits: LIMITS[surface],
+      models: models.voice,
+      limits: LIMITS[replyMode][surface],
       deadlineAt: thinkingDeadline,
       tracer: input.tracer,
       onRecovery: input.onRecovery,
@@ -155,8 +180,8 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
         history: context.recentMessages,
         timeZone: context.person.timeZone,
         task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
-        models: input.models.voice,
-        deadlineAt: input.deadlineAt,
+        models: voiceModels(),
+        deadlineAt: deadlineAt(),
         tracer: input.tracer,
         onRecovery: input.onRecovery,
       });
@@ -166,24 +191,25 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
         name: `reed.${surface}.voice`,
         wordBudget,
         systemPrompt: voicePrompt({ surface, person, wordBudget }),
-        models: input.models.voice,
-        deadlineAt: input.deadlineAt,
+        models: voiceModels(),
+        deadlineAt: deadlineAt(),
         tracer: input.tracer,
       });
     }
   } else {
     const thought = await think({
       name: `reed.${surface}.thinker`,
-      systemPrompt: thinkerPrompt({ surface, uiPrompt: null }),
+      systemPrompt: thinkerPrompt({ surface, uiPrompt: null, canThinkHarder: Boolean(escalation) }),
       person,
       history: context.recentMessages,
       timeZone: context.person.timeZone,
       message: lastMessage,
       tools,
       subagents,
-      models: input.models.thinker,
-      limits: LIMITS[surface],
+      models: models.thinker,
+      limits: LIMITS[replyMode][surface],
       deadlineAt: thinkingDeadline,
+      escalation: escalation ?? undefined,
       tracer: input.tracer,
       onRecovery: input.onRecovery,
       onReadSkill,
@@ -203,8 +229,8 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
       history: context.recentMessages,
       timeZone: context.person.timeZone,
       task: voiceTask({ moment: renderMoment(context), message: heard.message, brief, attachments: record.describe(), holdingLine: heard.holdingLine }),
-      models: input.models.voice,
-      deadlineAt: input.deadlineAt,
+      models: voiceModels(),
+      deadlineAt: deadlineAt(),
       tracer: input.tracer,
       onRecovery: input.onRecovery,
     });
@@ -252,6 +278,9 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     cost_usd: all.costUsd,
     usage_by_role: usage,
     mode,
+    reply_mode: replyMode,
+    escalated: Boolean(escalation?.escalated),
+    voice_model: voiceModels().primary.model,
     surface,
     tool_calls: toolCalls.length,
     tools: toolCalls.join(','),
@@ -270,7 +299,8 @@ async function coachTurn(input: CoachTurnInput, startedAt: number, meter: UsageM
     mounted_skills: activeContext.mountedSkills.map(skill => skill.name).join(','),
     topic_changed: record.effects.activeContextUpdate?.topicChanged ?? false,
   });
-  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings };
+  const thinking = { mode: replyMode, escalatedFor: escalation?.reason ?? null };
+  return { text, bubbles, holdingLine: progress.holdingLine, added: [...progress.added], presentation, effects: record.effects, brief, toolCalls, timedOut, timings, thinking };
 }
 
 /**

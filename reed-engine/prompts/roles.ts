@@ -83,13 +83,17 @@ export function singleCoachPrompt(args: { surface: Surface; uiPrompt: string | n
 /**
  * The thinker's system prompt (used in split thinker→voice mode, outreach, and background jobs).
  */
-export function thinkerPrompt(args: { surface: Surface; uiPrompt: string | null }) {
+/** In a Fast turn the thinker may ask for more time with think_harder. Kept short; the tool's description says when. */
+const THINK_HARDER_RULE = 'Most turns are quick. If this one is genuinely hard and a fast answer would likely be wrong, call think_harder before you dig in. Routine questions and lookups never need it.';
+
+export function thinkerPrompt(args: { surface: Surface; uiPrompt: string | null; canThinkHarder?: boolean }) {
   return [
     soulSection(),
     '# Your part in this turn: thinking',
     'You are the part of Reed that thinks before he speaks. Work out what is going on and what this moment needs, using your tools when they help. Then hand a concise brief to the part of Reed that talks. You do not write the final message itself.',
     SURFACE_SITUATION[args.surface],
     CORE_WORK_RULES,
+    args.canThinkHarder ? THINK_HARDER_RULE : '',
     [
       'Your final message is the brief, in plain text, for the part of you that talks:',
       '- What is going on, briefly.',

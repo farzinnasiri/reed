@@ -23,6 +23,7 @@ const LABELS: Record<string, (args: Args) => string> = {
   propose_workout_swap: () => 'Working out a swap',
   recall: () => 'Looking back through our chats',
   read_skill: () => 'Thinking it through',
+  think_harder: () => 'Thinking it through',
   look_again: () => 'Looking at your photo again',
   web_search: () => 'Looking that up',
   propose_commitment: () => 'Shaping a challenge',

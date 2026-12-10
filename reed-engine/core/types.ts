@@ -242,6 +242,13 @@ export type Presentation = {
   reaction?: string;
 };
 
+/**
+ * How much thought a reply gets. Fast is the default; Thinking runs the thinker longer and harder
+ * and writes with the Thinking voice. A Fast turn can escalate to Thinking (think_harder).
+ */
+export type ReplyMode = 'fast' | 'thinking';
+export const REPLY_MODES: readonly ReplyMode[] = ['fast', 'thinking'];
+
 export type TurnResult = {
   /** The whole reply. For a chat reply, the bubbles joined by blank lines. */
   text: string;
@@ -260,6 +267,8 @@ export type TurnResult = {
   timedOut: boolean;
   /** Where the time went, in ms from the start of the engine run. Replies to the person only. */
   timings?: TurnTimings;
+  /** Replies to the person only: the mode it started in, and why it escalated to Thinking, if it did. */
+  thinking?: { mode: ReplyMode; escalatedFor: string | null };
 };
 
 /** Where a reply's time went, in ms from the start of the engine run. */

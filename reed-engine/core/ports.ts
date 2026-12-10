@@ -77,6 +77,8 @@ export interface TurnPort {
   startWriting(allowMore: boolean): Promise<AddedMessage[]>;
   /** Sends the holding line as a real message. False when it was too late or one was sent already. */
   sendHoldingLine(text: string): Promise<boolean>;
+  /** A Fast reply escalated to Thinking (think_harder). Recorded on the reply. */
+  escalate(): Promise<unknown>;
 }
 
 /** Photos they sent. Only photos of this person, by the ids shown in the prompt. */

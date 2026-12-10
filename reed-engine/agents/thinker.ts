@@ -8,6 +8,7 @@ import type { ConversationMessage } from '../core/types';
 import { createChatModel } from '../models/provider';
 import { DEFAULT_RETRY, resilienceMiddleware, type ModelPair } from '../models/resilience';
 import type { EngineTracer } from '../tracing/tracer';
+import { escalationMiddleware, type Escalation, type EscalationRole } from './escalation';
 import { REED_SKILLS, readSkillTool, skillsIndex } from './skills';
 import { toolGuardMiddleware } from './tool-guard';
 
@@ -29,6 +30,11 @@ export const WORKOUT_LIMITS: Limits = { modelCalls: 8, toolCalls: 14, timeoutMs:
 export const INTAKE_LIMITS: Limits = { modelCalls: 16, toolCalls: 40, timeoutMs: 300_000 };
 export const BACKGROUND_LIMITS: Limits = { modelCalls: 30, toolCalls: 80, timeoutMs: 420_000 };
 export const SUBAGENT_LIMITS: Limits = { modelCalls: 10, toolCalls: 24, timeoutMs: 0 };
+// A Thinking reply (chosen, or escalated from Fast): more rounds and more time. The timeouts sit
+// inside the Thinking reply budgets (convex/reedEngineBudget.ts) minus the voice's reserve.
+export const THINKING_CHAT_LIMITS: Limits = { modelCalls: 22, toolCalls: 45, timeoutMs: 330_000 };
+export const THINKING_WORKOUT_LIMITS: Limits = { modelCalls: 12, toolCalls: 20, timeoutMs: 110_000 };
+export const THINKING_INTAKE_LIMITS: Limits = { modelCalls: 22, toolCalls: 50, timeoutMs: 400_000 };
 
 type ThinkArgs = {
   name: string;
@@ -56,6 +62,8 @@ type ThinkArgs = {
   onToolStart?: (name: string, args: Record<string, unknown>) => void;
   /** Double texting: what they added while the loop runs, as a message for it to read. */
   steer?: Steer;
+  /** A Fast turn that may escalate: then the loop switches to the Thinking model, limits and deadline. */
+  escalation?: Escalation;
 };
 
 /**
@@ -83,12 +91,28 @@ export function composeSystemPrompt(systemPrompt: string, person = '') {
   return [systemPrompt, skillsIndex(REED_SKILLS), person].filter(Boolean).join('\n\n');
 }
 
-/** Middleware that bounds one agent run: retries and backup, model calls, tool calls. */
-export function limitMiddleware(models: ModelPair, limits: Limits, deadlineAt?: number, onRecovery?: RecoveryListener) {
+/**
+ * Middleware that bounds one agent run: retries and backup, model calls, tool calls. With an
+ * escalation, the run also switches to its Thinking model, limits (the thinker's only) and deadline
+ * when the turn escalates. Both LangChain limit middlewares read their options on every call, so
+ * raising them mid-run takes effect (tests/reed-engine-turn.test.ts covers it).
+ */
+export function limitMiddleware(models: ModelPair, limits: Limits, deadlineAt?: number, onRecovery?: RecoveryListener, escalation?: { state: Escalation; role: EscalationRole }) {
+  const policy = { ...DEFAULT_RETRY, deadlineAt, onRecovery };
+  const modelCalls = { runLimit: limits.modelCalls, exitBehavior: 'end' as const };
+  const toolCalls = { runLimit: limits.toolCalls, exitBehavior: 'continue' as const };
+  escalation?.state.onEscalate(() => {
+    const to = escalation.state.to;
+    policy.deadlineAt = to.deadlineAt;
+    if (escalation.role !== 'thinker') return;
+    modelCalls.runLimit = Math.max(modelCalls.runLimit, to.limits.modelCalls);
+    toolCalls.runLimit = Math.max(toolCalls.runLimit, to.limits.toolCalls);
+  });
   return [
-    resilienceMiddleware(models, { ...DEFAULT_RETRY, deadlineAt, onRecovery }),
-    modelCallLimitMiddleware({ runLimit: limits.modelCalls, exitBehavior: 'end' }),
-    toolCallLimitMiddleware({ runLimit: limits.toolCalls, exitBehavior: 'continue' }),
+    ...(escalation ? [escalationMiddleware(escalation.state, escalation.role)] : []),
+    resilienceMiddleware(models, policy),
+    modelCallLimitMiddleware(modelCalls),
+    toolCallLimitMiddleware(toolCalls),
   ];
 }
 
@@ -128,19 +152,32 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
     tools: thinkingTools(args.tools, args.onReadSkill, args.openSkills),
     systemPrompt: composeSystemPrompt(args.systemPrompt, args.person),
     middleware: [
-      ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery),
+      ...limitMiddleware(args.models, args.limits, args.deadlineAt, args.onRecovery, args.escalation && { state: args.escalation, role: 'thinker' }),
       toolGuardMiddleware(args.onToolStart),
       ...(args.steer ? [steerMiddleware(args.steer)] : []),
       ...(subagents.length ? [subagentMiddleware(model, subagents)] : []),
     ],
   });
 
-  const timeoutMs = Math.min(args.limits.timeoutMs, args.deadlineAt - Date.now());
+  const startedAt = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const arm = (limits: Limits, deadlineAt: number) => {
+    if (done) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), Math.max(0, Math.min(startedAt + limits.timeoutMs, deadlineAt) - Date.now()));
+  };
+  arm(args.limits, args.deadlineAt);
+  // Escalating gives the rest of the loop the Thinking time, counted from when thinking began.
+  const escalation = args.escalation;
+  escalation?.onEscalate(() => arm(escalation.to.limits, escalation.to.deadlineAt));
+  const modelCalls = Math.max(args.limits.modelCalls, escalation?.to.limits.modelCalls ?? 0);
   const toolCalls: string[] = [];
   try {
-    const options = { recursionLimit: args.limits.modelCalls * 4 + 10, signal: controller.signal, callbacks: args.tracer.callbacks(args.name) };
+    // A round is about six graph steps (middleware hooks, the model, the tools), so the model-call
+    // limit, not LangGraph's recursion limit, is what ends a long loop.
+    const options = { recursionLimit: modelCalls * 8 + 20, signal: controller.signal, callbacks: args.tracer.callbacks(args.name) };
     let messages = (await agent.invoke({ messages: [...toLangChainHistory(args.history, args.timeZone), new HumanMessage(args.message)] }, options)).messages as BaseMessage[];
     // They wrote again just as the loop finished: read it and pick up where it left off.
     for (let resumes = 0; args.steer; resumes += 1) {
@@ -160,6 +197,7 @@ export async function think(args: ThinkArgs): Promise<ThinkResult> {
     }
     throw error;
   } finally {
+    done = true;
     clearTimeout(timer);
   }
 }
