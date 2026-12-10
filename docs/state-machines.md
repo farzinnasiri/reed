@@ -196,7 +196,7 @@ The legacy memory tables (`reedMemoryNotes`, `reedCoachMentalModels`, `reedCoach
 
 ### Beliefs
 
-`beliefs.status`: `active | past | retired`. One row per key. Replaces memory notes with the same rules.
+`beliefs.status`: `active | past | retired | hypothesis | ruled_out`. One row per key. Replaces memory notes with the same rules. `hypothesis` and `ruled_out` belong to a question's explanations (below) and only `applyQuestionDraft` moves them; `writeBelief`, `retireBeliefByKey` and `removeByPerson` leave them alone.
 
 | From | To | Guard |
 | --- | --- | --- |
@@ -205,6 +205,28 @@ The legacy memory tables (`reedMemoryNotes`, `reedCoachMentalModels`, `reedCoach
 | `active` or `past` | `retired` | Not already retired. Reflection can retire only inferred beliefs it was allowed to touch |
 
 `retiredBy: person` is the sticky case. `retiredBy` is cleared when a belief becomes `active` again. Migrated summaries, coach states and profile insights are `past` beliefs with source `migrated`, found with recall.
+
+### Questions
+
+`questions.status`: `open | closed`. One row per key, written only by a turn (`track_question`, saved with the reply by `applyQuestionDraft` in `convex/questions.ts`). Every change runs through `reviseQuestion` (`reed-engine/questions.ts`) and is all or nothing: a change that no longer fits where the question stands is skipped whole.
+
+| From | To | Guard |
+| --- | --- | --- |
+| — | `open` | Has words (`ask`). Fewer than 5 other questions open. `openedOn` is the local day |
+| `open` | `open` | Rewords, adds or changes explanations, or rules one out. At most 4 explanations live and 10 in all |
+| `open` | `closed` | Has a conclusion. `held`, if given, must be a live explanation |
+| `closed` | `open` | `ask` again, with room under the cap. Conclusion cleared, `openedOn` reset; explanations keep their states |
+
+Its explanations are beliefs with `questionKey`, keyed `<question>--<explanation>`:
+
+| From | To | Guard |
+| --- | --- | --- |
+| — | `hypothesis` | New key on an open question, with text and confidence. A key already used by any other belief is never taken over |
+| `hypothesis` | `ruled_out` | `ruledOut` reason. Kept, shown under the question, found with recall |
+| `ruled_out` | `hypothesis` | Any other change to it brings it back into play |
+| `hypothesis` | `active` | The question closes with it as `held`: statement becomes the conclusion, `whatWouldChangeIt` cleared, `questionKey` kept. From then on an ordinary belief |
+
+Untested explanations stay `hypothesis` when a question closes without them, and come back into play if it reopens.
 
 ### Journeys
 

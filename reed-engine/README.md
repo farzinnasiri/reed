@@ -143,6 +143,17 @@ is told about, and the time he has, differ.
   - the person's own edit always wins, and a belief they removed stays removed until they bring it up;
   - Reed in conversation may change anything, except that an inference never replaces their words;
   - reflection between conversations only touches its own inferences, and never revives a belief.
+- **Questions** (`questions`, `convex/questions.ts`; logic in `questions.ts`): what Reed is working
+  out over days or weeks ("why does the left knee hurt in deep squats"), so an investigation
+  survives the 48 h scratchpad. The thinker opens and moves them with `track_question`: possible
+  explanations (each a belief with status `hypothesis`, a confidence, evidence for and against, and
+  its cheapest test in `whatWouldChangeIt`), explanations ruled out with the reason (`ruled_out`,
+  kept), and a close with a conclusion. The explanation that held becomes an ordinary active
+  belief. At most 5 open, 4 explanations in play each, 10 in all. Every change runs through
+  `reviseQuestion` both in the tool (so the thinker hears what's wrong) and when saved with the
+  reply (all or nothing). Open questions sit in the thinker's person section; the voice doesn't see
+  them, so the reply stays one clear call. Closed questions and ruled-out explanations are found
+  with `recall`. Explanation keys are `<question>--<explanation>`, so they never collide with notes.
 - **Person model** (`personModels`, `convex/personModels.ts`): Reed's working picture of the person,
   rewritten by background reflection until the person edits it, plus their own words (values, how to
   talk to them, constraints, levers). One row per profile, created by the first write.
@@ -152,7 +163,8 @@ is told about, and the time he has, differ.
   after a day's last message (`convex/reedMemory.ts`). The last 14 days are in every prompt; older days
   and past notes are found with the `recall` tool.
 - **Belief states**: active (carried every turn), past (was true, kept as history, found with `recall`),
-  retired (wrong or removed). Short-lived beliefs carry an `until` day and become past on their own.
+  retired (wrong or removed), and for a question's explanations hypothesis and ruled_out (shown under
+  the question, never as notes; `remember`, `forget`, reflection and Settings can't touch them). Short-lived beliefs carry an `until` day and become past on their own.
   Reflection cleans up: merges near-duplicates, moves stale patterns to past.
 - **Forgetting**: removing a belief in Settings also rewrites Reed's picture and the journal days that
   mention it (`forgetEverywhere`).
@@ -164,8 +176,9 @@ is told about, and the time he has, differ.
 ## Prompt layout and caching
 
 Most stable first, so the cached prefix is as long as possible: the soul and role instructions
-(the same for everyone), the skills index, then the person (agreement, picture, notes, journeys,
-journal), then the conversation, and the moment (time, gap, rhythm and state, app state, photos) last,
+(the same for everyone), the skills index, then the person (agreement, picture, notes, open
+questions (thinker only), journeys, journal), then the conversation, and the moment (time, gap,
+rhythm and state, app state, photos) last,
 inside the final message. History carries a day heading and a time on every message.
 
 What keeps the prefix the same from one turn to the next:
@@ -200,7 +213,7 @@ gets 7 minutes for chat and 160 seconds in a workout (see Fast and Thinking abov
 also has call limits (Fast chat: 14 model calls, 30 tool calls), and each specialist has its own
 (10 and 24).
 
-When thinking runs out of time, half-made cards and proposals are dropped, notes are kept, and
+When thinking runs out of time, half-made cards and proposals are dropped, notes and question changes are kept, and
 outside a workout the question becomes a background job, so "I'll come back to you" is true.
 If a run dies anyway (a deploy, a crash), the expiry scheduled with it fails the reply or job
 and tells the person, so nothing stays stuck.
