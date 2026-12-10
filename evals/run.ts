@@ -2,7 +2,8 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { engineModelRoles, hasApiKeyForModel } from '../reed-engine';
+import { engineModelRoles, hasApiKeyForModel, thinkingModelRoles, type ReplyMode } from '../reed-engine';
+import { THINKING_VOICE_MODEL } from '../reed-engine/models/roles';
 import { loadPersonaBackend } from './backend';
 import { allCases, pendingFlaggedFiles } from './cases';
 import { judgeModels } from './judge';
@@ -10,16 +11,16 @@ import { PERSONAS } from './personas';
 import { evalContext, evalPorts } from './ports';
 import { report, summarize, transcript } from './report';
 import { runCase } from './run-case';
-import { scriptedModels } from './scripted-model';
-import { turnAdded, type CaseResult, type EvalCase, type RunSummary } from './types';
+import { SCRIPTED_THINKING_VOICE_REPLY, SCRIPTED_VOICE_REPLY, scriptedModels } from './scripted-model';
+import { turnAdded, turnMessage, type CaseResult, type EvalCase, type RunSummary } from './types';
 
-// pnpm run evals [-- --case <id,...>] [--persona john|alex] [--label name] [--concurrency 4] [--no-judge] [--dry-run]
+// pnpm run evals [-- --case <id,...>] [--persona john|alex] [--label name] [--mode fast|thinking] [--concurrency 4] [--no-judge] [--dry-run]
 //
 // Runs the real coach turn against the persona snapshots and writes evals/runs/<time>-<label>/.
 // Needs OPENROUTER_API_KEY in the environment (except --dry-run). Nothing is written to any
 // Convex deployment, and no traces go to PostHog.
 
-const USAGE = 'Usage: pnpm run evals [-- --case <id,...>] [--persona john|alex] [--label <name>] [--concurrency <n>] [--no-judge] [--dry-run]';
+const USAGE = 'Usage: pnpm run evals [-- --case <id,...>] [--persona john|alex] [--label <name>] [--mode fast|thinking] [--concurrency <n>] [--no-judge] [--dry-run]';
 
 function options() {
   const { values } = parseArgs({
@@ -28,6 +29,7 @@ function options() {
       case: { type: 'string', multiple: true },
       persona: { type: 'string' },
       label: { type: 'string', default: 'run' },
+      mode: { type: 'string', default: 'fast' },
       concurrency: { type: 'string', default: '4' },
       'no-judge': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
@@ -42,6 +44,7 @@ function options() {
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error(`--concurrency must be a positive whole number. ${USAGE}`);
   if (values.persona && !(values.persona in PERSONAS)) throw new Error(`Unknown persona "${values.persona}". ${USAGE}`);
   if (!/^[\w-]+$/.test(values.label)) throw new Error('--label may only use letters, numbers, - and _.');
+  if (values.mode !== 'fast' && values.mode !== 'thinking') throw new Error(`--mode is fast or thinking. ${USAGE}`);
   return {
     caseIds: (values.case ?? []).flatMap(value => value.split(',')).map(value => value.trim()).filter(Boolean),
     persona: values.persona,
@@ -49,6 +52,7 @@ function options() {
     concurrency,
     judge: !values['no-judge'],
     dryRun: values['dry-run'],
+    replyMode: values.mode as ReplyMode,
   };
 }
 
@@ -71,7 +75,8 @@ async function loadBackends(cases: EvalCase[]) {
   console.log(`Loaded ${moments.size} persona snapshot${moments.size === 1 ? '' : 's'} in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
 }
 
-async function dryRun(cases: EvalCase[]) {
+async function dryRun(cases: EvalCase[], replyMode: ReplyMode) {
+  const expectedVoice = replyMode === 'thinking' ? SCRIPTED_THINKING_VOICE_REPLY : SCRIPTED_VOICE_REPLY;
   for (const evalCase of cases) {
     const persona = PERSONAS[evalCase.persona];
     const now = evalCase.now ?? persona.now;
@@ -83,9 +88,11 @@ async function dryRun(cases: EvalCase[]) {
     if (!summary.summary) throw new Error(`${evalCase.id}: the training summary came back empty.`);
     if (!persona.facts.length) throw new Error(`${persona.key} has no facts for the judge.`);
     // The real coach turn and the whole harness, on scripted models: steering, bubbles, checks.
-    const result = await runCase(evalCase, { models: scriptedModels(), judge: false });
+    const result = await runCase(evalCase, { models: scriptedModels(), judge: false, replyMode });
     if (result.error) throw new Error(`${evalCase.id}: the scripted turn failed: ${result.error}`);
     for (const [index, turn] of result.turns.entries()) {
+      if (turn.reply !== expectedVoice.replace('\n---\n', '\n\n')) throw new Error(`${evalCase.id} turn ${index + 1}: a ${replyMode} turn was not written by the ${replyMode} voice.`);
+      if (turn.thinking?.mode !== replyMode || turn.thinking.escalatedFor) throw new Error(`${evalCase.id} turn ${index + 1}: expected a ${replyMode} turn that did not escalate, got ${JSON.stringify(turn.thinking)}.`);
       if (turn.bubbles?.length !== 2) throw new Error(`${evalCase.id} turn ${index + 1}: expected the scripted reply as 2 bubbles, got ${turn.bubbles?.length ?? 'none'}.`);
       const added = turnAdded(evalCase.turns[index]);
       if (added.length && !turn.added?.every(item => item.taken)) throw new Error(`${evalCase.id} turn ${index + 1}: a message sent mid-turn was not taken into the reply.`);
@@ -95,7 +102,20 @@ async function dryRun(cases: EvalCase[]) {
     const doubleTexts = evalCase.turns.reduce((total, turn) => total + turnAdded(turn).length, 0);
     console.log(`ok  ${evalCase.id.padEnd(36)} ${evalCase.turns.length} turn${evalCase.turns.length === 1 ? ' ' : 's'}${doubleTexts ? `, ${doubleTexts} mid-turn` : ''}  ${context.momentum[0] ?? ''}  notes ${context.memory.notes.length}, history ${context.recentMessages.length}`);
   }
-  console.log(`\nDry run passed: ${cases.length} cases through the real turn on scripted models, no network.`);
+  if (replyMode === 'fast') await dryRunEscalation(cases[0]);
+  console.log(`\nDry run passed: ${cases.length} ${replyMode} cases through the real turn on scripted models, no network.`);
+}
+
+/** A Fast turn whose thinker calls think_harder: the rest runs as Thinking, written by the Thinking voice (Neon). */
+async function dryRunEscalation(evalCase: EvalCase) {
+  const result = await runCase({ ...evalCase, id: `${evalCase.id}-escalated`, turns: [turnMessage(evalCase.turns[0])] }, { models: scriptedModels({ escalate: true }), judge: false, replyMode: 'fast' });
+  if (result.error) throw new Error(`escalation: the scripted turn failed: ${result.error}`);
+  const [turn] = result.turns;
+  if (turn.thinking?.mode !== 'fast' || turn.thinking.escalatedFor !== 'a hard question') throw new Error(`escalation: expected a Fast turn that escalated, got ${JSON.stringify(turn.thinking)}.`);
+  const voices = turn.llmCalls.filter(call => call.role === 'voice').map(call => call.model);
+  if (!voices.length || voices.some(model => model !== THINKING_VOICE_MODEL)) throw new Error(`escalation: the reply should be written by ${THINKING_VOICE_MODEL}, got ${voices.join(', ') || 'no voice call'}.`);
+  if (!turn.toolCalls.some(call => call.name === 'think_harder')) throw new Error('escalation: think_harder was not recorded.');
+  console.log(`ok  ${`${evalCase.id} (escalated)`.padEnd(36)} think_harder → Thinking thinker and ${THINKING_VOICE_MODEL}`);
 }
 
 async function pool<T, R>(items: T[], concurrency: number, run: (item: T) => Promise<R>) {
@@ -127,22 +147,25 @@ async function main() {
   const pending = pendingFlaggedFiles();
   if (pending.length) console.log(`${pending.length} flagged repl${pending.length === 1 ? 'y' : 'ies'} in evals/cases/flagged/ still need persona, title, turns and expect before they run.`);
   await loadBackends(cases);
-  if (opts.dryRun) return await dryRun(cases);
+  if (opts.dryRun) return await dryRun(cases, opts.replyMode);
 
   const roles = engineModelRoles();
-  // The holding role too, so a slow turn sends its holding line as it would in the app.
-  const models = { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding };
+  const thinking = thinkingModelRoles();
+  // The holding role too, so a slow turn sends its holding line as it would in the app. Fast
+  // turns carry the Thinking set as well, for escalation.
+  const models = { thinker: roles.thinker, analyst: roles.analyst, researcher: roles.researcher, voice: roles.voice, holding: roles.holding, thinking };
   const judge = judgeModels();
-  const needed = [...Object.values(models).map(pair => pair.primary.model), ...(opts.judge ? [judge.primary.model] : [])];
+  const { thinking: _thinking, ...fastModels } = models;
+  const needed = [...[...Object.values(fastModels), ...Object.values(thinking)].map(pair => pair.primary.model), ...(opts.judge ? [judge.primary.model] : [])];
   const missing = needed.filter(model => !hasApiKeyForModel(model));
   if (missing.length) throw new Error(`No API key for ${[...new Set(missing)].join(', ')}. Set OPENROUTER_API_KEY in the environment (or use --dry-run).`);
 
   const startedAt = new Date();
   const dir = join(__dirname, 'runs', `${startedAt.toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${opts.label}`);
-  console.log(`Running ${cases.length} cases, ${opts.concurrency} at a time${opts.judge ? `, judged by ${judge.primary.model}` : ''}.`);
+  console.log(`Running ${cases.length} ${opts.replyMode} cases, ${opts.concurrency} at a time${opts.judge ? `, judged by ${judge.primary.model}` : ''}.`);
   let done = 0;
   const results: CaseResult[] = await pool(cases, opts.concurrency, async evalCase => {
-    const result = await runCase(evalCase, { models, judge: opts.judge, judgeModels: judge });
+    const result = await runCase(evalCase, { models, judge: opts.judge, judgeModels: judge, replyMode: opts.replyMode });
     done += 1;
     const failed = result.checks.filter(check => !check.pass).length;
     const seconds = result.turns.reduce((total, turn) => total + turn.latencyMs, 0) / 1000;
@@ -155,9 +178,9 @@ async function main() {
     startedAt: startedAt.toISOString(),
     finishedAt: new Date().toISOString(),
     gitCommit: gitCommit(),
-    models: Object.fromEntries(Object.entries(models).map(([role, pair]) => [role, `${pair.primary.model}${pair.primary.reasoningEffort ? ` (${pair.primary.reasoningEffort})` : ''}`])),
+    models: Object.fromEntries([...Object.entries(fastModels), ...Object.entries(thinking).map(([role, pair]) => [`thinking ${role}`, pair] as const)].map(([role, pair]) => [role, `${pair.primary.model}${pair.primary.reasoningEffort ? ` (${pair.primary.reasoningEffort})` : ''}`])),
     judgeModel: opts.judge ? judge.primary.model : null,
-    options: { concurrency: opts.concurrency, judge: opts.judge, filters: [...opts.caseIds, ...(opts.persona ? [`persona:${opts.persona}`] : [])] },
+    options: { concurrency: opts.concurrency, judge: opts.judge, filters: [...opts.caseIds, ...(opts.persona ? [`persona:${opts.persona}`] : [])], replyMode: opts.replyMode },
     totals: summarize(results),
     cases: results,
   };

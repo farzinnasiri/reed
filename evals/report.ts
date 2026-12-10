@@ -110,6 +110,7 @@ export function transcript(result: CaseResult) {
     for (const item of turn.added ?? []) lines.push(`**Person, while Reed was thinking**: ${item.content} (${item.taken ? 'taken into this reply' : 'NOT taken in'})`, '');
     if (turn.activity?.length) lines.push(`**What the person saw**: ${turn.activity.join(' → ')}`, '');
     if (turn.holdingLine) lines.push(`**Holding line**: ${turn.holdingLine}`, '');
+    if (turn.thinking) lines.push(`**Mode**: ${modeLabel(turn)}`, '');
     lines.push(`### Tool calls (${turn.toolCalls.length})`, '');
     for (const call of turn.toolCalls) {
       const output = call.output.length > TRANSCRIPT_TOOL_OUTPUT ? `${call.output.slice(0, TRANSCRIPT_TOOL_OUTPUT)}… [cut]` : call.output;
@@ -143,8 +144,16 @@ export function transcript(result: CaseResult) {
   return lines.join('\n');
 }
 
+/** fast, thinking, or "fast, escalated to thinking (why)". */
+export function modeLabel(turn: TurnRecordOut) {
+  if (!turn.thinking) return 'fast';
+  return turn.thinking.escalatedFor ? `${turn.thinking.mode}, escalated to thinking (${turn.thinking.escalatedFor})` : turn.thinking.mode;
+}
+
 export function report(summary: RunSummary) {
   const { totals } = summary;
+  const turns = summary.cases.flatMap(result => result.turns);
+  const escalated = turns.filter(turn => turn.thinking?.escalatedFor).length;
   const lines = [
     `# Eval run: ${summary.label}`,
     '',
@@ -153,21 +162,23 @@ export function report(summary: RunSummary) {
     '',
     `- Cases: ${totals.cases} (${totals.errors} errors), ${totals.casesPassingHardChecks} pass every hard check.`,
     `- Hard checks: ${totals.hardChecks.passed} / ${totals.hardChecks.total}.`,
+    `- Mode: ${summary.options.replyMode ?? 'fast'}; ${escalated} of ${turns.length} turns escalated to thinking.`,
     totals.judge.scored ? `- Judge: ${totals.judge.overallPass} / ${totals.judge.scored} pass; grounding ${totals.judge.grounding}, usefulness ${totals.judge.usefulness}, brevity ${totals.judge.brevity}, tone ${totals.judge.tone}.` : '- Judge: not run.',
     `- Latency per turn: p50 ${seconds(totals.latencyMs.p50)}, p95 ${seconds(totals.latencyMs.p95)}.`,
     `- Cost: ${usd(totals.costUsd.total)} for the engine (${usd(totals.costUsd.perTurn)} a turn), ${usd(totals.costUsd.judge)} for the judge.`,
     totals.phases ? `- Phases (p50 / p95): ${(['thinking', 'voice', 'firstSignal', 'firstMessage', 'final'] as const).map(phase => `${phase} ${seconds(totals.phases![phase].p50)} / ${seconds(totals.phases![phase].p95)}`).join(', ')}.` : '',
     totals.tokens ? `- Tokens: ${Object.entries(totals.tokens).map(([role, t]) => `${role} ${t.input} in (${percent(t.cacheHitRate)} cached), ${t.output} out (${t.reasoning} reasoning)`).join('; ')}.` : '',
     '',
-    '| case | hard checks | judge | g | u | b | t | s | $ |',
-    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| case | mode | hard checks | judge | g | u | b | t | s | $ |',
+    '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
   ];
   for (const result of summary.cases) {
     const failed = result.checks.filter(check => !check.pass).map(check => check.name);
     const checks = result.error ? `error: ${result.error.slice(0, 60)}` : failed.length ? `fail: ${failed.join(', ')}` : 'pass';
     const judge = result.judge;
     const latency = result.turns.reduce((total, turn) => total + turn.latencyMs, 0);
-    lines.push(`| [${result.id}](transcripts/${result.id}.md) | ${checks} | ${judge ? (judge.overallPass ? 'pass' : 'FAIL') : result.judgeError ? 'error' : ''} | ${judge?.grounding.score ?? ''} | ${judge?.usefulness.score ?? ''} | ${judge?.brevity.score ?? ''} | ${judge?.tone.score ?? ''} | ${(latency / 1000).toFixed(0)} | ${caseCost(result).toFixed(3)} |`);
+    const mode = result.turns.some(turn => turn.thinking?.escalatedFor) ? 'fast → thinking' : result.turns[0]?.thinking?.mode ?? 'fast';
+    lines.push(`| [${result.id}](transcripts/${result.id}.md) | ${mode} | ${checks} | ${judge ? (judge.overallPass ? 'pass' : 'FAIL') : result.judgeError ? 'error' : ''} | ${judge?.grounding.score ?? ''} | ${judge?.usefulness.score ?? ''} | ${judge?.brevity.score ?? ''} | ${judge?.tone.score ?? ''} | ${(latency / 1000).toFixed(0)} | ${caseCost(result).toFixed(3)} |`);
   }
   lines.push('', 'g grounding, u usefulness, b brevity, t tone (1 to 5); s seconds; $ engine cost (estimated where OpenRouter reported none).');
   return lines.join('\n');

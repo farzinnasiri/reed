@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import type { StructuredToolInterface } from '@langchain/core/tools';
+import { Escalation } from '../reed-engine/agents/escalation';
 import { analystSubagent, researcherSubagent } from '../reed-engine/agents/subagents';
 import { composeSystemPrompt, subagentMiddleware, thinkingTools, toLangChainHistory, textOf } from '../reed-engine/agents/thinker';
 import { REED_SKILLS, skillsIndex } from '../reed-engine/agents/skills';
@@ -17,8 +18,8 @@ import { evalContext, evalPorts } from './ports';
 import type { PersonaKey } from './types';
 
 // pnpm run evals:audit
-// Token counts per prompt section for the first thinker call and the voice call of a chat turn,
-// for each persona at its default moment. No model calls. Counts use the o200k tokenizer, which
+// Token counts per prompt section for the first thinker call and the voice call of a Fast chat
+// turn (think_harder included), for each persona at its default moment. No model calls. Counts use the o200k tokenizer, which
 // is OpenAI's; Gemini's counts differ by a few percent, so compare sections, not providers.
 
 const requireFromCore = createRequire(require.resolve('@langchain/core/package.json'));
@@ -38,9 +39,12 @@ export async function auditPersona(key: PersonaKey) {
   const backend = await loadPersonaBackend(persona, persona.now);
   const context = await evalContext(backend, {}, persona.now);
   const ports = evalPorts(backend, persona.now);
-  const tools = thinkingTools(coachTools({ surface: 'chat', context, ports, record: new TurnRecord(), reactionAllowed: true }));
+  // A Fast turn offers think_harder; the escalation target is never used here.
+  const unused = { primary: { model: 'x', instance: fakeModel() } };
+  const escalation = new Escalation({ thinker: unused, analyst: unused, researcher: unused, limits: { modelCalls: 1, toolCalls: 1, timeoutMs: 1 }, deadlineAt: 0 });
+  const tools = thinkingTools(coachTools({ surface: 'chat', context, ports, record: new TurnRecord(), reactionAllowed: true, escalation }));
   const person = renderPerson(context);
-  const role = thinkerPrompt({ surface: 'chat', uiPrompt: null }).slice(soulSection().length);
+  const role = thinkerPrompt({ surface: 'chat', uiPrompt: null, canThinkHarder: true }).slice(soulSection().length);
   const message = 'How did my week go?';
   const subagents = [analystSubagent(ports.data, { primary: { model: 'x', instance: fakeModel() } }, Date.now() + 1), researcherSubagent({ primary: { model: 'x', instance: fakeModel() } }, Date.now() + 1)];
   const task = subagentMiddleware(fakeModel(), subagents).tools ?? [];
@@ -72,7 +76,7 @@ export async function auditPersona(key: PersonaKey) {
     thinker,
     voice,
     tools: toolSchemaTokens([...tools, ...(task as StructuredToolInterface[])]).sort((a, b) => b.tokens - a.tokens),
-    thinkerSystemTokens: countTokens(composeSystemPrompt(thinkerPrompt({ surface: 'chat', uiPrompt: null }), person)),
+    thinkerSystemTokens: countTokens(composeSystemPrompt(thinkerPrompt({ surface: 'chat', uiPrompt: null, canThinkHarder: true }), person)),
   };
 }
 

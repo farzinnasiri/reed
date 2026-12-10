@@ -1,5 +1,5 @@
-import { REPLY_BUDGET_MS } from '../convex/reedEngineBudget';
-import type { CoachModels } from '../reed-engine';
+import { THINKING_REPLY_BUDGET_MS, replyBudgetMs } from '../convex/reedEngineBudget';
+import type { CoachModels, ReplyMode } from '../reed-engine';
 import type { ModelPair } from '../reed-engine/models/resilience';
 import { withSessionAffinity } from '../reed-engine/models/roles';
 import { DEPTH_LENGTH_FACTOR } from '../reed-engine/prompts/agreement';
@@ -21,6 +21,8 @@ export type CaseRunOptions = {
   models: CoachModels;
   judge: boolean;
   judgeModels?: ModelPair;
+  /** Fast (default) or Thinking, as if chosen with the composer's switch. */
+  replyMode?: ReplyMode;
 };
 
 /** Seconds between Reed's reply and the person's next scripted message. */
@@ -60,7 +62,9 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
         models: withSessionAffinity(options.models, `eval-${evalCase.persona}`),
         tracer,
         reactionAllowed: true,
-        deadlineAt: started + REPLY_BUDGET_MS.chat,
+        replyMode: options.replyMode ?? 'fast',
+        deadlineAt: started + replyBudgetMs('chat', options.replyMode ?? 'fast'),
+        thinkingDeadlineAt: started + THINKING_REPLY_BUDGET_MS.chat,
       });
       const latencyMs = Date.now() - started;
       const costs = tracer.llmCalls.map(call => call.costUsd ?? 0);
@@ -73,6 +77,7 @@ export async function runCase(evalCase: EvalCase, options: CaseRunOptions): Prom
         costUsd: costs.reduce((a, b) => a + b, 0), toolCalls: tracer.toolCalls, llmCalls: tracer.llmCalls, effects: turn.effects,
         widget: turn.presentation.widget?.kind ?? null,
         ...(turn.timings ? { timings: turn.timings } : {}),
+        ...(turn.thinking ? { thinking: turn.thinking } : {}),
       };
       result.turns.push(record);
       const surfaceWordBudget = Math.round(WORD_BUDGET.chat * DEPTH_LENGTH_FACTOR[context.agreement.depth]);

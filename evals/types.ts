@@ -1,6 +1,6 @@
 import type { AthleteYear } from '../convex/devSeedAthlete';
 import type { OnboardingAnswers } from '../domains/profile/onboarding';
-import type { CoachingAgreement, ConversationMessage, MemoryNote, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
+import type { CoachingAgreement, ConversationMessage, MemoryNote, ReplyMode, TurnContext, TurnEffects, TurnTimings } from '../reed-engine';
 
 // Shapes shared by the eval harness: personas (a fixed world to talk to), cases (what to say to
 // it and what good looks like), and what a run records.
@@ -163,6 +163,8 @@ export type TurnRecordOut = {
   widget: string | null;
   /** Where the time went (absent in runs recorded before 2026-12-08). */
   timings?: TurnTimings;
+  /** The mode the turn started in and why it escalated to Thinking, if it did (absent before 2026-12-10). */
+  thinking?: { mode: ReplyMode; escalatedFor: string | null };
 };
 
 export type CaseResult = {
@@ -187,7 +189,8 @@ export type RunSummary = {
   gitCommit: string | null;
   models: Record<string, string>;
   judgeModel: string | null;
-  options: { concurrency: number; judge: boolean; filters: string[] };
+  /** `replyMode` is absent in runs recorded before 2026-12-10 (all Fast, on the Neon voice). */
+  options: { concurrency: number; judge: boolean; filters: string[]; replyMode?: ReplyMode };
   totals: {
     cases: number;
     errors: number;

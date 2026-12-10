@@ -20,7 +20,9 @@ const MAX_TOOL_OUTPUT = 6_000;
  */
 export const PRICE_PER_MILLION: Record<string, { input: number; output: number }> = {
   'openai/gpt-6.1-terra': { input: 1.25, output: 10 },
-  'google/gemini-4-neon': { input: 0.3, output: 2.5 },
+  // The owner's figures from OpenRouter on 2026-12-10: Hydrogen is half of Neon.
+  'google/gemini-4-hydrogen': { input: 1.5, output: 7.5 },
+  'google/gemini-4-neon': { input: 3, output: 15 },
   // OpenRouter's max_price ceiling for GLM in reed-engine/models/roles.ts, so an upper bound.
   'z-ai/glm-5.3-flash': { input: 0.25, output: 0.8 },
   'google/gemini-3.1-flash-lite': { input: 0.1, output: 0.4 },
