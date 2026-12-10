@@ -6,6 +6,9 @@ import { requireViewerProfile } from './profiles';
 import { normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { commitmentDraftValidator, commitmentStatus, type CommitmentDraft } from './commitmentValues';
+import { findBelief } from './beliefs';
+import { raiseExperimentEnded } from './speakingGate';
+import { explanationBeliefKey } from '../reed-engine/questions';
 import { countRuleValidator } from './targetValidators';
 import { countCommitment, type CountRule } from './countedProgress';
 import { isTrainingDayMetric } from '../domains/goals/target-evaluation';
@@ -22,6 +25,7 @@ import {
   MAX_TARGET_COUNT,
   summarizeResolution,
   targetMet,
+  type CommitmentExperiment,
 } from '../reed-engine/commitments';
 
 // Bounded commitments (docs/plan.md M3, docs/state-machines.md §19): a finish line, a dose, an end
@@ -60,6 +64,21 @@ export function validateCommitmentDraft(draft: CommitmentDraft, today: string) {
 
 const MAX_OPEN_PROPOSALS = 3;
 
+/** An experiment can test only a live explanation of an open question. */
+async function experimentHolds(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>, experiment: CommitmentExperiment) {
+  const question = await ctx.db.query('questions').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', experiment.question)).first();
+  if (question?.status !== 'open') return false;
+  const belief = await findBelief(ctx, profileId, explanationBeliefKey(experiment.question, experiment.explanation));
+  return belief?.status === 'hypothesis' && belief.questionKey === experiment.question;
+}
+
+/** The checked draft, without an experiment link that no longer holds (the question moved on meanwhile). */
+async function withHoldingExperiment<T extends { experiment?: CommitmentExperiment }>(ctx: MutationCtx, profileId: Id<'profiles'>, checked: T): Promise<T> {
+  if (!checked.experiment || await experimentHolds(ctx, profileId, checked.experiment)) return checked;
+  const { experiment: _dropped, ...rest } = checked;
+  return rest as T;
+}
+
 /**
  * The commitment Reed proposed in a reply (`propose_commitment`), saved with it as `proposed` so
  * the card can point at it. Nothing runs until they tap Start. `null` when the draft no longer
@@ -70,7 +89,9 @@ export async function insertProposedCommitmentForReply(ctx: MutationCtx, profile
   if (typeof checked === 'string') return null;
   const waiting = await ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'proposed')).take(MAX_OPEN_PROPOSALS);
   if (waiting.length >= MAX_OPEN_PROPOSALS) return null;
-  return await ctx.db.insert('commitments', { profileId, ...checked, status: 'proposed', completedCount: 0, usedSkips: 0, log: [], createdAt: refs.now, updatedAt: refs.now });
+  // Question changes from the same reply are saved first, so an explanation opened this turn holds.
+  const fields = await withHoldingExperiment(ctx, profileId, checked);
+  return await ctx.db.insert('commitments', { profileId, ...fields, status: 'proposed', completedCount: 0, usedSkips: 0, log: [], createdAt: refs.now, updatedAt: refs.now });
 }
 
 async function activeRows(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {
@@ -109,8 +130,9 @@ const frozenCount = (row: CountedRow) => (row.rule ? { completedCount: row.compl
 
 /**
  * Closes this person's commitments whose end date has passed on their local calendar: active ones
- * resolve to completed, partly or released; proposals nobody accepted are released. Returns how
- * many it closed.
+ * resolve to completed, partly or released; proposals nobody accepted are released (an experiment
+ * that never ran loses its link: there is no result). When an experiment that ran closes, Reed may
+ * bring its result up first (the speaking gate decides). Returns how many it closed.
  */
 export async function resolveExpiredForProfile(ctx: MutationCtx, profileId: Id<'profiles'>, now: number) {
   const today = await localTodayFor(ctx, profileId, now);
@@ -119,19 +141,30 @@ export async function resolveExpiredForProfile(ctx: MutationCtx, profileId: Id<'
     ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'proposed')).take(50),
   ]);
   let resolved = 0;
+  let experimentEnded = false;
   for (const stored of [...active, ...proposed]) {
     if (!(evaluateCommitmentResolution(stored, today) ?? evaluateProposalExpiry(stored, today))) continue;
     // Counted again at the close, so the last days' training is in it.
     const row = await withCount(ctx, stored, now);
     const outcome = evaluateCommitmentResolution(row, today) ?? evaluateProposalExpiry(row, today);
     if (!outcome) continue;
-    await ctx.db.patch(row._id, { status: outcome.status, resolutionSummary: outcome.summary, resolvedAt: now, resolvedBy: 'auto', ...frozenCount(row), updatedAt: now });
+    const ran = row.status === 'active';
+    await ctx.db.patch(row._id, { status: outcome.status, resolutionSummary: outcome.summary, resolvedAt: now, resolvedBy: 'auto', ...frozenCount(row), ...(ran ? {} : { experiment: undefined }), updatedAt: now });
+    if (ran && row.experiment) experimentEnded = true;
     resolved += 1;
   }
+  if (experimentEnded) await raiseExperimentEnded(ctx, profileId, now);
   return resolved;
 }
 
-function showCommitment(row: CountedRow) {
+/** What an experiment tests, in Reed's words, for the card. */
+async function experimentShown(ctx: QueryCtx, row: Doc<'commitments'>) {
+  if (!row.experiment) return null;
+  const belief = await findBelief(ctx, row.profileId, explanationBeliefKey(row.experiment.question, row.experiment.explanation));
+  return { explanation: belief?.questionKey === row.experiment.question ? belief.statement : null, check: row.experiment.check };
+}
+
+function showCommitment(row: CountedRow, experiment: Awaited<ReturnType<typeof experimentShown>> = null) {
   return {
     _id: row._id,
     /** Counted from what they log; no +1 taps. */
@@ -156,6 +189,8 @@ function showCommitment(row: CountedRow) {
     resolvedAt: row.resolvedAt ?? null,
     resolvedBy: row.resolvedBy ?? null,
     proof: buildProofSummary(row),
+    /** It tests one of Reed's explanations: what it tests and what to check at the end. */
+    experiment,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -173,7 +208,7 @@ export const listMine = query({
     const profile = await requireViewerProfile(ctx);
     const at = now ?? Date.now();
     const zone = await loadProfileTimeZone(ctx, profile._id);
-    const show = async (rows: Array<Doc<'commitments'>>) => (await Promise.all(rows.map(row => withCount(ctx, row, at, zone)))).map(showCommitment);
+    const show = async (rows: Array<Doc<'commitments'>>) => await Promise.all(rows.map(async row => showCommitment(await withCount(ctx, row, at, zone), await experimentShown(ctx, row))));
     if (status) {
       const rows = await ctx.db.query('commitments').withIndex('by_profile_id_and_status', q => q.eq('profileId', profile._id).eq('status', status)).order('desc').take(50);
       return await show(rows);
@@ -193,7 +228,7 @@ export const getById = query({
   handler: async (ctx, { commitmentId, now }) => {
     const profile = await requireViewerProfile(ctx);
     const row = await ctx.db.get(commitmentId);
-    return row && row.profileId === profile._id ? showCommitment(await withCount(ctx, row, now ?? Date.now())) : null;
+    return row && row.profileId === profile._id ? showCommitment(await withCount(ctx, row, now ?? Date.now()), await experimentShown(ctx, row)) : null;
   },
 });
 
@@ -243,7 +278,7 @@ export const createCommitment = mutation({
   handler: async (ctx, { draft }) => {
     const profile = await requireViewerProfile(ctx);
     const now = Date.now();
-    const fields = validateCommitmentDraft(draft, await localTodayFor(ctx, profile._id, now));
+    const fields = await withHoldingExperiment(ctx, profile._id, validateCommitmentDraft(draft, await localTodayFor(ctx, profile._id, now)));
     const status = draft.status ?? 'proposed';
     if (status === 'active') {
       // An ended commitment the resolver has not reached yet does not hold a slot.
@@ -330,7 +365,9 @@ export const releaseCommitment = mutation({
     if (commitment.status !== 'proposed' && commitment.status !== 'active') throw new ConvexError('That commitment is already closed.');
     const now = Date.now();
     const counted = await withCount(ctx, commitment, now);
-    await ctx.db.patch(commitmentId, { status: 'released', resolutionSummary: cleanNote(note) ?? summarizeResolution(counted, 'released', 'person'), resolvedAt: now, resolvedBy: 'person', ...frozenCount(counted), updatedAt: now });
+    // "Not now" on a proposed experiment: it never ran, so there is no result to reckon with.
+    const unlink = commitment.status === 'proposed' ? { experiment: undefined } : {};
+    await ctx.db.patch(commitmentId, { status: 'released', resolutionSummary: cleanNote(note) ?? summarizeResolution(counted, 'released', 'person'), resolvedAt: now, resolvedBy: 'person', ...frozenCount(counted), ...unlink, updatedAt: now });
     return null;
   },
 });

@@ -473,6 +473,8 @@ export default defineSchema({
     // Local day it was opened, or last reopened.
     openedOn: v.string(),
     conclusion: v.optional(v.string()),
+    // The person closed it ("this was it") or took it off the list in the app. Reed can't reopen it.
+    editedByPerson: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -136,7 +136,7 @@ Delivery rows are a second machine: `ticket_ok | ticket_error` then, for `ticket
 
 Reed speaking first. The rules are pure functions in `reed-engine/speaking-gate.ts`; `convex/speakingGate.ts` stores the state and `convex/speakingGateAgent.ts` (`onTrigger`) runs the thinker. Silence is the default outcome. This replaced the 3/7/10-day `outreachStates` poll, whose table was removed on 2026-12-08.
 
-**Triggers.** `session_ended` (two minutes after `finishSession`), and the hourly `sweep`, which looks at each `speakingBudgets` row once a day (`nextCheckAt`): the first of the month raises `season_boundary` (March, June, September, December) or `fresh_start`; seven days with no activity (chat, ended workout, quick log, onboarding) raises `quiet_week`, at most once per seven days after a quiet-week candidate was thought about. `evidence_recorded` is in the validator for M1 evidence and is not raised yet.
+**Triggers.** `session_ended` (two minutes after `finishSession`); `experiment_ended`, when the daily commitment resolver closes an experiment that ran (§18), scheduled for the first half hour outside their quiet hours so the gate does not block it on the hour; and the hourly `sweep`, which looks at each `speakingBudgets` row once a day (`nextCheckAt`): the first of the month raises `season_boundary` (March, June, September, December) or `fresh_start`; seven days with no activity (chat, ended workout, quick log, onboarding) raises `quiet_week`, at most once per seven days after a quiet-week candidate was thought about. `evidence_recorded` is in the validator for M1 evidence and is not raised yet.
 
 **Gate** (`evaluateGate`), first block wins. The same checks run before the thinker (`admit`, and in `sweep`) and again on its candidate (`recordDecision`), inside the transaction that enqueues, so two triggers cannot both send.
 
@@ -208,14 +208,17 @@ The legacy memory tables (`reedMemoryNotes`, `reedCoachMentalModels`, `reedCoach
 
 ### Questions
 
-`questions.status`: `open | closed`. One row per key, written only by a turn (`track_question`, saved with the reply by `applyQuestionDraft` in `convex/questions.ts`). Every change runs through `reviseQuestion` (`reed-engine/questions.ts`) and is all or nothing: a change that no longer fits where the question stands is skipped whole.
+`questions.status`: `open | closed`. One row per key, written by a turn (`track_question`, saved with the reply by `applyQuestionDraft` in `convex/questions.ts`) or by the person on the Map (`ruleOutExplanation`, `confirmExplanation`, `removeQuestion`, which call `applyQuestionDraft` as the person). Every change runs through `reviseQuestion` (`reed-engine/questions.ts`) and is all or nothing: a change that no longer fits where the question stands is skipped whole.
+
+The person's corrections stick, like `editedByPerson` on beliefs: a question they closed ("this was it") or took off the list has `editedByPerson`, and a turn that tries to reopen it is skipped (Reed opens a new key if it comes back). An explanation they ruled out has `editedByPerson` and `retiredBy: person`; the prompt shows it as "ruled out by them" and `reviseQuestion` refuses any change to it. Taking a question off the list closes it with the conclusion `REMOVED_BY_THEM`; the Map shows no receipt for it, and recall still finds it.
 
 | From | To | Guard |
 | --- | --- | --- |
 | — | `open` | Has words (`ask`). Fewer than 5 other questions open. `openedOn` is the local day |
 | `open` | `open` | Rewords, adds or changes explanations, or rules one out. At most 4 explanations live and 10 in all |
 | `open` | `closed` | Has a conclusion. `held`, if given, must be a live explanation |
-| `closed` | `open` | `ask` again, with room under the cap. Conclusion cleared, `openedOn` reset; explanations keep their states |
+| `open` | `closed` | The person: "this was it" (held, conclusion in the explanation's words) or "take it off the list". Sets `editedByPerson` |
+| `closed` | `open` | `ask` again, with room under the cap, and not closed by the person. Conclusion cleared, `openedOn` reset; explanations keep their states |
 
 Its explanations are beliefs with `questionKey`, keyed `<question>--<explanation>`:
 
@@ -226,7 +229,9 @@ Its explanations are beliefs with `questionKey`, keyed `<question>--<explanation
 | `ruled_out` | `hypothesis` | Any other change to it brings it back into play |
 | `hypothesis` | `active` | The question closes with it as `held`: statement becomes the conclusion, `whatWouldChangeIt` cleared, `questionKey` kept. From then on an ordinary belief |
 
-Untested explanations stay `hypothesis` when a question closes without them, and come back into play if it reopens.
+Untested explanations stay `hypothesis` when a question closes without them, and come back into play if it reopens. "This was it" from the person makes the belief `active` with source `user`, confidence `confident` and `editedByPerson`.
+
+**Experiments.** A commitment with `experiment` (`{ question, explanation, check }`, keys plus what to check at the end) tests one live explanation. `readOpenQuestions` reads them per question (`by_profile_id_and_experiment_question`, newest 10) and shows, on live explanations only: `proposed` and `active` ones (with the counted progress), and resolved ones whose `resolvedAt` is at or after the explanation belief's `updatedAt`. The last is the result still to reckon with: it stays in the thinker's question section, whether or not the speaking gate let Reed bring it up first, until any change to that explanation (Reed's `track_question`, or the person ruling it out) moves `updatedAt` past it. Nothing else stores "reckoned".
 
 ### Journeys
 
@@ -337,11 +342,13 @@ Home mode (`chat | today`) is chosen once messages and presence have loaded (`us
 | `active` | `active` | `completedCount` + delta (1–20); `usedSkips` + 1 only while `usedSkips < reserveSkips`. Both append a dated entry to `log` (newest 120). `recordProgress` refuses a row with a `rule` | `recordProgress`, `useReserveSkip` |
 | `active` | `completed` | `completeIfTargetMet` and the target is met (completed + used skips ≥ target with at least one done) | `recordProgress` |
 | `active` | `completed` or `partly` | The person says so | `completeCommitment` |
-| `proposed` or `active` | `released` | The person lets it go. `released` again is a no-op | `releaseCommitment` |
+| `proposed` or `active` | `released` | The person lets it go. `released` again is a no-op. A `proposed` one ("Not now") clears `experiment` | `releaseCommitment` |
 | `active` | `completed`, `partly` or `released` | Their local today is after `endsOn`. With a target: met → `completed`, some done → `partly`, none → `released`. Without: any done → `completed`, none → `released` | `resolveExpiredForProfile` |
-| `proposed` | `released` | Their local today is after `endsOn` | `resolveExpiredForProfile` |
+| `proposed` | `released` | Their local today is after `endsOn`. Clears `experiment` (it never ran) | `resolveExpiredForProfile` |
 
 The resolver runs from the daily cron (`resolveExpiredCommitments`, 00:20 UTC). It reads `active` and `proposed` rows by `by_status_and_ends_on` with `endsOn` before the latest local day on Earth (UTC + 14 h), 100 at a time, and resolves each owner's rows on that owner's calendar. A row whose local day has not turned stays `active` until the next run, so a commitment in a western time zone can stay open for most of the day after its end; progress logged then still counts. `createCommitment` and `acceptCommitment` run the same resolver first so an ended commitment never holds a slot. A full batch continues itself only while it resolved something. Summaries are blame-free by construction (`summarizeResolution`). `leverUsed` is stored for Reed to learn from; nothing writes a lever belief automatically.
+
+`experiment` (optional) makes it a test of an open question's explanation (§9, Experiments). It is set from Reed's `propose_commitment` (or `createCommitment`) only while that explanation is live on an open question; otherwise the commitment is saved without it. When the resolver closes an `active` experiment it schedules the `experiment_ended` speaking-gate trigger (§7), at most once per profile per run. A person closing it themselves raises no trigger: they are in the app, and the result waits on the question for the next conversation.
 
 A commitment with a `rule` counts itself (`convex/countedProgress.ts`). While `proposed` or `active`, every read (`listMine`, `getById`, Reed's context, the Pulse) recounts it from the logs over its days: periods hit for a daily or weekly dose (`targetCount` is the number of periods), the running total for a total (`targetCount` is the threshold). Training days include activities they told Reed about (`evidence`). The stored `completedCount` is only the count at creation until it closes: the resolver, `completeCommitment` and `releaseCommitment` count it once more and write that count with the resolution, and it never changes after. Queries take the client's five-minute `now` (AGENTS.md invariant 10).
 

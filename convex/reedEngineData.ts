@@ -355,6 +355,7 @@ async function readCommitments(ctx: QueryCtx, profileId: Id<'profiles'>, now: nu
     ...(row.resolutionSummary ? { resolutionSummary: row.resolutionSummary } : {}),
     ...(row.resolvedAt !== undefined ? { resolvedAt: row.resolvedAt } : {}),
     ...(row.rule ? { countsItself: true } : {}),
+    ...(row.experiment ? { experiment: row.experiment } : {}),
   }));
 }
 
@@ -373,7 +374,7 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
     ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
     readJournal(),
     readCommitments(ctx, profileId, now, zone),
-    readOpenQuestions(ctx, profileId),
+    readOpenQuestions(ctx, profileId, now, zone),
   ]);
   // The number a journey tracks, counted from their logs ("Number: Bench 100 kg, at 92.5 / 100 kg").
   const targets = new Map(await Promise.all(journeys.flatMap(journey => journey.target && journey.status !== 'archived' ? [journeyTargetProgress(ctx, profileId, journey.target, zone, now).then(progress =>

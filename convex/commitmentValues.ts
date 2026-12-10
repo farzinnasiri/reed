@@ -22,6 +22,9 @@ export const commitmentLogEntryValidator = v.object({
   note: v.optional(v.string()),
 });
 
+/** An experiment: the open question and explanation it tests (keys), and what to check at the end. */
+export const commitmentExperimentValidator = v.object({ question: v.string(), explanation: v.string(), check: v.string() });
+
 /** What a new commitment needs. Bounds are checked in `convex/commitments.ts`. */
 export const commitmentDraftValidator = v.object({
   title: v.string(),
@@ -33,6 +36,7 @@ export const commitmentDraftValidator = v.object({
   reserveSkips: v.optional(v.number()),
   woop: v.optional(commitmentWoopValidator),
   leverUsed: v.optional(commitmentLeverValidator),
+  experiment: v.optional(commitmentExperimentValidator),
   status: v.optional(v.union(v.literal('proposed'), v.literal('active'))),
 });
 export type CommitmentDraft = Infer<typeof commitmentDraftValidator>;
@@ -61,9 +65,15 @@ export const commitmentsTable = defineTable({
   resolutionSummary: v.optional(v.string()),
   resolvedAt: v.optional(v.number()),
   resolvedBy: v.optional(commitmentResolvedBy),
+  /**
+   * It tests an explanation of an open question (reed-engine/commitments.ts). Cleared when a
+   * proposal is turned down or expires: it never ran, so there is no result.
+   */
+  experiment: v.optional(commitmentExperimentValidator),
   createdAt: v.number(),
   updatedAt: v.number(),
 })
   .index('by_profile_id_and_status', ['profileId', 'status'])
   .index('by_profile_id_and_ends_on', ['profileId', 'endsOn'])
-  .index('by_status_and_ends_on', ['status', 'endsOn']);
+  .index('by_status_and_ends_on', ['status', 'endsOn'])
+  .index('by_profile_id_and_experiment_question', ['profileId', 'experiment.question']);

@@ -10,6 +10,7 @@ export const speakingTriggerValidator = v.union(
   v.literal('quiet_week'),
   v.literal('fresh_start'),
   v.literal('season_boundary'),
+  v.literal('experiment_ended'),
 );
 
 export const gateReasonValidator = v.union(

@@ -222,6 +222,22 @@ export const expireUnansweredCandidates = internalMutation({
   },
 });
 
+const EXPERIMENT_TRIGGER_STEP_MS = 30 * 60 * 1000;
+
+/**
+ * An experiment (a commitment testing one of Reed's explanations) ended on its own. Raises
+ * `experiment_ended` at the first half hour outside their quiet hours; the gate decides then, with
+ * the budget and standby as for any trigger. Blocked or not, the result waits on the question in
+ * Reed's context until he updates the explanation, so it reaches the next conversation either way.
+ */
+export async function raiseExperimentEnded(ctx: MutationCtx, profileId: Id<'profiles'>, now: number) {
+  const signals = await loadSignals(ctx, profileId, now);
+  if (!signals.profileExists) return;
+  let at = now;
+  for (let step = 0; step < 48 && isInsideQuietHours(at, signals.timeZone, signals.quietHours); step += 1) at += EXPERIMENT_TRIGGER_STEP_MS;
+  await ctx.scheduler.runAt(at, internal.speakingGateAgent.onTrigger, { profileId, trigger: 'experiment_ended' });
+}
+
 /** They wrote to Reed: answers any message still in its window and ends Silent Standby. */
 export async function recordUserReply(ctx: MutationCtx, profileId: Id<'profiles'>, now: number) {
   await recordUserActivity(ctx, profileId, now, 'replied');
