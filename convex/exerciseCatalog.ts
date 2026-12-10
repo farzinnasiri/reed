@@ -1,9 +1,10 @@
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type Infer } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internalMutation, mutation, query } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
-import type { QueryCtx } from './_generated/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
 import { requireViewerProfile } from './profiles';
+import { COMMON_EXERCISE_IDS } from '../domains/workout/common-exercises';
 import { resolveBodyweightLoadFactor } from '../domains/workout/bodyweight-load-factors';
 import {
   type ExerciseFocusArea,
@@ -147,7 +148,10 @@ export const searchForPicker = query({
       .filter(item => matchesBodyAreaFilter(resolveStoredFocusAreas(item.exercise), selectedFocusAreas, selectedTargetAreas))
       .filter(item => matchesAnyArrayFilter(item.exercise.equipment, selectedEquipment))
       .sort((left, right) =>
-        left.queryMatchRank - right.queryMatchRank || left.exercise.name.localeCompare(right.exercise.name),
+        left.queryMatchRank - right.queryMatchRank
+        // Among equal matches the plainest name is the common exercise: Pull-Up before Archer Pull-Up.
+        || (searchQuery && !isBodyAreaQuery ? left.exercise.name.length - right.exercise.name.length : 0)
+        || left.exercise.name.localeCompare(right.exercise.name),
       );
     const results = await Promise.all(
       resultExercises.map(item => serializeCatalogItem(ctx, item.exercise, favoriteIds)),
@@ -223,54 +227,53 @@ export const importCatalogBatch = internalMutation({
   },
   handler: async (ctx, args) => {
     let created = 0;
-    let updated = 0;
-
     for (const row of args.rows) {
-      const existing = await ctx.db
-        .query('exerciseCatalog')
-        .withIndex('by_exercise_id', q => q.eq('exerciseId', row.exerciseId))
-        .unique();
-      const resolvedRecipeKey = row.recipeKey ?? null;
-      const resolvedBodyweightLoadFactor = resolveBodyweightLoadFactor({
-        canonicalFamily: row.canonicalFamily,
-        exerciseId: row.exerciseId,
-        isHold: row.isHold,
-        recipeKey: resolvedRecipeKey,
-        usesBodyweight: row.usesBodyweight,
-      });
-      const modifierCapabilities = resolveExerciseModifierCapabilities({
-        canonicalFamily: row.canonicalFamily,
-        equipment: row.equipment,
-        exerciseId: row.exerciseId,
-        name: row.name,
-        recipeKey: resolvedRecipeKey,
-      });
-      const focusAreas = resolveRowFocusAreas(row);
-      const patch = {
-        ...row,
-        primaryFocusAreas: focusAreas.primaryFocusAreas,
-        primaryTargetAreas: focusAreas.primaryTargetAreas,
-        secondaryFocusAreas: focusAreas.secondaryFocusAreas,
-        secondaryTargetAreas: focusAreas.secondaryTargetAreas,
-        ...(resolvedBodyweightLoadFactor === null ? {} : { bodyweightLoadFactor: resolvedBodyweightLoadFactor }),
-        modifierCapabilities,
-        recipeKey: resolvedRecipeKey,
-        updatedAt: Date.now(),
-      };
-
-      if (existing) {
-        await ctx.db.patch(existing._id, patch);
-        updated += 1;
-        continue;
-      }
-
-      await ctx.db.insert('exerciseCatalog', patch);
-      created += 1;
+      if (await upsertCatalogRow(ctx, row) === 'created') created += 1;
     }
-
-    return { created, updated };
+    return { created, updated: args.rows.length - created };
   },
 });
+
+export async function upsertCatalogRow(ctx: MutationCtx, row: Infer<typeof importRowValidator>) {
+  const existing = await ctx.db
+    .query('exerciseCatalog')
+    .withIndex('by_exercise_id', q => q.eq('exerciseId', row.exerciseId))
+    .unique();
+  const resolvedRecipeKey = row.recipeKey ?? null;
+  const resolvedBodyweightLoadFactor = resolveBodyweightLoadFactor({
+    canonicalFamily: row.canonicalFamily,
+    exerciseId: row.exerciseId,
+    isHold: row.isHold,
+    recipeKey: resolvedRecipeKey,
+    usesBodyweight: row.usesBodyweight,
+  });
+  const modifierCapabilities = resolveExerciseModifierCapabilities({
+    canonicalFamily: row.canonicalFamily,
+    equipment: row.equipment,
+    exerciseId: row.exerciseId,
+    name: row.name,
+    recipeKey: resolvedRecipeKey,
+  });
+  const focusAreas = resolveRowFocusAreas(row);
+  const patch = {
+    ...row,
+    primaryFocusAreas: focusAreas.primaryFocusAreas,
+    primaryTargetAreas: focusAreas.primaryTargetAreas,
+    secondaryFocusAreas: focusAreas.secondaryFocusAreas,
+    secondaryTargetAreas: focusAreas.secondaryTargetAreas,
+    ...(resolvedBodyweightLoadFactor === null ? {} : { bodyweightLoadFactor: resolvedBodyweightLoadFactor }),
+    modifierCapabilities,
+    recipeKey: resolvedRecipeKey,
+    updatedAt: Date.now(),
+  };
+
+  if (existing) {
+    await ctx.db.patch(existing._id, patch);
+    return 'updated';
+  }
+  await ctx.db.insert('exerciseCatalog', patch);
+  return 'created';
+}
 
 export const backfillFocusAreas = internalMutation({
   args: { dryRun: v.optional(v.boolean()) },
@@ -556,6 +559,12 @@ function hasQueryMatchRank(item: { exercise: SupportedExercise; queryMatchRank: 
 }
 
 function getQueryMatchRank(exercise: SupportedExercise, queryText: string): number | null {
+  const rank = getTextMatchRank(exercise, queryText);
+  // Only an exact name beats a common lift whose name or muscle matches.
+  return queryText && rank !== null && rank > 0 && rank <= 4 && COMMON_EXERCISE_IDS.has(exercise.exerciseId) ? 0.5 : rank;
+}
+
+function getTextMatchRank(exercise: SupportedExercise, queryText: string): number | null {
   const query = createSearchQuery(queryText);
 
   if (!query) {
@@ -593,11 +602,14 @@ function getQueryMatchRank(exercise: SupportedExercise, queryText: string): numb
     exercise.rawMetricRecipe,
   ].filter(Boolean);
 
-  if (hasSearchMatch(primaryValues, query, 'exact')) {
+  if (hasSearchMatch([exercise.name], query, 'exact')) {
     return 0;
   }
+  if (hasSearchMatch(primaryValues, query, 'exact')) {
+    return hasSearchMatch([exercise.name], query, 'includes') ? 1 : 1.5;
+  }
   if (hasSearchMatch(primaryValues, query, 'startsWith')) {
-    return 1;
+    return 1.7;
   }
   if (hasSearchMatch(primaryValues, query, 'includes')) {
     return 2;
@@ -830,8 +842,18 @@ const searchTermAliases: Record<string, string> = {
 
 function normalizeExerciseSearchQuery(value: string) {
   return normalizeSearchValue(value).split(' ')
-    .map(token => searchTermAliases[token] ?? token)
+    .map(token => searchTermAliases[token] ?? singularizeSearchTerm(token))
     .join(' ');
+}
+
+const pluralSearchTerms = new Set(Object.values(searchTermAliases));
+
+/** "squats" and "curls" find Squat and Curl. The search index has no stemming, so a plural would find nothing. */
+function singularizeSearchTerm(token: string) {
+  if (token.length < 4 || pluralSearchTerms.has(token) || /(?:ss|us|is)$/.test(token)) return token;
+  if (token.endsWith('ies')) return `${token.slice(0, -3)}y`;
+  if (/(?:ss|sh|ch|x)es$/.test(token)) return token.slice(0, -2);
+  return token.endsWith('s') ? token.slice(0, -1) : token;
 }
 
 function compactSearchValue(value: string) {

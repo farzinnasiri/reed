@@ -490,8 +490,9 @@ const CatalogRow = memo(function CatalogRow({
           <ReedText numberOfLines={2} variant="bodyStrong">{item.name}</ReedText>
           <ReedText numberOfLines={1} tone="muted" variant="caption">
             {[
-              item.primaryTargetAreaLabels[0] ?? item.primaryFocusAreaLabels[0] ?? formatCatalogSlug(item.mainMuscleGroups[0]),
-              formatCatalogSlug(item.equipment[0]),
+              // Target areas are stored alphabetically; the muscle groups lead with the main one.
+              item.primaryFocusAreas.includes('cardio') ? 'Cardio' : formatCatalogSlug(item.mainMuscleGroups[0]) ?? item.primaryTargetAreaLabels[0],
+              item.equipment[0] === 'none' ? null : formatCatalogSlug(item.equipment[0]),
             ].filter(Boolean).join(' · ')}
           </ReedText>
         </View>

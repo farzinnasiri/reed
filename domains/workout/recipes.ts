@@ -47,6 +47,8 @@ export type RecipeFieldDefinition = {
   min?: number;
   pickerMax: number;
   pickerMin: number;
+  /** Coarser wheel than `step`, for values usually typed. */
+  pickerStep?: number;
   step: number;
   unit?: string;
 };
@@ -64,6 +66,12 @@ type RecipeMappingInput = {
   supportsLiveTracking: boolean;
 };
 
+// Wide enough for real training (a leg press, an all-day hike), narrow enough to catch a typo.
+const MAX_LOAD_KG = 500;
+const MAX_REPS = 300;
+const MAX_HOLD_SECONDS = 2 * 60 * 60;
+const MAX_CARDIO_SECONDS = 24 * 60 * 60;
+
 type RecipeDefinition = {
   fields: readonly RecipeFieldDefinition[];
   formatSummary: (metrics: Record<string, number>) => string;
@@ -75,8 +83,8 @@ type RecipeDefinition = {
 const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   standard_load: {
     fields: [
-      { defaultValue: 0, key: 'load', label: 'Load', min: 0, pickerMax: 200, pickerMin: 0, step: 2.5, unit: 'kg' },
-      { defaultValue: 8, key: 'reps', label: 'Reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 0, key: 'load', label: 'Load', min: 0, pickerMax: MAX_LOAD_KG, pickerMin: 0, step: 2.5, unit: 'kg' },
+      { defaultValue: 8, key: 'reps', label: 'Reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics => `${formatLoad(metrics.load)} × ${formatCount(metrics.reps, 'rep')} · RPE ${formatRpe(metrics.rpe)}`,
@@ -86,7 +94,7 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   bodyweight_reps: {
     fields: [
-      { defaultValue: 8, key: 'reps', label: 'Reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 8, key: 'reps', label: 'Reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics => `${formatCount(metrics.reps, 'rep')} · RPE ${formatRpe(metrics.rpe)}`,
@@ -96,8 +104,8 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   assist_bodyweight: {
     fields: [
-      { defaultValue: 0, key: 'assistLoad', label: 'Assist', min: 0, pickerMax: 200, pickerMin: 0, step: 2.5, unit: 'kg' },
-      { defaultValue: 8, key: 'reps', label: 'Reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 0, key: 'assistLoad', label: 'Assist', min: 0, pickerMax: MAX_LOAD_KG, pickerMin: 0, step: 2.5, unit: 'kg' },
+      { defaultValue: 8, key: 'reps', label: 'Reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics =>
@@ -108,8 +116,8 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   added_bodyweight: {
     fields: [
-      { defaultValue: 0, key: 'addedLoad', label: 'Added load', min: 0, pickerMax: 150, pickerMin: 0, step: 2.5, unit: 'kg' },
-      { defaultValue: 8, key: 'reps', label: 'Reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 0, key: 'addedLoad', label: 'Added load', min: 0, pickerMax: MAX_LOAD_KG, pickerMin: 0, step: 2.5, unit: 'kg' },
+      { defaultValue: 8, key: 'reps', label: 'Reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics =>
@@ -120,7 +128,7 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   hold: {
     fields: [
-      { defaultValue: 30, key: 'duration', kind: 'duration', label: 'Duration', max: 1800, min: 0, pickerMax: 1800, pickerMin: 0, step: 1, unit: 's' },
+      { defaultValue: 30, key: 'duration', kind: 'duration', label: 'Duration', max: MAX_HOLD_SECONDS, min: 0, pickerMax: MAX_HOLD_SECONDS, pickerMin: 0, step: 1, unit: 's' },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics => `${formatDuration(metrics.duration)} · RPE ${formatRpe(metrics.rpe)}`,
@@ -130,8 +138,8 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   weighted_hold: {
     fields: [
-      { defaultValue: 30, key: 'duration', kind: 'duration', label: 'Duration', max: 1800, min: 0, pickerMax: 1800, pickerMin: 0, step: 1, unit: 's' },
-      { defaultValue: 0, key: 'load', label: 'Load', min: 0, pickerMax: 200, pickerMin: 0, step: 2.5, unit: 'kg' },
+      { defaultValue: 30, key: 'duration', kind: 'duration', label: 'Duration', max: MAX_HOLD_SECONDS, min: 0, pickerMax: MAX_HOLD_SECONDS, pickerMin: 0, step: 1, unit: 's' },
+      { defaultValue: 0, key: 'load', label: 'Load', min: 0, pickerMax: MAX_LOAD_KG, pickerMin: 0, step: 2.5, unit: 'kg' },
       { defaultValue: 8, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics =>
@@ -142,7 +150,7 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   mobility_duration_intensity: {
     fields: [
-      { defaultValue: 45, key: 'duration', kind: 'duration', label: 'Duration', max: 1800, min: 0, pickerMax: 1800, pickerMin: 0, step: 1, unit: 's' },
+      { defaultValue: 45, key: 'duration', kind: 'duration', label: 'Duration', max: MAX_HOLD_SECONDS, min: 0, pickerMax: MAX_HOLD_SECONDS, pickerMin: 0, step: 1, unit: 's' },
       { defaultValue: 6, key: 'intensity', label: 'Intensity', max: 10, min: 1, pickerMax: 10, pickerMin: 1, step: 0.5 },
     ],
     formatSummary: metrics => `${formatDuration(metrics.duration)} · Intensity ${formatRpe(metrics.intensity)}`,
@@ -158,7 +166,7 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'leftLoad',
         label: 'Left load',
         min: 0,
-        pickerMax: 200,
+        pickerMax: MAX_LOAD_KG,
         pickerMin: 0,
         step: 2.5,
         unit: 'kg',
@@ -169,12 +177,12 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'rightLoad',
         label: 'Right load',
         min: 0,
-        pickerMax: 200,
+        pickerMax: MAX_LOAD_KG,
         pickerMin: 0,
         step: 2.5,
         unit: 'kg',
       },
-      { defaultValue: 8, group: 'shared', key: 'reps', label: 'Reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 8, group: 'shared', key: 'reps', label: 'Reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, group: 'shared', key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics =>
@@ -185,8 +193,8 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   unilateral_reps_pair: {
     fields: [
-      { defaultValue: 8, group: 'left', key: 'leftReps', label: 'Left reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
-      { defaultValue: 8, group: 'right', key: 'rightReps', label: 'Right reps', max: 50, min: 0, pickerMax: 50, pickerMin: 0, step: 1 },
+      { defaultValue: 8, group: 'left', key: 'leftReps', label: 'Left reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
+      { defaultValue: 8, group: 'right', key: 'rightReps', label: 'Right reps', max: MAX_REPS, min: 0, pickerMax: MAX_REPS, pickerMin: 0, step: 1 },
       { defaultValue: 8, group: 'shared', key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
     ],
     formatSummary: metrics =>
@@ -203,9 +211,9 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'leftDuration',
         kind: 'duration',
         label: 'Duration',
-        max: 1800,
+        max: MAX_HOLD_SECONDS,
         min: 0,
-        pickerMax: 1800,
+        pickerMax: MAX_HOLD_SECONDS,
         pickerMin: 0,
         step: 1,
         unit: 's',
@@ -216,9 +224,9 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'rightDuration',
         kind: 'duration',
         label: 'Duration',
-        max: 1800,
+        max: MAX_HOLD_SECONDS,
         min: 0,
-        pickerMax: 1800,
+        pickerMax: MAX_HOLD_SECONDS,
         pickerMin: 0,
         step: 1,
         unit: 's',
@@ -239,9 +247,9 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'leftDuration',
         kind: 'duration',
         label: 'Duration',
-        max: 1800,
+        max: MAX_HOLD_SECONDS,
         min: 0,
-        pickerMax: 1800,
+        pickerMax: MAX_HOLD_SECONDS,
         pickerMin: 0,
         step: 1,
         unit: 's',
@@ -252,9 +260,9 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         key: 'rightDuration',
         kind: 'duration',
         label: 'Duration',
-        max: 1800,
+        max: MAX_HOLD_SECONDS,
         min: 0,
-        pickerMax: 1800,
+        pickerMax: MAX_HOLD_SECONDS,
         pickerMin: 0,
         step: 1,
         unit: 's',
@@ -292,8 +300,8 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   },
   cardio_manual_duration_rpe: {
     fields: [
-      { defaultValue: 600, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
-      { defaultValue: 7, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
+      { defaultValue: 1800, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, pickerStep: 60, step: 1, unit: 's' },
+      { defaultValue: 6, key: 'rpe', label: 'RPE', max: 10, min: 1, pickerMax: 10, pickerMin: 1, step: 0.5 },
     ],
     formatSummary: metrics => `${formatDuration(metrics.duration)} · RPE ${formatRpe(metrics.rpe)}`,
     label: 'Cardio manual (duration)',
@@ -303,18 +311,18 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
   cardio_manual_distance_time_rpe: {
     fields: [
       { defaultValue: 1, key: 'distance', label: 'Distance', min: 0, max: 1000, pickerMin: 0, pickerMax: 1000, step: 0.1, unit: 'km' },
-      { defaultValue: 600, key: 'time', kind: 'duration', label: 'Time', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
-      { defaultValue: 7, key: 'rpe', label: 'RPE', max: 10, min: 5, pickerMax: 10, pickerMin: 5, step: 0.5 },
+      { defaultValue: 600, key: 'time', kind: 'duration', label: 'Time', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, pickerStep: 60, step: 1, unit: 's' },
+      { defaultValue: 6, key: 'rpe', label: 'RPE', max: 10, min: 1, pickerMax: 10, pickerMin: 1, step: 0.5 },
     ],
     formatSummary: metrics =>
-      `${formatDistance(metrics.distance)} in ${formatDuration(metrics.time)} · RPE ${formatRpe(metrics.rpe)}`,
+      `${formatDistanceInTime(metrics.distance, metrics.time)} · RPE ${formatRpe(metrics.rpe)}`,
     label: 'Cardio manual (distance/time)',
     layoutKind: 'cardio_manual',
     processKind: 'none',
   },
   cardio_live_duration_distance: {
     fields: [
-      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
+      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, step: 1, unit: 's' },
       {
         adjustInLiveTracking: true,
         defaultValue: 0,
@@ -328,14 +336,14 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         unit: 'km',
       },
     ],
-    formatSummary: metrics => `${formatDistance(metrics.distance)} in ${formatDuration(metrics.duration)}`,
+    formatSummary: metrics => formatDistanceInTime(metrics.distance, metrics.duration),
     label: 'Cardio live (distance)',
     layoutKind: 'cardio_live',
     processKind: 'live_cardio',
   },
   cardio_live_duration_distance_pace: {
     fields: [
-      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
+      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, step: 1, unit: 's' },
       {
         adjustInLiveTracking: true,
         defaultValue: 0,
@@ -352,24 +360,24 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         adjustInLiveTracking: true,
         defaultValue: 0,
         key: 'pace',
-        label: 'Pace',
+        label: 'Speed',
         min: 0,
-        max: 30,
+        max: 60,
         pickerMin: 0,
-        pickerMax: 30,
+        pickerMax: 60,
         step: 0.1,
         unit: 'km/h',
       },
     ],
     formatSummary: metrics =>
-      `${formatDistance(metrics.distance)} in ${formatDuration(metrics.duration)} · ${formatNumber(metrics.pace)} km/h`,
+      [formatDistanceInTime(metrics.distance, metrics.duration), formatSpeed(metrics)].filter(Boolean).join(' · '),
     label: 'Cardio live (distance + pace)',
     layoutKind: 'cardio_live',
     processKind: 'live_cardio',
   },
   cardio_live_duration_distance_load: {
     fields: [
-      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
+      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, step: 1, unit: 's' },
       {
         adjustInLiveTracking: true,
         defaultValue: 0,
@@ -396,14 +404,14 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
       },
     ],
     formatSummary: metrics =>
-      `${formatDistance(metrics.distance)} in ${formatDuration(metrics.duration)} · ${formatLoad(metrics.load)}`,
+      [formatDistanceInTime(metrics.distance, metrics.duration), metrics.load > 0 ? formatLoad(metrics.load) : null].filter(Boolean).join(' · '),
     label: 'Cardio live (distance + load)',
     layoutKind: 'cardio_live',
     processKind: 'live_cardio',
   },
   cardio_live_duration_floors: {
     fields: [
-      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: 10800, pickerMin: 0, pickerMax: 10800, step: 1, unit: 's' },
+      { defaultValue: 0, key: 'duration', kind: 'duration', label: 'Duration', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, step: 1, unit: 's' },
       {
         adjustInLiveTracking: true,
         defaultValue: 0,
@@ -417,7 +425,9 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
         unit: 'floors',
       },
     ],
-    formatSummary: metrics => `${formatNumber(metrics.floors)} floors in ${formatDuration(metrics.duration)}`,
+    formatSummary: metrics => metrics.floors > 0
+      ? `${formatNumber(metrics.floors)} floors in ${formatDuration(metrics.duration)}`
+      : formatDuration(metrics.duration),
     label: 'Cardio live (floors)',
     layoutKind: 'cardio_live',
     processKind: 'live_cardio',
@@ -496,7 +506,7 @@ function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
       return null;
     case 'distance+time+rpe':
       if (!row.isCardio) {
-        return null;
+        return 'hold';
       }
       // Keep the explicit RPE metric for this source recipe. Mapping this to
       // a live-cardio recipe would silently drop RPE from the captured set.
@@ -505,6 +515,7 @@ function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
       }
       return 'cardio_manual_distance_time_rpe';
     case 'duration+distance':
+      if (!row.isCardio) return 'hold';
       return cardioLiveTrackable ? 'cardio_live_duration_distance' : null;
     case 'duration+distance+pace':
       return cardioLiveTrackable ? 'cardio_live_duration_distance_pace' : null;
@@ -512,7 +523,14 @@ function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
       if (laterality === 'unilateral' && !row.isCardio) {
         return 'unilateral_duration_distance_load_pair';
       }
-      return cardioLiveTrackable ? 'cardio_live_duration_distance_load' : null;
+      return cardioLiveTrackable ? 'cardio_live_duration_distance_load' : 'weighted_hold';
+    // Carries and sleds are logged as a weight moved for a time.
+    case 'distance+time+load':
+      return cardioLiveTrackable ? 'cardio_live_duration_distance_load' : 'weighted_hold';
+    case 'distance+load+time+rpe':
+      return 'weighted_hold';
+    case 'duration+calories':
+      return 'cardio_manual_duration_rpe';
     case 'duration+floors':
       return cardioLiveTrackable ? 'cardio_live_duration_floors' : null;
     default:
@@ -754,9 +772,20 @@ function formatDistance(value: number) {
 
 function formatDuration(value: number) {
   const totalSeconds = Math.max(0, Math.round(value));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = (totalSeconds % 60).toString().padStart(2, '0');
+  return hours > 0 ? `${hours}:${minutes.toString().padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+/** A distance or time left at zero was not recorded, so it is not part of what was done. */
+function formatDistanceInTime(distanceKm: number, seconds: number) {
+  if (distanceKm <= 0) return formatDuration(seconds);
+  return seconds > 0 ? `${formatDistance(distanceKm)} in ${formatDuration(seconds)}` : formatDistance(distanceKm);
+}
+
+function formatSpeed(metrics: Record<string, number>) {
+  return metrics.pace > 0 ? `${formatNumber(metrics.pace)} km/h` : null;
 }
 
 function formatLoad(value: number) {
