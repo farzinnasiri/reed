@@ -49,8 +49,10 @@ engine side `turns/reply-progress.ts` through the optional `TurnPort`):
   reply that starts the moment this one is sent or fails. Sending never waits for Reed.
 - **Holding line.** About 8 s in (`HOLDING_LINE_AFTER_MS`), the holding role (DeepSeek Flash, no
   reasoning, latency-sorted, no backup) writes one short "on it" line from their message and the
-  current label. It is sent as a real message unless the reply is already writing; the voice is
-  told it went out, so the reply doesn't repeat it.
+  current label. It may only name work that is running: with no label it says Reed is thinking,
+  and `acceptHoldingLine` drops a line that claims a lookup (or a form, setup or video check)
+  the label doesn't show. It is sent as a real message unless the reply is already writing; the
+  voice is told it went out, so the reply doesn't repeat it.
 - **Bubbles.** The voice may split a chat reply into up to three bubbles with a `---` line; the card
   and chips go under the last. The app shows later bubbles one at a time.
 
@@ -211,7 +213,7 @@ pnpm exec convex run --env-file .env.dev reedEngineDev:converse \
 ```
 
 The exchange is saved in that person's chat as if they'd typed it. Add `"shared": true` to send
-it as intake, and `"replyMode": "thinking"` for a Thinking reply. The result includes the thinker's brief, tool calls and recorded effects.
+it as intake, and `"replyMode": "thinking"` for a Thinking reply. The result includes the thinker's brief, tool calls, recorded effects, and `models`: which models answered the thinker and the voice, whether a backup stepped in (`backupUsed`, `failedCalls`) and whether the turn escalated to Thinking.
 
 `tests/reed-engine-turn.test.ts` runs whole turns offline with scripted models.
 

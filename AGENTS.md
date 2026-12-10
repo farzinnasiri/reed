@@ -40,7 +40,7 @@ Read [README.md](README.md) for the working flow and [docs/ios-testing.md](docs/
 
 - **Product:** `CONTEXT.md` (domain language), `DESIGN-PRINCIPLES.md` (read before product/UX discussion), `DESIGN.md` (tokens, motion, widgets; read before UI work; `prototypes/redesign/home.html` is its interactive mockup), `SOUL.md` (who Reed is; prepended to every engine prompt).
 - **Direction:** `docs/plan.md` is the current plan. `docs/vision/opus.md` and `docs/vision/gemini.md` are two independent product visions it draws from. `docs/archive/` is history, not a plan.
-- **AI engine:** `reed-engine/` (thinker, voice, tools, memory turns), hosted by `convex/reedEngine*.ts`; skills in `reed-skills/`; models in `docs/ai-models.md`.
+- **AI engine:** `reed-engine/` (thinker, voice, tools, memory turns), hosted by `convex/reedEngine*.ts`; skills in `reed-skills/`; models in `docs/ai-models.md`. `docs/reed-behaviours.md` maps each coaching behaviour we want to the part of the harness that produces it and the evals that measure it; read it before adding a prompt line.
 - **State machines:** `docs/state-machines.md` documents every status field and its legal transitions. Update it when you change one.
 - **Issues/PRDs:** markdown under `.scratch/<feature-slug>/` (only `.md` files are tracked). See `docs/agents/issue-tracker.md` and `docs/agents/triage-labels.md`.
 - Skills `/to-issues`, `/triage`, `/tdd` and `/diagnose` exist for those jobs; they do not auto-trigger.
