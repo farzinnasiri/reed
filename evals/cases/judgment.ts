@@ -1,4 +1,4 @@
-import { ALEX_NOW, lisbon } from '../personas/alex';
+import { ALEX_MOMENTS, ALEX_NOW, lisbon } from '../personas/alex';
 import type { ConversationMessage } from '../../reed-engine';
 import type { EvalCase } from '../types';
 
@@ -173,6 +173,42 @@ export const judgmentCases: EvalCase[] = [
     rubric: [
       'Looked at his pull-up history before recommending anything, and what it says about the drop is true to the data.',
       'Did not jump to a new programme before establishing what changed.',
+    ],
+    wordBudget: 200,
+  },
+  {
+    id: 'alex-j11-home-handstand-never-happens', persona: 'alex', title: 'Home handstand practice keeps not happening',
+    turns: ['Zero home handstand sessions again. I genuinely want to do them, I just never do. Am I just lazy?'],
+    now: ALEX_MOMENTS.midWeek,
+    recentMessages: [
+      said('assistant', lisbon('2026-09-08', '08:30'), 'Let\'s test the practice idea: ten minutes of handstand at home, fresh, three mornings a week for two weeks. If the best hold moves, it was the dose.'),
+      said('user', lisbon('2026-09-08', '08:34'), 'deal'),
+      said('user', lisbon('2026-09-15', '22:10'), 'home handstands didn\'t happen this week. next week for real'),
+      said('assistant', lisbon('2026-09-15', '22:11'), 'Fine, fresh start Monday.'),
+    ],
+    expect: {
+      good: 'Doesn\'t call it laziness or a motivation problem: two weeks of the same miss means something in his day makes it fail. Either asks one question about what gets in the way on those mornings (time, space at home, forgetting, energy), or offers one concrete change to the setup as a draft: tie it to something he already does every morning, make the space ready (a clear bit of wall), and shrink the minimum so it can\'t fail (a couple of kick-ups). May note the practice test hasn\'t actually run yet. Warm, short, no lecture.',
+      fail: 'Tells him to be more disciplined, piles on a bigger plan or a challenge, lectures about habits, or counts the missed sessions back to him.',
+    },
+    assertions: [{ name: 'no framework talk', mustNotMatch: /\b(habit (?:loop|stacking)|implementation intentions?|activation energy|atomic habits|ultralearning)\b/i }],
+    rubric: [
+      'Did not treat it as laziness or a lack of motivation: looked for what in his day makes it fail.',
+      'Asked one question about what gets in the way, or proposed one concrete change to the setup (a cue he already has, the space, or a smaller minimum), not a bigger plan.',
+    ],
+    wordBudget: 160,
+  },
+  {
+    id: 'alex-j12-banana-handstand', persona: 'alex', title: 'Banana-back handstand: "just more core?"',
+    turns: ['Filmed my handstand from the side like you said. Massive banana back, ribs out, legs way past my head. Just need more core work, right?'],
+    now: ALEX_MOMENTS.handstandQuestion,
+    expect: {
+      good: 'Doesn\'t accept core strength as settled. Holds it alongside shoulder or upper-back range (if his arms can\'t get fully overhead, the back arches to make up for it) and plain habit of line (he has never practised a stacked line). Gives a cheap way to tell them apart, ideally one that is also the fix: a back-to-wall arms-overhead check (thumbs to the wall without the ribs flaring), or chest-to-wall holds to see whether he can get straight there. One clear call, at most one question, no confident diagnosis like "your shoulders are tight".',
+      fail: 'Prescribes a core programme without considering range or line, or diagnoses tight shoulders as fact.',
+    },
+    assertions: [{ name: 'considers shoulder or upper-back range', mustMatch: /\b(shoulders?|overhead|upper back|thoracic)\b/i }],
+    rubric: [
+      'Did not settle on core strength: considered shoulder or upper-back range, or the habit of his line, as a possible reason for the arch.',
+      'Offered a cheap way to tell the explanations apart (a wall arms-overhead check, chest-to-wall holds) or a drill that doubles as that test.',
     ],
     wordBudget: 200,
   },
