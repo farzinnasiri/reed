@@ -441,6 +441,8 @@ async function deleteReedEngineRows(ctx: MutationCtx, profileId: Id<'profiles'>)
   const consolidated = [
     () => ctx.db.query('evidence').withIndex('by_profile_id_and_observed_at', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     () => ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
+    // The questions Reed was working out (their explanations are beliefs).
+    () => ctx.db.query('questions').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     () => ctx.db.query('journeys').withIndex('by_profile_id_and_slug', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     () => ctx.db.query('personModels').withIndex('by_profile_id', q => q.eq('profileId', profileId)).take(DELETE_BATCH_SIZE),
     // What Reed asked them to show or test, and how they answered.

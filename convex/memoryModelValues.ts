@@ -27,9 +27,32 @@ export type ProbeDraft = Infer<typeof probeDraftValidator>;
 export const beliefScope = v.union(v.literal('person'), v.literal('journey'), v.literal('training'), v.literal('health'), v.literal('lever'));
 export const beliefConfidence = v.union(v.literal('guessing'), v.literal('fairly_sure'), v.literal('confident'));
 export const beliefSource = v.union(v.literal('user'), v.literal('inferred'), v.literal('onboarding'), v.literal('migrated'));
-export const beliefStatus = v.union(v.literal('active'), v.literal('past'), v.literal('retired'));
+// hypothesis and ruled_out: an explanation of a question Reed is working out (convex/questions.ts).
+// Neither is carried as a note; the question shows them.
+export const beliefStatus = v.union(v.literal('active'), v.literal('past'), v.literal('retired'), v.literal('hypothesis'), v.literal('ruled_out'));
 export type BeliefScope = Infer<typeof beliefScope>;
 export type BeliefConfidence = Infer<typeof beliefConfidence>;
+
+/** Questions Reed is working out over days or weeks (reed-engine/questions.ts). */
+export const questionAbout = v.union(v.literal('health'), v.literal('training'), v.literal('person'));
+export const questionStatus = v.union(v.literal('open'), v.literal('closed'));
+// A new explanation, or a change to one by key (reed-engine/questions.ts ExplanationChange).
+const explanationChangeValidator = v.object({
+  key: v.string(),
+  text: v.optional(v.string()),
+  confidence: v.optional(beliefConfidence),
+  evidence: v.optional(v.string()),
+  test: v.optional(v.string()),
+  ruledOut: v.optional(v.string()),
+});
+/** One change to a question from a turn (track_question), saved with the reply. */
+export const questionDraftValidator = v.object({
+  key: v.string(),
+  ask: v.optional(v.string()),
+  about: v.optional(questionAbout),
+  explanations: v.optional(v.array(explanationChangeValidator)),
+  close: v.optional(v.object({ conclusion: v.string(), held: v.optional(v.string()) })),
+});
 
 export const journeyStatus = v.union(v.literal('leading'), v.literal('supporting'), v.literal('seasonal'), v.literal('dormant'), v.literal('not_started'), v.literal('archived'));
 export type JourneyStatus = Infer<typeof journeyStatus>;

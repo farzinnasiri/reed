@@ -62,6 +62,7 @@ const BY_PROFILE: Array<[TableNames, string]> = [
   ['reedImageAnalyses', 'by_profile_id_and_created_at'],
   ['evidence', 'by_profile_id_and_observed_at'],
   ['beliefs', 'by_profile_id_and_key'],
+  ['questions', 'by_profile_id_and_key'],
   ['journeys', 'by_profile_id_and_slug'],
   ['personModels', 'by_profile_id'],
   ['commitments', 'by_profile_id_and_status'],

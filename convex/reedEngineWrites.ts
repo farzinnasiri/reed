@@ -10,6 +10,8 @@ import { prepareSessionAction, saveSessionAction } from './reedSessionActions';
 import { saveReconciliation } from './reedCoachingMemory';
 import { beliefAsNote, beliefKey, confirmOrEditByPerson, expireShortLivedBeliefs, mergeBeliefs, removeByPerson, retireBeliefByKey, writeBelief } from './beliefs';
 import { insertActivityEvidence } from './evidence';
+import { applyQuestionDraft } from './questions';
+import { MAX_QUESTION_CHANGES_PER_TURN } from '../reed-engine/questions';
 import { insertProbeForReply } from './reedProbes';
 import { insertProposedCommitmentForReply } from './commitments';
 import { applyReflectionJourneys } from './journeys';
@@ -38,6 +40,7 @@ type TurnRefs = { profileId: Id<'profiles'>; threadId: Id<'reedThreads'>; user: 
 export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects: TurnEffects) {
   for (const note of effects.notes.slice(0, 40)) await writeBelief(ctx, refs.profileId, note, 'turn');
   for (const item of effects.retire.slice(0, 20)) await retireBeliefByKey(ctx, refs.profileId, item.key, item.reason, 'turn', item.past ?? false);
+  for (const draft of (effects.questions ?? []).slice(0, MAX_QUESTION_CHANGES_PER_TURN)) await applyQuestionDraft(ctx, refs.profileId, draft);
   if (effects.bodyweight) await recordBodyweight(ctx, refs.profileId, effects.bodyweight);
   const evidenceIds: Array<Id<'evidence'>> = [];
   for (const activity of (effects.activities ?? []).slice(0, MAX_ACTIVITIES_PER_TURN)) {
@@ -223,6 +226,7 @@ export const applyQuietEffects = internalMutation({
   handler: async (ctx, { profileId, effects }) => {
     for (const note of effects.notes.slice(0, 40)) await writeBelief(ctx, profileId, note, 'turn');
     for (const item of effects.retire.slice(0, 20)) await retireBeliefByKey(ctx, profileId, item.key, item.reason, 'turn', item.past ?? false);
+    for (const draft of (effects.questions ?? []).slice(0, MAX_QUESTION_CHANGES_PER_TURN)) await applyQuestionDraft(ctx, profileId, draft);
     return null;
   },
 });

@@ -1,5 +1,5 @@
 import { v, type Infer } from 'convex/values';
-import { activityDraftValidator, probeDraftValidator } from './memoryModelValues';
+import { activityDraftValidator, probeDraftValidator, questionDraftValidator } from './memoryModelValues';
 import { commitmentDraftValidator } from './commitmentValues';
 
 // Validators for what the engine hands back to Convex. Kept apart from the functions that use
@@ -49,6 +49,8 @@ export const turnEffectsValidator = v.object({
   probe: v.optional(probeDraftValidator),
   // A commitment Reed proposed (propose_commitment), saved as `proposed` with the reply as its card.
   commitment: v.optional(commitmentDraftValidator),
+  // Changes to the questions Reed is working out (track_question), applied in order.
+  questions: v.optional(v.array(questionDraftValidator)),
 });
 
 export type TurnEffects = Infer<typeof turnEffectsValidator>;

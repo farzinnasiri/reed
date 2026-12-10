@@ -30,7 +30,11 @@ export async function findBelief(ctx: QueryCtx | MutationCtx, profileId: Id<'pro
   return await ctx.db.query('beliefs').withIndex('by_profile_id_and_key', q => q.eq('profileId', profileId).eq('key', key)).first();
 }
 
+/** An explanation still under its question (convex/questions.ts) is not a note: only track_question moves it. */
+const underQuestion = (belief: Doc<'beliefs'>) => belief.status === 'hypothesis' || belief.status === 'ruled_out';
+
 function mayWrite(existing: Doc<'beliefs'>, source: NoteDraft['source'], writer: Writer) {
+  if (underQuestion(existing)) return false;
   if (writer === 'person') return true;
   const removedByPerson = existing.status === 'retired' && existing.retiredBy === 'person';
   if (writer === 'turn') return source === 'user' || !(existing.editedByPerson || removedByPerson);
@@ -77,7 +81,7 @@ export async function writeBelief(ctx: MutationCtx, profileId: Id<'profiles'>, d
 }
 
 /** At the cap, the stalest inference Reed made becomes history. Beliefs from the person never do. */
-async function makeRoom(ctx: MutationCtx, profileId: Id<'profiles'>) {
+export async function makeRoom(ctx: MutationCtx, profileId: Id<'profiles'>) {
   const active = await ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(MAX_ACTIVE + 1);
   if (active.length < MAX_ACTIVE) return true;
   const stalest = active.filter(belief => belief.source === 'inferred' && !belief.editedByPerson).sort((a, b) => a.updatedAt - b.updatedAt)[0];
@@ -92,7 +96,7 @@ async function makeRoom(ctx: MutationCtx, profileId: Id<'profiles'>) {
  */
 export async function retireBeliefByKey(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, reason: string, writer: Writer, past = false) {
   const belief = await findBelief(ctx, profileId, beliefKey(key));
-  if (!belief || belief.status === 'retired' || (past && belief.status === 'past')) return false;
+  if (!belief || underQuestion(belief) || belief.status === 'retired' || (past && belief.status === 'past')) return false;
   if (writer === 'reflection' && (belief.editedByPerson || (!past && belief.source !== 'inferred'))) return false;
   await ctx.db.patch(belief._id, past
     ? { status: 'past', retiredReason: reason.slice(0, 200), updatedAt: Date.now() }
@@ -144,7 +148,7 @@ export async function confirmOrEditByPerson(ctx: MutationCtx, profileId: Id<'pro
  */
 export async function removeByPerson(ctx: MutationCtx, profileId: Id<'profiles'>, key: string, past = false) {
   const belief = await findBelief(ctx, profileId, beliefKey(key));
-  if (!belief || belief.status === 'retired' || (past && belief.status === 'past')) return;
+  if (!belief || underQuestion(belief) || belief.status === 'retired' || (past && belief.status === 'past')) return;
   const now = Date.now();
   if (past) {
     await ctx.db.patch(belief._id, { status: 'past', retiredReason: 'Marked as history by them', updatedAt: now });

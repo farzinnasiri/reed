@@ -24,6 +24,7 @@ import {
   type EnginePorts,
   type EngineTracer,
   type PersonMemory,
+  type QuestionDraft,
   type TurnContext,
   type TurnEffects,
   type TurnPort,
@@ -267,12 +268,24 @@ export async function respondToMessage(ctx: ActionCtx, args: RespondArgs): Promi
   }
 }
 
+/** A question change with only what is set (see toEffectsArg). */
+function questionDraftArg(draft: QuestionDraft) {
+  return {
+    key: draft.key,
+    ...(draft.ask ? { ask: draft.ask } : {}),
+    ...(draft.about ? { about: draft.about } : {}),
+    ...(draft.explanations?.length ? { explanations: draft.explanations.map(item => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) as typeof item) } : {}),
+    ...(draft.close ? { close: { conclusion: draft.close.conclusion, ...(draft.close.held ? { held: draft.close.held } : {}) } } : {}),
+  };
+}
+
 /** Convex validators reject `undefined` inside arrays and objects; send only what is set. */
 export function toEffectsArg(effects: TurnEffects) {
   return {
     notes: effects.notes.map(note => ({ key: note.key, kind: note.kind, text: note.text, confidence: note.confidence, source: note.source, ...(note.evidence ? { evidence: note.evidence } : {}), ...(note.dueOn ? { dueOn: note.dueOn } : {}), ...(note.until ? { until: note.until } : {}) })),
     retire: effects.retire,
     jobs: effects.jobs,
+    ...(effects.questions?.length ? { questions: effects.questions.map(questionDraftArg) } : {}),
     ...(effects.plan ? { plan: effects.plan } : {}),
     ...(effects.workoutSwap ? { workoutSwap: effects.workoutSwap } : {}),
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
@@ -407,7 +420,7 @@ export async function decideOutreach(ctx: ActionCtx, args: { profileId: Id<'prof
       models: { thinker: models.thinker, voice: models.voice },
       tracer,
     });
-    if (result.effects.notes.length || result.effects.retire.length) {
+    if (result.effects.notes.length || result.effects.retire.length || result.effects.questions?.length) {
       await ctx.runMutation(internal.reedEngineWrites.applyQuietEffects, { profileId: args.profileId, effects: toEffectsArg(result.effects) });
     }
     return result;

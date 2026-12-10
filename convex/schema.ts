@@ -23,6 +23,8 @@ import {
   perceivedLoad,
   probeKind,
   probeTestSpec,
+  questionAbout,
+  questionStatus,
 } from './memoryModelValues';
 import { noteKind } from './reedEngineValues';
 import {
@@ -445,6 +447,10 @@ export default defineSchema({
     until: v.optional(v.string()),
     asOf: v.optional(v.string()),
     status: beliefStatus,
+    // An explanation of a question (`questions.key`): status hypothesis or ruled_out, and kept on
+    // the one that held and became a note. `whatWouldChangeIt` is its test, `retiredReason` why it
+    // was ruled out.
+    questionKey: v.optional(v.string()),
     retiredBy: v.optional(v.union(v.literal('person'), v.literal('reed'))),
     retiredReason: v.optional(v.string()),
     createdAt: v.number(),
@@ -453,7 +459,26 @@ export default defineSchema({
     .index('by_profile_id_and_status', ['profileId', 'status'])
     .index('by_profile_id_and_key', ['profileId', 'key'])
     .index('by_profile_id_and_scope_and_status', ['profileId', 'scope', 'status'])
+    .index('by_profile_id_and_question_key', ['profileId', 'questionKey'])
     .searchIndex('search_text', { searchField: 'statement', filterFields: ['profileId', 'status'] }),
+  // Questions Reed is working out over days or weeks ("why does the left knee hurt in deep
+  // squats"). Its explanations are beliefs with `questionKey`. Closed ones stay, with their
+  // conclusion, for recall (docs/state-machines.md §9).
+  questions: defineTable({
+    profileId: v.id('profiles'),
+    key: v.string(),
+    question: v.string(),
+    about: questionAbout,
+    status: questionStatus,
+    // Local day it was opened, or last reopened.
+    openedOn: v.string(),
+    conclusion: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index('by_profile_id_and_key', ['profileId', 'key'])
+    .index('by_profile_id_and_status', ['profileId', 'status'])
+    .searchIndex('search_text', { searchField: 'question', filterFields: ['profileId'] }),
   // Journeys: the long-running threads of a person's movement life, shown as the Map.
   journeys: defineTable({
     profileId: v.id('profiles'),

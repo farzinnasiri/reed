@@ -23,6 +23,7 @@ import { DEFAULT_AGREEMENT } from '../reed-engine/prompts/agreement';
 import type { CoachingAgreement, PersonMemory } from '../reed-engine/core/types';
 import { MAX_ACTIVE_COMMITMENTS, RECENTLY_RESOLVED_DAYS, type CommitmentRecord } from '../reed-engine/commitments';
 import { beliefAsNote } from './beliefs';
+import { readOpenQuestions, recallQuestions } from './questions';
 import { loadActivityEvidence } from './evidence';
 import { loadPersonModel } from './personModels';
 import { withCount } from './commitments';
@@ -365,13 +366,14 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
   const readJournal = () => ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', firstJournalDay)).take(JOURNAL_DAYS_IN_CONTEXT + 1);
   const journalLines = (journal: Doc<'reedJournalEntries'>[]) => journal.map(entry => ({ day: entry.day, weekday: WEEKDAY_NAMES[new Date(`${entry.day}T12:00:00Z`).getUTCDay()], text: entry.text }));
 
-  const [person, active, past, journeys, journal, commitments] = await Promise.all([
+  const [person, active, past, journeys, journal, commitments, questions] = await Promise.all([
     loadPersonModel(ctx, profileId),
     ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'active')).take(150),
     ctx.db.query('beliefs').withIndex('by_profile_id_and_status', q => q.eq('profileId', profileId).eq('status', 'past')).take(500),
     ctx.db.query('journeys').withIndex('by_profile_id_and_updated_at', q => q.eq('profileId', profileId)).order('desc').take(12),
     readJournal(),
     readCommitments(ctx, profileId, now, zone),
+    readOpenQuestions(ctx, profileId),
   ]);
   // The number a journey tracks, counted from their logs ("Number: Bench 100 kg, at 92.5 / 100 kg").
   const targets = new Map(await Promise.all(journeys.flatMap(journey => journey.target && journey.status !== 'archived' ? [journeyTargetProgress(ctx, profileId, journey.target, zone, now).then(progress =>
@@ -398,11 +400,12 @@ export async function readMemory(ctx: QueryCtx, profileId: Id<'profiles'>, now: 
     })),
     journal: journalLines(journal),
     commitments,
+    ...(questions.length ? { questions } : {}),
     ...(Object.values(own).some(Boolean) ? { inTheirWords: own } : {}),
   };
 }
 
-/** Looking back: past notes and journal days by words, or journal days in a date range. */
+/** Looking back: past notes, questions and ruled-out explanations, and journal days by words; or journal days in a date range. */
 export const recall = internalQuery({
   args: { profileId: v.id('profiles'), query: v.optional(v.string()), from: v.optional(v.string()), to: v.optional(v.string()) },
   handler: async (ctx, { profileId, query, from, to }) => {
@@ -412,14 +415,17 @@ export const recall = internalQuery({
       const rows = await ctx.db.query('beliefs').withSearchIndex('search_text', q => q.search('statement', words).eq('profileId', profileId).eq('status', 'past')).take(15);
       return rows.map(belief => ({ key: belief.key, kind: kindOfBelief(belief), text: belief.statement, until: belief.until, why: belief.retiredReason, lastConfirmed: belief.asOf }));
     };
-    const [pastNotes, matchingDays, rangeDays] = await Promise.all([
+    const [pastNotes, questions, matchingDays, rangeDays] = await Promise.all([
       searchPast(),
+      words ? recallQuestions(ctx, profileId, words) : Promise.resolve(null),
       words ? ctx.db.query('reedJournalEntries').withSearchIndex('search_text', q => q.search('text', words).eq('profileId', profileId)).take(10) : Promise.resolve([]),
       from || to ? ctx.db.query('reedJournalEntries').withIndex('by_profile_id_and_day', q => q.eq('profileId', profileId).gte('day', from ?? '0000-00-00').lte('day', to ?? '9999-12-31')).take(31) : Promise.resolve([]),
     ]);
     const days = new Map([...matchingDays, ...rangeDays].map(entry => [entry.day, entry.text]));
     return {
       pastNotes,
+      ...(questions?.questions.length ? { questions: questions.questions } : {}),
+      ...(questions?.ruledOut.length ? { ruledOut: questions.ruledOut } : {}),
       journal: [...days.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([day, text]) => ({ day, text })),
       note: !words && !from && !to ? 'Give words to search for, or a date range.' : undefined,
     };
