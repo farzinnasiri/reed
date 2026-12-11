@@ -333,10 +333,12 @@ export function AddExerciseSheet({
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={(item: CatalogItem) => item._id}
                 ListEmptyComponent={<ReedText tone="muted" variant="caption">{isReady ? 'No exercises match.' : NOT_READY}</ReedText>}
-                ListFooterComponent={searchedText ? (
-                  <ReedButton label={`Create “${searchedText}”`} onPress={() => openNewExercise(searchedText)} variant="quiet" />
-                ) : undefined}
-                ListHeaderComponent={<ReedText style={styles.resultsHeader} tone="muted" variant="caption">Results</ReedText>}
+                ListHeaderComponent={(
+                  <View style={styles.resultsHeader}>
+                    <ReedText tone="muted" variant="caption">Results</ReedText>
+                    <ReedButton label="New exercise" onPress={() => openNewExercise(titleCase(searchedText))} variant="soft" />
+                  </View>
+                )}
                 maxToRenderPerBatch={8}
                 renderItem={({ item, index }: { item: CatalogItem; index: number }) => (
                   <CatalogRow {...row} isLast={index === results.length - 1} item={item} />
@@ -878,6 +880,11 @@ function buildFilterSummary({
         : `${selectedEquipment.length} equipment`;
 
   return `${focusPart} • ${equipmentPart}`;
+}
+
+/** Typed in a search box, shown as an exercise's name. */
+function titleCase(text: string) {
+  return text.replace(/(^|[\s-])(\p{L})/gu, (_match, before: string, letter: string) => `${before}${letter.toUpperCase()}`);
 }
 
 function formatCatalogSlug(value: string | undefined) {

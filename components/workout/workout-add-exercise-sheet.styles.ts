@@ -18,10 +18,9 @@ export const styles = StyleSheet.create({
     gap: 16,
   },
   resultsHeader: {
-    paddingBottom: 8,
-  },
-  loadingSpacer: {
-    height: 24,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
   dock: {
     gap: 4,

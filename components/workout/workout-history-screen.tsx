@@ -41,11 +41,13 @@ import { useWorkoutHistory, type EndedSummary } from './use-workout-history';
 import { SessionHistoryRow } from './session-history-row';
 import { SessionDeleteSheet } from './session-delete-sheet';
 import { formatCompactDuration } from './session-time-format';
+import { useIsUnsynced } from './unsynced-mark';
 import { useWorkoutSessionRuntime } from './workout-session-runtime';
 import { WorkoutSessionNotesSheet } from './workout-session-notes-sheet';
 import type { WorkoutSessionStrip } from './workout-session-status-strip';
 import { styles } from './workout-history-screen.styles';
 
+const SAVED_HERE = 'Your workout is saved on this phone. It shows up here once you have signal.';
 // A session open this long was almost certainly forgotten.
 const STALE_SESSION_MS = 6 * 60 * 60 * 1000;
 
@@ -94,6 +96,7 @@ export function WorkoutHistoryScreen({
   const [period, setPeriod] = useState<HistoryPeriod>('week');
   const [actionSession, setActionSession] = useState<EndedSummary | null>(null);
   const { finishing, oldestUnsyncedAt, session } = useWorkoutSessionRuntime();
+  const isUnsynced = useIsUnsynced();
   const range = useMemo(() => historyPeriodRange(period, now, weekOffset), [period, now, weekOffset]);
   const selectedWeek = useMemo(() => historyPeriodRange('week', now, weekOffset), [now, weekOffset]);
   const trainingWeek = useQuery(api.home.getTrainingWeek, { weekStartDay: historyWeekStartDay(selectedWeek.since ?? now), now: clockNow });
@@ -331,14 +334,14 @@ export function WorkoutHistoryScreen({
       children:
         // A workout finished a moment ago may still be on its way to the backend.
         ended === undefined || (ended === null && oldestUnsyncedAt !== null) ? (
-          <View style={styles.loadingInline}>
-            <ActivityIndicator color={String(theme.colors.accent)} />
-            <ReedText tone="muted" variant="caption">
-              Loading session.
+          <View style={[styles.loadingInline, { paddingHorizontal: theme.spacing.gutter, paddingTop: contentTopInset }]}>
+            {finishing && isUnsynced ? null : <ActivityIndicator color={String(theme.colors.accent)} />}
+            <ReedText style={styles.loadingCopy} tone="muted" variant="caption">
+              {!finishing ? 'Loading session.' : isUnsynced ? SAVED_HERE : 'Saving your workout.'}
             </ReedText>
           </View>
         ) : ended === null ? (
-          <View style={styles.trainingShelf}>
+          <View style={[styles.trainingShelf, { paddingHorizontal: theme.spacing.gutter, paddingTop: contentTopInset }]}>
             <ReedText variant="bodyStrong">Session unavailable.</ReedText>
           </View>
         ) : (
@@ -476,9 +479,9 @@ export function WorkoutHistoryScreen({
                 ]}
               />
             </View>
-            {finishing ? (
+            {finishing && isUnsynced ? (
               <ReedText tone="muted" variant="caption">
-                Your last workout is saved on this phone. It shows up here once you have signal.
+                {SAVED_HERE}
               </ReedText>
             ) : null}
           </View>

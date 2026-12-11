@@ -8,9 +8,8 @@ import { useWorkoutSessionRuntime } from './workout-session-runtime';
 // An ordinary save, or the moment after unlocking the phone, is not worth mentioning.
 const LATE_MS = 4_000;
 
-/** A small cloud while changes are only on this phone, or there is no connection to save them with. */
-export function UnsyncedMark() {
-  const { theme } = useReedTheme();
+/** Whether changes have been only on this phone for a while, or there has been no connection to save them with. */
+export function useIsUnsynced() {
   const { oldestUnsyncedAt } = useWorkoutSessionRuntime();
   const { isWebSocketConnected } = useConvexConnectionState();
   const waiting = oldestUnsyncedAt !== null || !isWebSocketConnected;
@@ -20,7 +19,15 @@ export function UnsyncedMark() {
     const timer = setTimeout(() => setLate(true), LATE_MS);
     return () => { clearTimeout(timer); setLate(false); };
   }, [waiting]);
-  if (!late) return null;
+  return late;
+}
+
+/** A small cloud while that lasts. */
+export function UnsyncedMark() {
+  const { theme } = useReedTheme();
+  const { oldestUnsyncedAt } = useWorkoutSessionRuntime();
+  const isUnsynced = useIsUnsynced();
+  if (!isUnsynced) return null;
   return (
     <View
       accessibilityLabel={oldestUnsyncedAt === null ? 'No connection' : 'Not synced yet. Saved on this phone.'}

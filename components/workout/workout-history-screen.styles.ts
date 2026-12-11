@@ -4,6 +4,7 @@ import { styles as shared } from './workout-shared.styles';
 
 export const styles = StyleSheet.create({
   ...shared,
+  loadingCopy: { flexShrink: 1 },
   trainingShelf: { gap: 12 },
   loadingInline: {
     alignItems: 'center',
