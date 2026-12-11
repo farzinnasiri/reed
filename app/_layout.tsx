@@ -5,14 +5,15 @@ import {
   Figtree_600SemiBold,
   useFonts,
 } from '@expo-google-fonts/figtree';
-import { ClerkProvider, useAuth } from '@clerk/expo';
+import { ClerkProvider } from '@clerk/expo';
+import { resourceCache } from '@clerk/expo/resource-cache';
 import { tokenCache } from '@clerk/expo/token-cache';
 import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { ConvexProviderWithAuth, useConvexAuth, useQuery } from 'convex/react';
+import { ConvexProviderWithAuth } from 'convex/react';
 import { useClerkAuthForConvex } from '@/lib/convex-clerk-auth';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Platform, StatusBar, StyleSheet, View } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -40,7 +41,7 @@ import { ReedSafeArea } from '@/design/safe-area';
 import { reedRadii } from '@/design/system';
 import { appEnv } from '@/lib/env';
 import { convex, missingPublicEnv } from '@/lib/convex';
-import { api } from '@/convex/_generated/api';
+import { SignedInViewerProvider, useViewerSession } from '@/lib/signed-in-viewer';
 import { AppPermissionProvider } from '@/components/ui/app-permission-provider';
 import { PushDeviceProvider } from '@/lib/push-device-provider';
 
@@ -195,7 +196,12 @@ function RootApp() {
   const convexClient = convex;
 
   return (
-    <ClerkProvider publishableKey={appEnv.clerkPublishableKey} tokenCache={tokenCache}>
+    <ClerkProvider
+      publishableKey={appEnv.clerkPublishableKey}
+      tokenCache={tokenCache}
+      // Keeps who is signed in on the phone, so the app opens without signal.
+      __experimental_resourceCache={Platform.OS === 'web' ? undefined : resourceCache}
+    >
       <ConvexProviderWithAuth client={convexClient} useAuth={useClerkAuthForConvex}>
         <RootNavigator />
       </ConvexProviderWithAuth>
@@ -205,21 +211,8 @@ function RootApp() {
 
 function RootNavigator() {
   const { theme } = useReedTheme();
-  const { isLoaded: isClerkLoaded, isSignedIn } = useAuth();
-  const { isAuthenticated, isLoading: isConvexAuthLoading } = useConvexAuth();
-  const session = isSignedIn && isAuthenticated;
-  const liveViewer = useQuery(api.profiles.viewer, session ? {} : 'skip');
-  // Convex re-authenticates on every token refresh and keeps retrying while offline; meanwhile it
-  // reports loading/unauthenticated. Treating that as signed out swapped the navigator for the
-  // splash and flipped the (app) guard, which redirected to `/` and back in a loop. A user Clerk
-  // still calls signed in keeps their last known profile, and the app, until Clerk says otherwise.
-  const [knownViewer, setKnownViewer] = useState(liveViewer);
-  if (liveViewer && liveViewer !== knownViewer) setKnownViewer(liveViewer);
-  if (isClerkLoaded && !isSignedIn && knownViewer) setKnownViewer(undefined);
-  const holding = Boolean(isSignedIn && knownViewer && !session);
-  const viewer = liveViewer ?? (holding ? knownViewer : undefined);
+  const { holding, isClerkLoaded, isConvexAuthLoading, pending: isRoutingPending, session, viewer } = useViewerSession();
   const isAppReady = Boolean((session || holding) && onboardingComplete(viewer));
-  const isRoutingPending = !isClerkLoaded || (isConvexAuthLoading && !holding) || Boolean(session && viewer === undefined);
   const hasMarkedAuthReady = useRef(false);
   const hasMarkedViewerReady = useRef(false);
 
@@ -268,6 +261,7 @@ function RootNavigator() {
   return (
     <>
       <StatusBar barStyle="light-content" />
+      <SignedInViewerProvider viewer={isAppReady && viewer ? viewer : null}>
       <PushDeviceProvider profileId={isAppReady && viewer ? viewer._id : null}>
       <Stack
         screenOptions={{
@@ -286,6 +280,7 @@ function RootNavigator() {
         <Stack.Screen name="+not-found" />
       </Stack>
       </PushDeviceProvider>
+      </SignedInViewerProvider>
     </>
   );
 }

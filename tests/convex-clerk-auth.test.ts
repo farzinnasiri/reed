@@ -24,27 +24,41 @@ function setup(platform: 'web' | 'ios') {
   return { root, Probe, value: () => value, tokenCalls, auth, foreground: () => appState?.('active'), fail(next: boolean) { failToken = next; } };
 }
 
-test('Convex gets a fresh token function after the browser comes back online, so a reconnect re-authenticates', async () => {
+test('a token that cannot be fetched is waited for, so losing signal never looks like signing out', async () => {
   const h = setup('web');
   await act(async () => h.root.render(createElement(h.Probe)));
-  const first = h.value().fetchAccessToken;
-  await act(async () => { h.root.render(createElement(h.Probe)); });
-  assert.equal(h.value().fetchAccessToken, first, 'an ordinary render keeps the same identity, so Convex does not re-auth needlessly');
-  await act(async () => { window.dispatchEvent(new window.Event('online')); });
-  assert.notEqual(h.value().fetchAccessToken, first);
-  assert.equal(h.value().isAuthenticated, true);
+  const fetchToken = h.value().fetchAccessToken;
+  h.fail(true);
+  let token: string | null | undefined;
+  const pending = fetchToken({ forceRefreshToken: true }).then(value => { token = value; });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  assert.equal(token, undefined);
+  h.fail(false);
+  await act(async () => { window.dispatchEvent(new window.Event('online')); await pending; });
+  assert.equal(token, 'synthetic-token');
+  assert.equal(h.value().fetchAccessToken, fetchToken);
   await act(async () => h.root.unmount());
 });
 
-test('returning to the foreground also retries, and token rules match the stock Clerk adapter', async () => {
+test('unlocking the phone keeps the same token function, which is what keeps the app mounted', async () => {
   const h = setup('ios');
   await act(async () => h.root.render(createElement(h.Probe)));
   const first = h.value().fetchAccessToken;
   await act(async () => { h.foreground(); });
-  assert.notEqual(h.value().fetchAccessToken, first);
-  assert.equal(await h.value().fetchAccessToken({ forceRefreshToken: true }), 'synthetic-token');
+  assert.equal(h.value().fetchAccessToken, first);
+  assert.equal(await first({ forceRefreshToken: true }), 'synthetic-token');
   assert.deepEqual(h.tokenCalls.at(-1), { template: 'convex', skipCache: true });
+  await act(async () => h.root.unmount());
+});
+
+test('signing out ends the wait', async () => {
+  const h = setup('ios');
+  await act(async () => h.root.render(createElement(h.Probe)));
   h.fail(true);
-  assert.equal(await h.value().fetchAccessToken({ forceRefreshToken: false }), null, 'a failed fetch reports no token instead of throwing');
+  const pending = h.value().fetchAccessToken({ forceRefreshToken: false });
+  h.auth.isSignedIn = false;
+  await act(async () => h.root.render(createElement(h.Probe)));
+  await act(async () => { h.foreground(); });
+  assert.equal(await pending, null);
   await act(async () => h.root.unmount());
 });

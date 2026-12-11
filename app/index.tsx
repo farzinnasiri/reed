@@ -15,6 +15,7 @@ import { useReedTheme } from '@/design/provider';
 import { appRouteFromModeParam } from '@/components/home/app-routes';
 import { useAuthEntry } from '@/components/home/use-auth-entry';
 import { startClientWideEvent } from '@/lib/client-observability';
+import { useSignedInViewer } from '@/lib/signed-in-viewer';
 
 export default function HomeScreen() {
   const params = useLocalSearchParams<{ mode?: string; auth?: string }>();
@@ -31,6 +32,7 @@ export default function HomeScreen() {
   const viewerProfile = viewer ?? null;
   const needsOnboarding = Boolean(session && viewerProfile && !onboardingComplete(viewerProfile));
 
+  const openApp = useSignedInViewer() !== null;
   const isPending = !isAuthLoaded || (isSignedIn && isConvexAuthLoading);
 
   useEffect(() => {
@@ -54,7 +56,9 @@ export default function HomeScreen() {
 
   return (
     <ScreenBackdrop>
-      {isPending ? (
+      {openApp ? (
+        <Redirect href={appRouteFromModeParam(typeof params.mode === 'string' ? params.mode : undefined)} />
+      ) : isPending ? (
         null
       ) : session && viewer === undefined ? (
         null
@@ -71,7 +75,7 @@ export default function HomeScreen() {
           }}
         />
       ) : session ? (
-        <Redirect href={appRouteFromModeParam(typeof params.mode === 'string' ? params.mode : undefined)} />
+        null
       ) : !enteredAuth ? (
         <OnboardingFlow
           welcomeOnly
