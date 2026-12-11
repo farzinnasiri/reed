@@ -36,7 +36,6 @@ type SessionPanelProps = {
     insights: SessionInsightsValue | null;
     insightsError: string | null;
     insightsLoading: boolean;
-    isWorking: boolean;
     notes: string;
     timing: WorkoutTiming;
   };
@@ -76,7 +75,6 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                 accessibilityRole="button"
                 accessibilityLabel={`Edit workout duration, ${duration}`}
                 onPress={actions.onEditDuration}
-                disabled={session.isWorking}
                 style={styles.duration}
               >
                 <Ionicons name="time-outline" size={16} color={String(theme.colors.inkSecondary)} />
@@ -84,7 +82,7 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                 <Ionicons name="create-outline" size={14} color={String(theme.colors.accentInk)} />
               </HapticPressable>
               <ReedText variant="caption" tone="muted">· {sets} {sets === 1 ? "set" : "sets"}</ReedText>
-              <HapticPressable accessibilityRole="button" accessibilityLabel="Edit workout date and time" onPress={actions.onEditDate} disabled={session.isWorking} style={styles.duration}>
+              <HapticPressable accessibilityRole="button" accessibilityLabel="Edit workout date and time" onPress={actions.onEditDate} style={styles.duration}>
                 <Ionicons name="calendar-outline" size={16} color={String(theme.colors.accentInk)} />
                 <ReedText variant="caption" tone="accent">{new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(session.timing.recordedStartedAt ?? session.timing.startedAt)}</ReedText>
               </HapticPressable>
@@ -135,7 +133,6 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                     accessibilityRole="button"
                     accessibilityLabel={hasSets ? `Show sets for ${exercise.exerciseName}` : `Log ${exercise.exerciseName}`}
                     accessibilityState={hasSets ? { expanded } : undefined}
-                    disabled={session.isWorking}
                     onPress={() => hasSets
                       ? setExpandedExercise(expanded ? null : exercise.sessionExerciseId)
                       : workout.onOpenExercise(exercise)}
@@ -153,8 +150,8 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
                   </HapticPressable>
                   {hasSets && expanded ? (
                     <View style={{ paddingLeft: theme.spacing.xl }}>
-                      <CompletedSetList sets={exercise.sets} disabled={session.isWorking} onOpen={set => workout.onOpenSet(exercise, set)} />
-                      <ReedButton label="Log next set" variant="soft" disabled={session.isWorking} style={{ alignSelf: "flex-start", marginVertical: theme.spacing.xs, minHeight: reedSessionMetrics.hit }} onPress={() => workout.onOpenExercise(exercise)} />
+                      <CompletedSetList sets={exercise.sets} onOpen={set => workout.onOpenSet(exercise, set)} />
+                      <ReedButton label="Log next set" variant="soft" style={{ alignSelf: "flex-start", marginVertical: theme.spacing.xs, minHeight: reedSessionMetrics.hit }} onPress={() => workout.onOpenExercise(exercise)} />
                     </View>
                   ) : null}
                 </View>
@@ -167,12 +164,11 @@ export function SessionPanel({ controls, session, actions, workout }: SessionPan
         <ReedButton
           label={full ? (glance ? "Back" : "Back to sets") : "Workout stats"}
           variant="soft"
-          disabled={session.isWorking}
           style={{ minHeight: reedSessionMetrics.hit }}
           onPress={() => changeLevel(!full)}
           leading={<Ionicons name={full ? "contract-outline" : "stats-chart-outline"} size={18} color={String(theme.colors.accentInk)} />}
         />
-        {full ? <ReedButton label={session.discardsOnFinish ? "Close session" : "Finish workout"} disabled={session.isWorking} onPress={actions.onFinish} leading={<Ionicons name="flag" size={18} color={String(theme.colors.accentText)} />} /> : null}
+        {full ? <ReedButton label={session.discardsOnFinish ? "Close session" : "Finish workout"} onPress={actions.onFinish} leading={<Ionicons name="flag" size={18} color={String(theme.colors.accentText)} />} /> : null}
       </View>
     </View>
   );

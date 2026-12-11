@@ -36,7 +36,6 @@ type TimelinePageProps = {
   activeRestCard: RestCard | null;
   errorMessage: string | null;
   contentTopInset?: number;
-  isWorking: boolean;
   timeline: TimelineRow[];
   /** Null for a draft, which has no exercises to open yet. */
   exercises: ExerciseCommands | null;
@@ -60,7 +59,7 @@ function getTimelineSetupLabel(item: TimelineRow) {
   return formatExerciseSetupLabel(item.exerciseSetupModifiers);
 }
 
-export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, exercises, isWorking, timeline }: TimelinePageProps) {
+export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, exercises, timeline }: TimelinePageProps) {
   const { theme } = useReedTheme();
   const insets = useSafeAreaInsets();
   const [expandedExercises, setExpandedExercises] = useState<Record<string, boolean>>({});
@@ -398,7 +397,6 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                     >
                       <Pressable
                         accessibilityLabel={`Open ${item.exerciseName}`}
-                        disabled={isWorking}
                         onPress={() => {
                           setArmedDelete(null);
                           exercises?.onOpenExercise(item.sessionExerciseId);
@@ -420,7 +418,6 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                           <View style={styles.timelineRowActions}>
                             <Pressable
                               accessibilityLabel={isExpanded ? `Collapse ${item.exerciseName}` : `Expand ${item.exerciseName}`}
-                              disabled={isWorking}
                               onPress={event => {
                                 event.stopPropagation();
                                 runReedLayoutAnimation();
@@ -439,7 +436,7 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                               />
                             </Pressable>
                             <TimelineDragHandle
-                              disabled={isWorking || Boolean(draggingExerciseId && draggingExerciseId !== item.sessionExerciseId)}
+                              disabled={Boolean(draggingExerciseId && draggingExerciseId !== item.sessionExerciseId)}
                               dimWhenDisabled={Boolean(draggingExerciseId && draggingExerciseId !== item.sessionExerciseId)}
                               isDragging={isDraggingRow}
                               onDragEnd={() => {
@@ -454,7 +451,6 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                                   ? `Confirm remove ${item.exerciseName}`
                                   : `Remove ${item.exerciseName}`
                               }
-                              disabled={isWorking}
                               onPress={event => {
                                 event.stopPropagation();
                                 const next = pressDelete(armedDelete, { kind: 'exercise', id: exerciseKey });
@@ -512,7 +508,6 @@ export function TimelinePage({ activeRestCard, contentTopInset, errorMessage, ex
                                 <TimelineSetRow
                                   canDelete
                                   canOpen
-                                  deleteLocked={isWorking}
                                   highlightOnChange={Boolean(highlightedSetIds[setEntry.setLogId as string])}
                                   isConfirmingDelete={isArmed(armedDelete, 'set', setEntry.setLogId as string)}
                                   key={`${item.sessionExerciseId}-${setEntry.setLogId}`}
@@ -801,7 +796,6 @@ function moveTimelineItem<T>(items: T[], fromIndex: number, toIndex: number) {
 
 function TimelineSetRow({
   canDelete,
-  deleteLocked,
   highlightOnChange,
   canOpen,
   isConfirmingDelete,
@@ -813,7 +807,6 @@ function TimelineSetRow({
 }: {
   canDelete: boolean;
   canOpen: boolean;
-  deleteLocked: boolean;
   highlightOnChange: boolean;
   isConfirmingDelete: boolean;
   onPressDelete: () => void;
@@ -879,7 +872,6 @@ function TimelineSetRow({
         {canDelete ? (
           <Pressable
             accessibilityLabel={isConfirmingDelete ? 'Confirm delete set' : 'Delete set'}
-            disabled={deleteLocked}
             hitSlop={4}
             onPress={onPressDelete}
             style={({ pressed }) => [styles.timelineSetDeleteButton, getTapScaleStyle(pressed)]}

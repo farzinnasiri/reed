@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { liveWorkoutFromRows } from '../../convex/workout/liveWorkout';
+import { viewLiveWorkout } from '../../domains/workout/live-workout';
 import type { RegisteredMutation, RegisteredQuery } from 'convex/server';
 import type { MutationCtx, QueryCtx } from '../../convex/_generated/server';
+/** The running workout as the app shows it, from its rows. */
+export function workoutView(args: { session: unknown; exercises: unknown; logs?: unknown }) {
+  return viewLiveWorkout(liveWorkoutFromRows({ logs: [], ...args } as Parameters<typeof liveWorkoutFromRows>[0]));
+}
+
 export function handler<
   Visibility extends 'public' | 'internal',
   Args extends Record<string, unknown>,

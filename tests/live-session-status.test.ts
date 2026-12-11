@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Doc, Id } from '../convex/_generated/dataModel';
-import { buildCurrentLiveSessionState, getNextSessionSetNumber, resolveCurrentSessionExercise } from '../convex/workout/sessionState';
-import { addExercise, addExercises, selectExercise } from '../convex/workout/sessions';
+import { currentExercise, type LiveWorkout } from '../domains/workout/live-workout';
+import { addExercises, selectExercise } from '../convex/workout/live';
 import { getRestDeadline } from '../domains/workout/rest';
-import { fixture, handler } from './helpers/session-fixture';
+import { fixture, handler, workoutView } from './helpers/session-fixture';
 
 const first = { _id: 'first' as Id<'liveSessionExercises'> };
 const selected = { _id: 'selected' as Id<'liveSessionExercises'> };
@@ -15,14 +15,18 @@ const session = {
 } satisfies Doc<'liveSessions'>;
 
 test('live status and workout state share empty, selected, fallback and live-cardio selection', () => {
-  assert.equal(resolveCurrentSessionExercise(session, []), null);
-  assert.equal(resolveCurrentSessionExercise(session, [first, selected, cardio]), first);
-  assert.equal(resolveCurrentSessionExercise({ ...session, activeSessionExerciseId: selected._id }, [first, selected, cardio]), selected);
-  assert.equal(resolveCurrentSessionExercise({ ...session, activeSessionExerciseId: selected._id }, [first]), first);
-  assert.equal(resolveCurrentSessionExercise({ ...session, activeSessionExerciseId: selected._id, activeProcess: {
+  const open = (exercises: { _id: Id<'liveSessionExercises'> }[], over: object = {}) => currentExercise({
+    exercises: exercises.map(exercise => ({ id: exercise._id })) as LiveWorkout['exercises'],
+    session: { activeExerciseId: null, activeProcess: null, ...over } as LiveWorkout['session'],
+  })?.id ?? null;
+  assert.equal(open([]), null);
+  assert.equal(open([first, selected, cardio]), first._id);
+  assert.equal(open([first, selected, cardio], { activeExerciseId: selected._id }), selected._id);
+  assert.equal(open([first], { activeExerciseId: selected._id }), first._id);
+  assert.equal(open([first, selected, cardio], { activeExerciseId: selected._id, activeProcess: {
     kind: 'live_cardio', sessionExerciseId: cardio._id, recipeKey: 'cardio_live_duration_distance',
     elapsedSeconds: 0, isRunning: true, lastResumedAt: 0, startedAt: 0, trackedMetrics: {},
-  } }, [first, selected, cardio]), cardio);
+  } }), cardio._id);
 });
 
 test('status numbering matches capture for warm-ups, unilateral pairs, edits and deletion', () => {
@@ -48,9 +52,8 @@ test('status numbering matches capture for warm-ups, unilateral pairs, edits and
     { logs: [{ ...pair, setNumber: 1 }], expected: 2 },
   ];
   for (const { logs, expected } of scenarios) {
-    const state = buildCurrentLiveSessionState({ session, sessionExercises: [exercise], logsByExercise: new Map([[exercise._id, logs]]) });
+    const state = workoutView({ session, exercises: [exercise], logs });
     assert.equal(state.activeCard.capture?.currentSetNumber, expected);
-    assert.equal(getNextSessionSetNumber(logs), state.activeCard.capture?.currentSetNumber);
   }
 });
 
@@ -62,10 +65,10 @@ test('server rest projection and client countdown subtract elapsed time only onc
     exerciseCatalogId: 'catalog' as Id<'exerciseCatalog'>, position: 0, addedAt: 0,
     exerciseName: 'Squat', exerciseClass: 'strength', recipeKey: 'standard_load' as const,
   } satisfies Doc<'liveSessionExercises'>;
-  const state = buildCurrentLiveSessionState({
+  const state = workoutView({
     session: { ...session, activeProcess: { kind: 'rest', durationSeconds: 60, remainingSeconds: 60,
       startedAt: now - 20_000, isRunning: true, sessionExerciseId: first._id, nextSetNumber: 2 } },
-    sessionExercises: [exercise], logsByExercise: new Map(),
+    exercises: [exercise],
   });
   assert.ok(state.restRuntime);
   assert.equal(getRestSnapshot(state.restRuntime, now).remainingSeconds, 40);
@@ -91,13 +94,13 @@ test('moving to queued or newly added exercises preserves rest and returning res
     });
     let nextId = selected._id;
     if (destination === 'single') {
-      nextId = (await handler(addExercise)(f.ctx, {
-        exerciseCatalogId: 'bench' as Id<'exerciseCatalog'>,
-      })).sessionExerciseId;
+      nextId = (await handler(addExercises)(f.ctx, {
+        exerciseCatalogIds: ['bench'] as Id<'exerciseCatalog'>[],
+      }))!.sessionExerciseIds[0];
     } else if (destination === 'bulk') {
-      const added = await handler(addExercises)(f.ctx, {
+      const added = (await handler(addExercises)(f.ctx, {
         exerciseCatalogIds: ['bench', 'row'] as Id<'exerciseCatalog'>[],
-      });
+      }))!;
       nextId = added.sessionExerciseIds[0];
       assert.equal(added.sessionExerciseIds.length, 2);
     }
@@ -112,7 +115,7 @@ test('moving to queued or newly added exercises preserves rest and returning res
       assert.ok(row.recipeKey);
       return { ...row, recipeKey: row.recipeKey };
     });
-    const state = buildCurrentLiveSessionState({ session: { ...current, status: current.status }, sessionExercises: exercises, logsByExercise: new Map() });
+    const state = workoutView({ session: { ...current, status: current.status }, exercises });
     assert.equal(state.activeCard.capture?.sessionExerciseId, nextId);
     assert.equal(state.activeCard.capture?.currentSetNumber, 1);
     assert.equal(getRestDeadline(state.restRuntime!), getRestDeadline(rest));
@@ -120,7 +123,7 @@ test('moving to queued or newly added exercises preserves rest and returning res
     const returned = await f.ctx.db.get(session._id);
     assert.ok(returned);
     assert.ok(returned.status === 'active');
-    const back = buildCurrentLiveSessionState({ session: { ...returned, status: returned.status }, sessionExercises: exercises, logsByExercise: new Map() });
+    const back = workoutView({ session: { ...returned, status: returned.status }, exercises });
     assert.equal(back.cardMode, 'rest');
     assert.equal(back.activeCard.rest?.sessionExerciseId, first._id);
     assert.equal(getRestDeadline(back.restRuntime!), getRestDeadline(rest));

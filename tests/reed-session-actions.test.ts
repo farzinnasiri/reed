@@ -20,10 +20,10 @@ import {
   resumeLiveCardio,
   adjustLiveCardioMetric,
   reorderExercises,
-  addExercise,
+  addExercises,
   endRest,
   updateRestProcess,
-} from '../convex/workout/sessions';
+} from '../convex/workout/live';
 import { sanitizeReedWidget } from '../convex/reedWidgets';
 
 const actionId = 'action' as Id<'reedSessionActions'>;
@@ -281,7 +281,7 @@ test('direct selection, reorder, add and timer controls increment the revision a
   });
   assert.equal(reordered.tables.liveSessions[0].structureRevision, 4);
   const added = swapFixture();
-  await handler(addExercise)(added.ctx, { exerciseCatalogId: 'new' as Id<'exerciseCatalog'> });
+  await handler(addExercises)(added.ctx, { exerciseCatalogIds: ['new' as Id<'exerciseCatalog'>] });
   assert.equal(added.tables.liveSessions[0].structureRevision, 4);
   for (const operation of ['end', 'duration', 'pause', 'resume', 'metric']) {
     const f = swapFixture();

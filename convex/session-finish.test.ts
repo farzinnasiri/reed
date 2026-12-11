@@ -61,7 +61,7 @@ test('finishing keeps a running cardio set and completes the plan instead of put
     session: await ctx.db.get(ids.sessionId),
   }));
 
-  expect(result.deletedEmptySession).toBe(false);
+  expect(result!.deletedEmptySession).toBe(false);
   expect(session?.status).toBe('ended');
   expect(session?.activeProcess).toBeNull();
   expect(logs).toHaveLength(1);

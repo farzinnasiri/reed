@@ -1,27 +1,13 @@
 import type { FunctionReturnType } from 'convex/server';
 import type { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import type { LiveWorkoutView } from '@/domains/workout/live-workout';
 import type {
   RangeOfMotion,
   SetOutcomeDetails,
 } from '@/domains/workout/modifier-aware-calculations';
-import type { RecipeKey } from '@/domains/workout/recipes';
 
-export type CatalogItem = {
-  _id: Id<'exerciseCatalog'>;
-  discoveryTags: string[];
-  equipment: string[];
-  exerciseClass: string;
-  imageUrl: string | null;
-  isFavorite: boolean;
-  mainMuscleGroups: string[];
-  name: string;
-  primaryFocusAreaLabels: string[];
-  primaryFocusAreas: string[];
-  primaryTargetAreaLabels: string[];
-  primaryTargetAreas: string[];
-  recipeKey: RecipeKey;
-};
+export type CatalogItem = FunctionReturnType<typeof api.exerciseCatalog.listForPicker>[number];
 
 export type FilterOption = {
   label: string;
@@ -35,12 +21,12 @@ export type {  RangeOfMotion, SetOutcomeDetails };
 
 export type WorkoutPage = 'timeline' | 'exercise';
 
-type CurrentSession = NonNullable<FunctionReturnType<typeof api.liveSessions.getCurrent>>;
+type CurrentSession = LiveWorkoutView;
 type SessionInsights = NonNullable<FunctionReturnType<typeof api.liveSessionInsights.getForActiveSession>>;
 
 export type TimelineSet = CurrentSession['timeline'][number]['sets'][number];
 
-export type TimelineRow = Omit<CurrentSession['timeline'][number], 'mainMuscleGroups' | 'secondaryMuscleGroups'> & { mainMuscleGroups?: string[]; secondaryMuscleGroups?: string[] };
+export type TimelineRow = CurrentSession['timeline'][number];
 
 export type EditingSet = {
   metrics: MetricValues;
@@ -49,17 +35,6 @@ export type EditingSet = {
   setNumber: number;
   setOutcomeDetails: SetOutcomeDetails | null;
   warmup: boolean;
-};
-
-export type AddExerciseSheetData = {
-  equipmentOptions: string[];
-  focusAreaOptions: FilterOption[];
-  favorites: CatalogItem[];
-  muscleGroupOptions: FilterOption[];
-  recents: CatalogItem[];
-  results: CatalogItem[];
-  suggested: CatalogItem[];
-  targetAreaOptions: FilterOption[];
 };
 
 export type CaptureCard = NonNullable<CurrentSession['activeCard']['capture']>;
@@ -75,8 +50,6 @@ export type LiveCardioFinishSummary = {
   nextExerciseId: Id<'liveSessionExercises'> | null;
   summary: string;
 };
-
-export type LiveSessionStatusStrip = CurrentSession['statusStrip'];
 
 export type LiveSessionSummary = SessionInsights['summary'];
 

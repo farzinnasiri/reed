@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConvex } from 'convex/react';
 import type { Id } from '@/convex/_generated/dataModel';
 import { api } from '@/convex/_generated/api';
-import type { LiveSessionFullInsights, LiveSessionStatusStrip, LiveSessionSummary } from './workout-surface.types';
+import type { LiveSessionFullInsights, LiveSessionSummary } from './workout-surface.types';
 
 type PrefetchedSessionInsights = {
   fullInsights: LiveSessionFullInsights;
-  statusStrip: LiveSessionStatusStrip;
   summary: LiveSessionSummary;
 };
 

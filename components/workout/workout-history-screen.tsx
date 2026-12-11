@@ -93,7 +93,7 @@ export function WorkoutHistoryScreen({
   const clockNow = useFiveMinuteNow();
   const [period, setPeriod] = useState<HistoryPeriod>('week');
   const [actionSession, setActionSession] = useState<EndedSummary | null>(null);
-  const { session } = useWorkoutSessionRuntime();
+  const { finishing, oldestUnsyncedAt, session } = useWorkoutSessionRuntime();
   const range = useMemo(() => historyPeriodRange(period, now, weekOffset), [period, now, weekOffset]);
   const selectedWeek = useMemo(() => historyPeriodRange('week', now, weekOffset), [now, weekOffset]);
   const trainingWeek = useQuery(api.home.getTrainingWeek, { weekStartDay: historyWeekStartDay(selectedWeek.since ?? now), now: clockNow });
@@ -127,6 +127,7 @@ export function WorkoutHistoryScreen({
   const removeQuickLog = useMutation(api.quickLogs.remove);
   const actions = useUserOperation('workout.history.action', 'That did not work. Please try again.');
   const setDuration = useMutation(api.liveSessions.setSessionDuration);
+  const setTiming = useMutation(api.liveSessions.setSessionTiming);
   const hasActiveSession = Boolean(session);
   const activeSessionStartedAt = session?.session.startedAt ?? null;
   const isStale =
@@ -328,7 +329,8 @@ export function WorkoutHistoryScreen({
         sets: '',
       },
       children:
-        ended === undefined ? (
+        // A workout finished a moment ago may still be on its way to the backend.
+        ended === undefined || (ended === null && oldestUnsyncedAt !== null) ? (
           <View style={styles.loadingInline}>
             <ActivityIndicator color={String(theme.colors.accent)} />
             <ReedText tone="muted" variant="caption">
@@ -341,6 +343,7 @@ export function WorkoutHistoryScreen({
           </View>
         ) : (
           <SessionRecap
+            sessionId={selectedEndedSessionId}
             contentTopInset={contentTopInset}
             data={{
               presentation: ended.presentation,
@@ -358,7 +361,6 @@ export function WorkoutHistoryScreen({
               suggestedSeconds,
               timeline: ended.timeline,
               timing: {
-                sessionId: selectedEndedSessionId,
                 startedAt: ended.startedAt,
                 endedAt: ended.endedAt,
                 manualDurationSeconds: ended.manualDurationSeconds,
@@ -385,6 +387,10 @@ export function WorkoutHistoryScreen({
                       onResume();
                     }),
               openNotes: () => setIsSessionNotesOpen(true),
+              saveTiming: {
+                date: startedAt => setTiming({ sessionId: selectedEndedSessionId, startedAt }),
+                duration: durationSeconds => setDuration({ sessionId: selectedEndedSessionId, durationSeconds }),
+              },
               isApplyingDuration: notes.isWorking,
               applyDuration: (seconds) =>
                 void notes.run(() =>
@@ -470,6 +476,11 @@ export function WorkoutHistoryScreen({
                 ]}
               />
             </View>
+            {finishing ? (
+              <ReedText tone="muted" variant="caption">
+                Your last workout is saved on this phone. It shows up here once you have signal.
+              </ReedText>
+            ) : null}
           </View>
         }
         ListEmptyComponent={

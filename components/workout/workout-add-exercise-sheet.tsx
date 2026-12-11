@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { Id } from '@/convex/_generated/dataModel';
 import { bareInputStyle, blurActiveElementOnWeb } from '@/components/ui/focus';
@@ -13,6 +13,13 @@ import { ReedText } from '@/components/ui/reed-text';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
+import * as haptics from '@/design/haptics';
+import { exerciseTargetAreaLabels } from '@/domains/workout/exercise-focus';
+import { readOwnExercise, type OwnExercise } from '@/domains/workout/own-exercises';
+import { ownCatalogItem, useExerciseCatalog } from './exercise-catalog';
+import { OwnExerciseForm } from './own-exercise-form';
+import { newLocalId } from './workout-outbox';
+import { useWorkoutSessionRuntime } from './workout-session-runtime';
 import { styles } from './workout-add-exercise-sheet.styles';
 import { ExerciseImage } from './exercise-image';
 import type { CatalogItem, FilterOption } from './workout-surface.types';
@@ -20,41 +27,47 @@ import { useAddExerciseSearchSession, type AddExerciseFilterSectionKey } from '.
 
 // One height for browsing and for filters, so opening the filters never resizes the sheet.
 const SHEET_FRACTION = 0.9;
+const NOT_READY = 'The exercise list loads once you have signal. After that it stays on this phone.';
+
+const LISTS = {
+  favorites: { empty: 'Star exercises you repeat and they will appear here.', label: 'Favorites' },
+  recents: { empty: 'Exercises you log will appear here.', label: 'Recents' },
+  own: { empty: 'Missing an exercise? Make your own.', label: 'Yours' },
+};
+type ListTab = keyof typeof LISTS;
+const LIST_TABS = (Object.keys(LISTS) as ListTab[]).map(value => ({ label: LISTS[value].label, value }));
 
 type AddExerciseSheetProps = {
   isOpen: boolean;
-  isWorking: boolean;
-  onAddBulk: (exerciseCatalogIds: Id<'exerciseCatalog'>[]) => void;
-  onAddSingle: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
+  onAdd: (exercises: CatalogItem[]) => void;
   onClose: () => void;
-  onToggleFavorite: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
 };
 
 export function AddExerciseSheet({
   isOpen,
-  isWorking,
-  onAddBulk,
-  onAddSingle,
+  onAdd,
   onClose,
-  onToggleFavorite,
 }: AddExerciseSheetProps) {
   const { theme } = useReedTheme();
   const footerInset = useSheetFooterInset();
   const {
     activeFilterCount,
     activeFilterSection,
-    effectiveData,
     equipmentSearchText,
+    favoriteIds,
+    favorites,
     hasSearchContext,
-    hasMoreResults,
-    isLoadingMoreResults,
-    loadMoreResults,
+    isReady,
     muscleSearchText,
+    options,
+    own,
+    recents,
     resetSearchSession,
+    results,
+    searchedText,
     searchText,
-    selectedCount,
     selectedEquipment,
-    selectedExerciseIds,
+    selectedExercises,
     selectedExerciseIdsSet,
     selectedFocusAreas,
     selectedTargetAreas,
@@ -65,6 +78,7 @@ export function AddExerciseSheet({
     setSelectedEquipment,
     setSelectedFocusAreas,
     setSelectedTargetAreas,
+    suggested,
     toggleSelectedExercise,
   } = useAddExerciseSearchSession(isOpen);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
@@ -72,15 +86,16 @@ export function AddExerciseSheet({
   const [draftTargetAreas, setDraftTargetAreas] = useState<string[]>([]);
   const [draftEquipment, setDraftEquipment] = useState<string[]>([]);
   const [expandedBodyAreas, setExpandedBodyAreas] = useState<string[]>([]);
-  const [favoriteOverrides, setFavoriteOverrides] = useState<Partial<Record<Id<'exerciseCatalog'>, boolean>>>({});
-  const [exerciseListTab, setExerciseListTab] = useState<'favorites' | 'recents'>('favorites');
+  const [exerciseListTab, setExerciseListTab] = useState<ListTab>('favorites');
+  const [ownForm, setOwnForm] = useState<{ exercise: OwnExercise; isNew: boolean } | null>(null);
+  const { toggleFavorite } = useExerciseCatalog();
+  const { dispatch } = useWorkoutSessionRuntime();
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
-    if (!isOpen) { setExerciseListTab('favorites'); setIsFilterSheetOpen(false); }
+    if (!isOpen) { setExerciseListTab('favorites'); setIsFilterSheetOpen(false); setOwnForm(null); }
   }
   const draftFilterCount = draftFocusAreas.length + draftTargetAreas.length + draftEquipment.length;
-  const searchResults = applyFavoriteOverrides(effectiveData?.results ?? []);
   const draftFilterSectionOptions = useMemo(
     () => [
       {
@@ -97,8 +112,8 @@ export function AddExerciseSheet({
     [draftEquipment.length, draftFocusAreas.length, draftTargetAreas.length],
   );
   const equipmentOptions = useMemo(
-    () => (effectiveData?.equipmentOptions ?? []).map(value => ({ label: value, value })),
-    [effectiveData?.equipmentOptions],
+    () => options.equipment.map(value => ({ label: value, value })),
+    [options],
   );
   const filteredEquipmentOptions = useMemo(
     () => filterOptions(equipmentOptions, equipmentSearchText),
@@ -106,7 +121,6 @@ export function AddExerciseSheet({
   );
   // Everything the sheet held is dropped when it closes, however it closed.
   function handleDismiss() {
-    setFavoriteOverrides({});
     setDraftFocusAreas([]);
     setDraftTargetAreas([]);
     setDraftEquipment([]);
@@ -115,27 +129,41 @@ export function AddExerciseSheet({
     onClose();
   }
 
-  function handleAddBulk() {
-    if (selectedExerciseIds.length === 0 || isWorking) {
-      return;
-    }
+  const handleAddOne = useCallback((exercise: CatalogItem) => onAdd([exercise]), [onAdd]);
 
-    onAddBulk(selectedExerciseIds);
+  const handleToggleFavorite = useCallback((exerciseCatalogId: Id<'exerciseCatalog'>) => {
+    haptics.selection();
+    void toggleFavorite(exerciseCatalogId).catch(() => haptics.warning());
+  }, [toggleFavorite]);
+
+  const handleEditOwn = useCallback((exercise: CatalogItem) => {
+    blurActiveElementOnWeb();
+    setOwnForm({ exercise: readOwnExercise(exercise), isNew: false });
+  }, []);
+
+  function openNewExercise(name: string) {
+    blurActiveElementOnWeb();
+    setOwnForm({ exercise: { exerciseId: `own-${newLocalId()}`, kind: 'weight', muscle: null, name }, isNew: true });
   }
 
-  function handleToggleFavorite(exerciseCatalogId: Id<'exerciseCatalog'>, nextIsFavorite: boolean) {
-    setFavoriteOverrides(current => ({
-      ...current,
-      [exerciseCatalogId]: nextIsFavorite,
-    }));
-    onToggleFavorite(exerciseCatalogId);
+  function closeOwnForm() {
+    blurActiveElementOnWeb();
+    setOwnForm(null);
   }
 
-  function applyFavoriteOverrides(items: CatalogItem[]) {
-    return items.map(item => {
-      const override = favoriteOverrides[item._id];
-      return override == null ? item : { ...item, isFavorite: override };
-    });
+  function saveOwn(exercise: OwnExercise) {
+    const isNew = ownForm?.isNew;
+    dispatch({ name: 'saveOwnExercise', args: exercise });
+    haptics.saved();
+    setOwnForm(null);
+    const item = isNew ? ownCatalogItem(exercise) : null;
+    if (item) onAdd([item]);
+  }
+
+  function deleteOwn(exerciseId: string) {
+    dispatch({ name: 'deleteOwnExercise', args: { exerciseId } });
+    haptics.saved();
+    setOwnForm(null);
   }
 
   function openFilterSheet() {
@@ -143,7 +171,7 @@ export function AddExerciseSheet({
     setDraftFocusAreas(selectedFocusAreas);
     setDraftTargetAreas(selectedTargetAreas);
     setDraftEquipment(selectedEquipment);
-    setExpandedBodyAreas(getExpandedBodyAreas(selectedFocusAreas, selectedTargetAreas, effectiveData?.targetAreaOptions ?? []));
+    setExpandedBodyAreas(getExpandedBodyAreas(selectedFocusAreas, selectedTargetAreas, options.targetAreas));
     setMuscleSearchText('');
     setEquipmentSearchText('');
     setIsFilterSheetOpen(true);
@@ -164,18 +192,29 @@ export function AddExerciseSheet({
 
   const gutter = theme.spacing.gutter;
   const filterSummary = buildFilterSummary({
-    focusOptions: effectiveData?.focusAreaOptions ?? [],
+    focusOptions: options.focusAreas,
     selectedEquipment,
     selectedFocusAreas,
     selectedTargetAreas,
-    targetOptions: effectiveData?.targetAreaOptions ?? [],
+    targetOptions: options.targetAreas,
   });
-  const browseItems = (items: CatalogItem[] | undefined) => applyFavoriteOverrides(items ?? []);
+  const row = { favoriteIds, onAdd: handleAddOne, onEditOwn: handleEditOwn, onToggleFavorite: handleToggleFavorite, onToggleSelected: toggleSelectedExercise, selectedExerciseIds: selectedExerciseIdsSet };
+  const list = LISTS[exerciseListTab];
+  const onBack = ownForm ? closeOwnForm : isFilterSheetOpen ? closeFilterSheet : undefined;
 
   return (
-    <ReedSheet heightFraction={SHEET_FRACTION} onBack={isFilterSheetOpen ? closeFilterSheet : undefined} onDismiss={handleDismiss} open={isOpen}>
+    <ReedSheet heightFraction={SHEET_FRACTION} onBack={onBack} onDismiss={handleDismiss} open={isOpen}>
       <View style={styles.sheet}>
-        {isFilterSheetOpen ? (
+        {ownForm ? (
+          <OwnExerciseForm
+            initial={ownForm.exercise}
+            isNew={ownForm.isNew}
+            key={ownForm.exercise.exerciseId}
+            onBack={closeOwnForm}
+            onDelete={() => deleteOwn(ownForm.exercise.exerciseId)}
+            onSave={saveOwn}
+          />
+        ) : isFilterSheetOpen ? (
           <>
             <ReedSheetHeader
               inset
@@ -205,20 +244,20 @@ export function AddExerciseSheet({
             >
               {activeFilterSection === 'muscles' ? (
                 <BodyAreaTreeSection
-                  focusOptions={effectiveData?.focusAreaOptions ?? effectiveData?.muscleGroupOptions ?? []}
+                  focusOptions={options.focusAreas}
                   onClear={() => {
                     setDraftFocusAreas([]);
                     setDraftTargetAreas([]);
                   }}
                   onToggleExpanded={value => toggleFilterValue(value, setExpandedBodyAreas)}
-                  onToggleFocus={value => toggleDraftFocusArea(value, setDraftFocusAreas, setDraftTargetAreas, effectiveData?.targetAreaOptions ?? [])}
-                  onToggleTarget={value => toggleDraftTargetArea(value, setDraftFocusAreas, setDraftTargetAreas, effectiveData?.targetAreaOptions ?? [])}
+                  onToggleFocus={value => toggleDraftFocusArea(value, setDraftFocusAreas, setDraftTargetAreas, options.targetAreas)}
+                  onToggleTarget={value => toggleDraftTargetArea(value, setDraftFocusAreas, setDraftTargetAreas, options.targetAreas)}
                   onSearchChange={setMuscleSearchText}
                   expandedFocusAreas={expandedBodyAreas}
                   searchText={muscleSearchText}
                   selectedFocusAreas={draftFocusAreas}
                   selectedTargetAreas={draftTargetAreas}
-                  targetOptions={effectiveData?.targetAreaOptions ?? []}
+                  targetOptions={options.targetAreas}
                 />
               ) : null}
 
@@ -241,11 +280,11 @@ export function AddExerciseSheet({
             <View style={[styles.footer, { paddingBottom: footerInset, paddingHorizontal: gutter }]}>
               <ReedText numberOfLines={2} tone="muted" variant="caption">
                 {buildFilterSummary({
-                  focusOptions: effectiveData?.focusAreaOptions ?? [],
+                  focusOptions: options.focusAreas,
                   selectedEquipment: draftEquipment,
                   selectedFocusAreas: draftFocusAreas,
                   selectedTargetAreas: draftTargetAreas,
-                  targetOptions: effectiveData?.targetAreaOptions ?? [],
+                  targetOptions: options.targetAreas,
                 })}
               </ReedText>
               <View style={styles.footerActions}>
@@ -274,11 +313,10 @@ export function AddExerciseSheet({
               title="Add exercise"
               trailing={(
                 <>
-                  {selectedCount > 0 ? (
+                  {selectedExercises.length > 0 ? (
                     <ReedButton
-                      disabled={isWorking}
-                      label={isWorking ? 'Adding…' : `Add ${selectedCount}`}
-                      onPress={handleAddBulk}
+                      label={`Add ${selectedExercises.length}`}
+                      onPress={() => onAdd(selectedExercises)}
                       variant="soft"
                     />
                   ) : null}
@@ -290,25 +328,18 @@ export function AddExerciseSheet({
             {hasSearchContext ? (
               <BottomSheetFlatList
                 contentContainerStyle={StyleSheet.flatten([styles.listContent, { paddingHorizontal: gutter }])}
-                data={searchResults}
+                data={results}
                 initialNumToRender={12}
                 keyboardShouldPersistTaps="handled"
                 keyExtractor={(item: CatalogItem) => item._id}
-                ListEmptyComponent={isLoadingMoreResults || !effectiveData ? undefined : <ReedText tone="muted" variant="caption">No exercises match.</ReedText>}
-                ListFooterComponent={isLoadingMoreResults ? <View style={styles.loadingSpacer} /> : undefined}
+                ListEmptyComponent={<ReedText tone="muted" variant="caption">{isReady ? 'No exercises match.' : NOT_READY}</ReedText>}
+                ListFooterComponent={searchedText ? (
+                  <ReedButton label={`Create “${searchedText}”`} onPress={() => openNewExercise(searchedText)} variant="quiet" />
+                ) : undefined}
                 ListHeaderComponent={<ReedText style={styles.resultsHeader} tone="muted" variant="caption">Results</ReedText>}
                 maxToRenderPerBatch={8}
-                onEndReached={hasMoreResults ? loadMoreResults : undefined}
-                onEndReachedThreshold={0.6}
                 renderItem={({ item, index }: { item: CatalogItem; index: number }) => (
-                  <CatalogRow
-                    isLast={index === searchResults.length - 1}
-                    isSelected={selectedExerciseIdsSet.has(item._id)}
-                    item={item}
-                    onAddSingle={onAddSingle}
-                    onToggleFavorite={handleToggleFavorite}
-                    onToggleSelected={toggleSelectedExercise}
-                  />
+                  <CatalogRow {...row} isLast={index === results.length - 1} item={item} />
                 )}
                 showsVerticalScrollIndicator={false}
                 style={styles.scroll}
@@ -321,34 +352,14 @@ export function AddExerciseSheet({
                 showsVerticalScrollIndicator={false}
                 style={styles.scroll}
               >
-                {((effectiveData?.favorites?.length ?? 0) > 0 || (effectiveData?.recents?.length ?? 0) > 0) ? (
-                  <SegmentedControl<'favorites' | 'recents'>
-                    compact
-                    onChange={setExerciseListTab}
-                    options={[
-                      { label: 'Favorites', value: 'favorites' },
-                      { label: 'Recents', value: 'recents' },
-                    ]}
-                    value={exerciseListTab}
-                    variant="pill"
-                  />
-                ) : null}
-                <CatalogSection
-                  emptyLabel={exerciseListTab === 'favorites' ? 'Star exercises you repeat and they will appear here.' : 'Exercises you log will appear here.'}
-                  items={browseItems(exerciseListTab === 'favorites' ? effectiveData?.favorites : effectiveData?.recents)}
-                  onAddSingle={onAddSingle}
-                  onToggleFavorite={handleToggleFavorite}
-                  onToggleSelected={toggleSelectedExercise}
-                  selectedExerciseIds={selectedExerciseIdsSet}
-                />
-                <CatalogSection
-                  items={browseItems(effectiveData?.suggested)}
-                  onAddSingle={onAddSingle}
-                  onToggleFavorite={handleToggleFavorite}
-                  onToggleSelected={toggleSelectedExercise}
-                  selectedExerciseIds={selectedExerciseIdsSet}
-                  title="Exercises"
-                />
+                <SegmentedControl<ListTab> compact onChange={setExerciseListTab} options={LIST_TABS} value={exerciseListTab} variant="pill" />
+                <CatalogSection {...row} emptyLabel={list.empty} items={{ favorites, own, recents }[exerciseListTab]} />
+                {exerciseListTab === 'own' ? (
+                  <ReedButton label="New exercise" onPress={() => openNewExercise('')} variant="secondary" />
+                ) : (
+                  <CatalogSection {...row} items={suggested} title="Exercises" />
+                )}
+                {isReady ? null : <ReedText tone="muted" variant="caption">{NOT_READY}</ReedText>}
               </BottomSheetScrollView>
             )}
 
@@ -407,72 +418,54 @@ export function AddExerciseSheet({
   );
 }
 
-function CatalogSection({
-  emptyLabel,
-  items,
-  onAddSingle,
-  onToggleSelected,
-  onToggleFavorite,
-  selectedExerciseIds,
-  title,
-}: {
-  emptyLabel?: string;
-  items: CatalogItem[];
-  onAddSingle: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
+type RowActions = {
+  favoriteIds: ReadonlySet<Id<'exerciseCatalog'>>;
+  onAdd: (exercise: CatalogItem) => void;
+  onEditOwn: (exercise: CatalogItem) => void;
+  onToggleFavorite: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
   onToggleSelected: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
-  onToggleFavorite: (exerciseCatalogId: Id<'exerciseCatalog'>, nextIsFavorite: boolean) => void;
-  selectedExerciseIds: Set<Id<'exerciseCatalog'>>;
-  title?: string;
-}) {
-  if (items.length === 0) {
-    if (!emptyLabel) return null;
-    return (
-      <View style={styles.catalogSection}>
-        {title ? <ReedText tone="muted" variant="caption">{title}</ReedText> : null}
-        <ReedText tone="muted" variant="caption">{emptyLabel}</ReedText>
-      </View>
-    );
-  }
+  selectedExerciseIds: ReadonlySet<Id<'exerciseCatalog'>>;
+};
 
+function CatalogSection({ emptyLabel, items, title, ...row }: RowActions & { emptyLabel?: string; items: CatalogItem[]; title?: string }) {
+  if (items.length === 0 && !emptyLabel) return null;
   return (
     <View style={styles.catalogSection}>
-      {title ? (
-        <ReedText tone="muted" variant="caption">
-          {title}
-        </ReedText>
-      ) : null}
-      <View style={styles.catalogList}>
-        {items.map((item, index) => (
-          <CatalogRow
-            isLast={index === items.length - 1}
-            isSelected={selectedExerciseIds.has(item._id)}
-            item={item}
-            key={item._id}
-            onAddSingle={onAddSingle}
-            onToggleFavorite={onToggleFavorite}
-            onToggleSelected={onToggleSelected}
-          />
-        ))}
-      </View>
+      {title ? <ReedText tone="muted" variant="caption">{title}</ReedText> : null}
+      {items.length === 0 ? <ReedText tone="muted" variant="caption">{emptyLabel}</ReedText> : (
+        <View style={styles.catalogList}>
+          {items.map((item, index) => <CatalogRow {...row} isLast={index === items.length - 1} item={item} key={item._id} />)}
+        </View>
+      )}
     </View>
   );
 }
 
-const CatalogRow = memo(function CatalogRow({
+function CatalogRow({ favoriteIds, isLast, item, onAdd, onEditOwn, onToggleFavorite, onToggleSelected, selectedExerciseIds }: RowActions & { isLast: boolean; item: CatalogItem }) {
+  return (
+    <CatalogRowView
+      isFavorite={favoriteIds.has(item._id)}
+      isLast={isLast}
+      isSelected={selectedExerciseIds.has(item._id)}
+      item={item}
+      onAdd={onAdd}
+      onEditOwn={onEditOwn}
+      onToggleFavorite={onToggleFavorite}
+      onToggleSelected={onToggleSelected}
+    />
+  );
+}
+
+const CatalogRowView = memo(function CatalogRowView({
+  isFavorite,
   isLast,
   isSelected,
   item,
-  onAddSingle,
+  onAdd,
+  onEditOwn,
   onToggleFavorite,
   onToggleSelected,
-}: {
-  isLast: boolean;
-  isSelected: boolean;
-  item: CatalogItem;
-  onAddSingle: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
-  onToggleFavorite: (exerciseCatalogId: Id<'exerciseCatalog'>, nextIsFavorite: boolean) => void;
-  onToggleSelected: (exerciseCatalogId: Id<'exerciseCatalog'>) => void;
-}) {
+}: Omit<RowActions, 'favoriteIds' | 'selectedExerciseIds'> & { isFavorite: boolean; isLast: boolean; isSelected: boolean; item: CatalogItem }) {
   const { theme } = useReedTheme();
   return (
     <View
@@ -484,14 +477,15 @@ const CatalogRow = memo(function CatalogRow({
         },
       ]}
     >
-      <Pressable accessibilityLabel={`Add ${item.name}`} accessibilityRole="button" onPress={() => onAddSingle(item._id)} style={({ pressed }) => [styles.catalogRowPressable, getTapScaleStyle(pressed)]}>
+      <Pressable accessibilityLabel={`Add ${item.name}`} accessibilityRole="button" onPress={() => onAdd(item)} style={({ pressed }) => [styles.catalogRowPressable, getTapScaleStyle(pressed)]}>
         <ExerciseImage imageUrl={item.imageUrl} />
         <View style={styles.catalogRowCopy}>
           <ReedText numberOfLines={2} variant="bodyStrong">{item.name}</ReedText>
           <ReedText numberOfLines={1} tone="muted" variant="caption">
             {[
+              item.isOwn ? 'Yours' : null,
               // Target areas are stored alphabetically; the muscle groups lead with the main one.
-              item.primaryFocusAreas.includes('cardio') ? 'Cardio' : formatCatalogSlug(item.mainMuscleGroups[0]) ?? item.primaryTargetAreaLabels[0],
+              item.primaryFocusAreas.includes('cardio') ? 'Cardio' : formatCatalogSlug(item.mainMuscleGroups[0]) ?? (item.primaryTargetAreas[0] && exerciseTargetAreaLabels[item.primaryTargetAreas[0]]),
               item.equipment[0] === 'none' ? null : formatCatalogSlug(item.equipment[0]),
             ].filter(Boolean).join(' · ')}
           </ReedText>
@@ -500,9 +494,15 @@ const CatalogRow = memo(function CatalogRow({
       <Pressable accessibilityLabel={isSelected ? `Deselect ${item.name}` : `Select ${item.name}`} accessibilityRole="button" onPress={() => onToggleSelected(item._id)} style={({ pressed }) => [styles.catalogActionButton, getTapScaleStyle(pressed)]}>
         <Ionicons color={String(isSelected ? theme.colors.accentInk : theme.colors.inkSecondary)} name={isSelected ? 'checkmark-circle' : 'add-circle-outline'} size={22} />
       </Pressable>
-      <Pressable accessibilityLabel={item.isFavorite ? `Unfavorite ${item.name}` : `Favorite ${item.name}`} accessibilityRole="button" onPress={() => onToggleFavorite(item._id, !item.isFavorite)} style={({ pressed }) => [styles.catalogActionButton, getTapScaleStyle(pressed)]}>
-        <Ionicons color={String(item.isFavorite ? theme.colors.accentInk : theme.colors.inkMuted)} name={item.isFavorite ? 'star' : 'star-outline'} size={20} />
-      </Pressable>
+      {item.isOwn ? (
+        <Pressable accessibilityLabel={`Edit ${item.name}`} accessibilityRole="button" onPress={() => onEditOwn(item)} style={({ pressed }) => [styles.catalogActionButton, getTapScaleStyle(pressed)]}>
+          <Ionicons color={String(theme.colors.inkMuted)} name="pencil" size={18} />
+        </Pressable>
+      ) : (
+        <Pressable accessibilityLabel={isFavorite ? `Unfavorite ${item.name}` : `Favorite ${item.name}`} accessibilityRole="button" onPress={() => onToggleFavorite(item._id)} style={({ pressed }) => [styles.catalogActionButton, getTapScaleStyle(pressed)]}>
+          <Ionicons color={String(isFavorite ? theme.colors.accentInk : theme.colors.inkMuted)} name={isFavorite ? 'star' : 'star-outline'} size={20} />
+        </Pressable>
+      )}
     </View>
   );
 });
@@ -515,7 +515,7 @@ function FilterSection({
   options,
   searchText,
   selectedCount,
-  subtitle,
+   subtitle,
   title,
   valueIsSelected,
 }: {

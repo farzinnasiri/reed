@@ -23,7 +23,7 @@ export default function AuthenticatedAppLayout() {
 
   return (
     <ScreenBackdrop>
-      <WorkoutSessionRuntimeProvider>
+      <WorkoutSessionRuntimeProvider key={viewer._id} profileId={viewer._id}>
         <ReedConversationProvider>
           <AppShell displayName={viewer.displayName ?? user?.fullName ?? 'there'}>
             <BottomSheetModalProvider>

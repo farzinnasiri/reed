@@ -16,7 +16,6 @@ import { useRestCountdown } from './use-rest-countdown';
 type SessionDockProps = {
   /** Reed's slot, drawn by the owner so the one session mascot can glide to it. */
   mascot: ReactNode;
-  disabled?: boolean;
 } & (
   | {
       page: 'timeline';
@@ -48,12 +47,11 @@ export function SessionDock(props: SessionDockProps) {
             <Pressable
               accessibilityLabel="Add exercise"
               accessibilityRole="button"
-              disabled={props.disabled}
               onPress={props.onAdd}
               style={({ pressed }) => [
                 styles.round,
                 { backgroundColor: theme.colors.surfaceRaised },
-                getTapScaleStyle(pressed, props.disabled),
+                getTapScaleStyle(pressed),
               ]}
             >
               <Ionicons color={String(theme.colors.ink)} name="add" size={24} />
@@ -90,7 +88,7 @@ export function DockFrame({ children, mascotSize }: { children: ReactNode; masco
   );
 }
 
-function NextButton({ disabled, next, onAdd, onNext, restCard }: Extract<SessionDockProps, { page: 'timeline' }>) {
+function NextButton({ next, onAdd, onNext, restCard }: Extract<SessionDockProps, { page: 'timeline' }>) {
   const { theme } = useReedTheme();
   const isAdd = next.kind === 'add';
 
@@ -98,12 +96,11 @@ function NextButton({ disabled, next, onAdd, onNext, restCard }: Extract<Session
     <Pressable
       accessibilityLabel={isAdd ? 'Add exercise' : `${next.detail}: ${next.title}`}
       accessibilityRole="button"
-      disabled={disabled}
       onPress={isAdd ? onAdd : onNext}
       style={({ pressed }) => [
         styles.next,
         { backgroundColor: theme.colors.accent },
-        getTapScaleStyle(pressed, disabled),
+        getTapScaleStyle(pressed),
       ]}
     >
       {isAdd ? (

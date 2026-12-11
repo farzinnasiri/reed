@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { viewLiveWorkout } from '../domains/workout/live-workout';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -11,6 +12,14 @@ const bench = { load: 60, reps: 8, rpe: 8 };
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
 afterEach(() => vi.useRealTimers());
+
+type Viewer = Pick<ReturnType<ReturnType<typeof convexTest>['withIdentity']>, 'query'>;
+
+/** The running workout as the app shows it. */
+async function current(viewer: Viewer) {
+  const { workout } = await viewer.query(api.liveSessions.getCurrent, {});
+  return workout && viewLiveWorkout(workout);
+}
 
 async function gym() {
   const t = convexTest(schema, modules);
@@ -28,8 +37,8 @@ async function gym() {
   }));
   const viewer = as('owner');
   const add = async (exerciseCatalogId: Id<'exerciseCatalog'>) => {
-    await viewer.mutation(api.liveSessions.addExercise, { exerciseCatalogId });
-    return (await viewer.query(api.liveSessions.getCurrent, {}))!.timeline.at(-1)!.sessionExerciseId;
+    await viewer.mutation(api.liveSessions.addExercises, { exerciseCatalogIds: [exerciseCatalogId] });
+    return (await current(viewer))!.timeline.at(-1)!.sessionExerciseId;
   };
   return { add, as, exercise, profileId, t, viewer };
 }
@@ -40,7 +49,8 @@ async function finishedBench() {
   const exerciseId = await g.add(catalogId);
   await g.viewer.mutation(api.liveSessions.logSet, { warmup: false, metrics: bench, sessionExerciseId: exerciseId });
   vi.setSystemTime(NOW + 60_000);
-  const sessionId = (await g.viewer.mutation(api.liveSessions.finishSession, {})) && (await g.t.run(ctx => ctx.db.query('liveSessions').first()))!._id;
+  await g.viewer.mutation(api.liveSessions.finishSession, {});
+  const sessionId = (await g.t.run(ctx => ctx.db.query('liveSessions').first()))!._id;
   const sets = () => g.t.run(ctx => ctx.db.query('activityLogs').withIndex('by_session_id_and_set_number', q => q.eq('sessionId', sessionId)).collect());
   return { ...g, catalogId, exerciseId, sessionId, sets };
 }
@@ -51,7 +61,7 @@ test('cardio done away from the app can be logged by hand, however it is measure
     exerciseClass: 'cardio-live', isCardio: true, rawMetricRecipe: 'duration+distance', recipeKey: 'cardio_live_duration_distance', supportsLiveTracking: true,
   }));
   await g.viewer.mutation(api.liveSessions.logSet, { warmup: false, metrics: { distance: 5, duration: 1500 }, sessionExerciseId: row });
-  const state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  const state = await current(g.viewer);
   expect(state!.timeline[0].setCount).toBe(1);
   expect(state!.cardMode).toBe('capture');
 });
@@ -61,27 +71,27 @@ test('a rest keeps its exercise editable, remembers the chosen length, and ends 
   const id = await g.add(await g.exercise('Bench Press', {}));
   const set = { metrics: bench, sessionExerciseId: id, warmup: false };
   await g.viewer.mutation(api.liveSessions.logSet, set);
-  expect((await g.viewer.query(api.liveSessions.getCurrent, {}))!.restCapture?.currentSetNumber).toBe(2);
+  expect((await current(g.viewer))!.restCapture?.currentSetNumber).toBe(2);
   await g.viewer.mutation(api.liveSessions.updateRestProcess, { mode: 'setDuration', durationSeconds: 300 });
   await g.viewer.mutation(api.liveSessions.logSet, set);
-  let state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  let state = await current(g.viewer);
   expect(state!.restRuntime?.durationSeconds).toBe(300);
 
   const [first, second] = state!.timeline[0].sets;
   await g.viewer.mutation(api.liveSessions.updateSet, { metrics: { ...bench, reps: 9 }, setLogId: second.setLogId, warmup: false });
-  state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  state = await current(g.viewer);
   expect(state!.cardMode).toBe('rest');
   await g.viewer.mutation(api.liveSessions.deleteSet, { setLogId: first.setLogId });
-  expect((await g.viewer.query(api.liveSessions.getCurrent, {}))!.cardMode).toBe('rest');
+  expect((await current(g.viewer))!.cardMode).toBe('rest');
   await g.viewer.mutation(api.liveSessions.deleteSet, { setLogId: second.setLogId });
-  expect((await g.viewer.query(api.liveSessions.getCurrent, {}))!.cardMode).toBe('capture');
+  expect((await current(g.viewer))!.cardMode).toBe('capture');
 });
 
 test('the first set starts from last time, and says what that was', async () => {
   const g = await finishedBench();
   vi.setSystemTime(NOW + 86_400_000);
   await g.add(g.catalogId);
-  const card = (await g.viewer.query(api.liveSessions.getCurrent, {}))!.activeCard.capture!;
+  const card = (await current(g.viewer))!.activeCard.capture!;
   expect(card.lastTime?.summary).toBe('60 kg × 8');
   expect(card.initialMetrics).toMatchObject({ load: 60, reps: 8 });
   expect(card.previousSetSummary).toBeNull();
@@ -112,7 +122,7 @@ test('nobody else can correct, add to or repeat a finished workout', async () =>
 test('repeating a workout starts a new one with its exercises, never over one in progress', async () => {
   const g = await finishedBench();
   await g.viewer.mutation(api.liveSessions.repeatSession, { sessionId: g.sessionId });
-  const state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  const state = await current(g.viewer);
   expect(state!.timeline.map(row => [row.exerciseName, row.setCount])).toEqual([['Bench Press', 0]]);
   await expect(g.viewer.mutation(api.liveSessions.repeatSession, { sessionId: g.sessionId })).rejects.toThrow(/in progress/);
 });
@@ -121,10 +131,10 @@ test('a discarded workout leaves nothing behind', async () => {
   const g = await gym();
   const id = await g.add(await g.exercise('Bench Press', {}));
   await g.viewer.mutation(api.liveSessions.logSet, { warmup: false, metrics: bench, sessionExerciseId: id });
-  const sessionId = (await g.viewer.query(api.liveSessions.getCurrent, {}))!.session.sessionId;
+  const sessionId = (await current(g.viewer))!.session.sessionId!;
   await g.viewer.mutation(api.liveSessions.discardSession, {});
   expect(await g.viewer.query(api.sessionPhotos.get, { sessionId })).toBeNull();
-  expect(await g.viewer.query(api.liveSessions.getCurrent, {})).toBeNull();
+  expect(await current(g.viewer)).toBeNull();
   for (const table of ['liveSessions', 'liveSessionExercises', 'activityLogs'] as const) {
     expect(await g.t.run(ctx => ctx.db.query(table).collect())).toEqual([]);
   }
@@ -137,7 +147,7 @@ test('a tracker started by mistake is cancelled without a set', async () => {
   }));
   await g.viewer.mutation(api.liveSessions.startLiveCardio, { sessionExerciseId: id });
   await g.viewer.mutation(api.liveSessions.cancelLiveCardio, {});
-  const state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  const state = await current(g.viewer);
   expect([state!.cardMode, state!.timeline[0].setCount]).toEqual(['capture', 0]);
 });
 
@@ -165,7 +175,7 @@ test('sports are in the catalog and can be logged; carries open up', async () =>
   const padel = await g.add(rows.find(row => row.name === 'Padel')!._id);
   await g.viewer.mutation(api.liveSessions.logSet, { warmup: false, metrics: { duration: 5400, rpe: 6 }, sessionExerciseId: padel });
   await g.viewer.mutation(api.liveSessions.logSet, { warmup: false, metrics: { duration: 40, load: 48, rpe: 8 }, sessionExerciseId: await g.add(carry) });
-  const state = await g.viewer.query(api.liveSessions.getCurrent, {});
+  const state = await current(g.viewer);
   expect(state!.timeline.map(row => row.lastLoggedSummary)).toEqual(['1:30:00 · RPE 6', '0:40 + 48 kg · RPE 8']);
 });
 
@@ -173,10 +183,10 @@ test('an exercise added after the last one was trained is next; one added before
   const g = await gym();
   const first = await g.add(await g.exercise('Bench Press', {}));
   await g.add(await g.exercise('Squat', {}));
-  const open = async () => (await g.viewer.query(api.liveSessions.getCurrent, {}))!.activeCard.capture?.exerciseName;
+  const open = async () => (await current(g.viewer))!.activeCard.capture?.exerciseName;
   expect(await open()).toBe('Bench Press');
   await g.viewer.mutation(api.liveSessions.logSet, { afterSet: 'nextExercise', metrics: bench, sessionExerciseId: first, warmup: false });
-  const squat = (await g.viewer.query(api.liveSessions.getCurrent, {}))!.timeline[1].sessionExerciseId;
+  const squat = (await current(g.viewer))!.timeline[1].sessionExerciseId;
   await g.viewer.mutation(api.liveSessions.logSet, { afterSet: 'nextExercise', metrics: bench, sessionExerciseId: squat, warmup: false });
   await g.add(await g.exercise('Row', {}));
   expect(await open()).toBe('Row');

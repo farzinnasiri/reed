@@ -8,6 +8,7 @@ import { ReedButton } from '@/components/ui/reed-button';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
+import type { Id } from '@/convex/_generated/dataModel';
 import type { SessionPresentation } from '@/domains/workout/session-presentation';
 import { sessionHeadline } from './session-headline';
 import { SessionArtwork } from './session-artwork';
@@ -21,7 +22,7 @@ import { SessionStats } from './session-stats';
 import { SessionBreakdown } from './session-breakdown';
 import { pickRecapLine } from './sessions-copy';
 import type { SessionInsightsValue } from './workout-session-insights';
-import { WorkoutTimingRows, type WorkoutTiming } from './workout-duration';
+import { WorkoutTimingRows, type SaveTiming, type WorkoutTiming } from './workout-duration';
 import type { TimelineRow, TimelineSet } from './workout-surface.types';
 
 type Props = {
@@ -29,6 +30,7 @@ type Props = {
   contentTopInset: number;
   mascotController: MascotController;
   seed: number;
+  sessionId: Id<'liveSessions'>;
   data: {
     presentation: SessionPresentation;
     dateLabel: string;
@@ -49,6 +51,7 @@ type Props = {
     openNotes: () => void;
     applyDuration: (seconds: number) => void;
     isApplyingDuration: boolean;
+    saveTiming: SaveTiming;
     /** Absent while another workout is in progress. */
     repeat: (() => void) | null;
   };
@@ -59,6 +62,7 @@ export function SessionRecap({
   contentTopInset,
   mascotController,
   seed,
+  sessionId,
   data,
   insightState,
   actions,
@@ -152,7 +156,7 @@ export function SessionRecap({
       </View>
       <SessionStats
         duration={
-          <WorkoutTimingRows fallback={durationFallback} timing={timing} />
+          <WorkoutTimingRows fallback={durationFallback} save={actions.saveTiming} timing={timing} />
         }
         headline={headline}
         setsFallback={presentation.sets}
@@ -238,7 +242,7 @@ export function SessionRecap({
         <ReedButton label="Repeat this workout" onPress={actions.repeat} variant="secondary" />
       ) : null}
       <SessionNotesRow notes={notes} onPress={actions.openNotes} />
-      <WorkoutPhoto sessionId={timing.sessionId} />
+      <WorkoutPhoto sessionId={sessionId} />
       {presentation.sets > 0 ? (
         <SessionBreakdown
           errorMessage={insightState.error}

@@ -16,7 +16,6 @@ import { RestAlertOptIn } from './rest-alert-opt-in';
 
 type RestViewProps = {
   errorMessage: string | null;
-  isWorking: boolean;
   onAdjustRest: (deltaSeconds: number) => void;
   onMoveOn: () => void;
   nextExerciseName: string | null;
@@ -29,7 +28,6 @@ type RestViewProps = {
 
 export function WorkoutExerciseRestView({
   errorMessage,
-  isWorking,
   onAdjustRest,
   onMoveOn,
   nextExerciseName,
@@ -55,7 +53,6 @@ export function WorkoutExerciseRestView({
 
   return (
     <WorkoutSwipeCard
-      disabled={isWorking}
       hint="Swipe right for another set"
       leftIcon="play-back"
       leftLabel="Back to set"
@@ -70,7 +67,6 @@ export function WorkoutExerciseRestView({
           <View style={styles.restActions}>
             <ReedButton
               hapticTap
-              disabled={isWorking}
               label="Another set"
               leading={<Ionicons color={String(theme.colors.accentInk)} name="repeat-outline" size={theme.spacing.lg} />}
               onPress={onRestSwipeRight}
@@ -78,7 +74,6 @@ export function WorkoutExerciseRestView({
             />
             <ReedButton
               hapticTap
-              disabled={isWorking}
               label="Finish exercise"
               accessibilityLabel={nextExerciseName ? `Finish exercise, go to ${nextExerciseName}` : 'Finish exercise, back to the session'}
               leading={<Ionicons color={String(theme.colors.accentInk)} name="arrow-forward" size={theme.spacing.lg} />}
@@ -98,7 +93,7 @@ export function WorkoutExerciseRestView({
       </View>
 
       <View onLayout={event => setBodyHeight(event.nativeEvent.layout.height)} style={[styles.restBody, { gap: bodyGap }]}>
-        <Pressable disabled={isWorking} onPress={onToggleRestRunning} style={({ pressed }) => [styles.timerButton, getTapScaleStyle(pressed, false)]}>
+        <Pressable onPress={onToggleRestRunning} style={({ pressed }) => [styles.timerButton, getTapScaleStyle(pressed, false)]}>
           <WorkoutRestRing
             durationSeconds={restCard.durationSeconds}
             isRunning={restRunning}
@@ -113,7 +108,6 @@ export function WorkoutExerciseRestView({
               key={delta}
               accessibilityLabel={delta > 0 ? 'Add 15 seconds' : 'Take off 15 seconds'}
               accessibilityRole="button"
-              disabled={isWorking}
               onPress={() => onAdjustRest(delta)}
               style={({ pressed }) => [styles.restStep, { backgroundColor: theme.colors.surfaceRaised }, getTapScaleStyle(pressed, false)]}
             >
@@ -130,7 +124,6 @@ export function WorkoutExerciseRestView({
                 key={seconds}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                disabled={isWorking}
                 onPress={() => onPresetRest(seconds)}
                 style={({ pressed }) => [
                   styles.presetChip,

@@ -2,12 +2,13 @@ import * as haptics from '@/design/haptics';
 import * as sounds from '@/design/sounds';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, usePaginatedQuery } from 'convex/react';
+import { useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import { ChoiceChip, ChoiceChips } from '@/components/ui/choice-chip';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedIconButton } from '@/components/ui/reed-icon-button';
 import { ReedInput } from '@/components/ui/reed-input';
@@ -20,6 +21,9 @@ import { HapticPressable } from '@/components/ui/haptic-pressable';
 import { useReedTheme } from '@/design/provider';
 import { reedRadii } from '@/design/system';
 import { getTapScaleStyle } from '@/design/motion';
+import { useExerciseCatalog } from '@/components/workout/exercise-catalog';
+import type { CatalogItem } from '@/components/workout/workout-surface.types';
+import { searchExercises } from '@/domains/workout/exercise-search';
 import { useUserOperation } from '@/lib/use-user-operation';
 
 // One height for the form and the exercise picker, so choosing an exercise never resizes the sheet.
@@ -34,12 +38,6 @@ type MetricKind =
   | 'cardioDurationSeconds'
   | 'trainingDays';
 type Cadence = 'daily' | 'weekly' | 'total';
-
-type ExerciseItem = {
-  _id: Id<'exerciseCatalog'>;
-  name: string;
-  recipeKey: string | null;
-};
 
 /** A journey's one number ("Bench 100 kg"), or a commitment that counts itself ("4 training days a week"). */
 export type GoalSheetMode = { kind: 'journey'; slug: string; journeyTitle: string } | { kind: 'commitment' };
@@ -84,31 +82,11 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
   const [isExercisePickerOpen, setIsExercisePickerOpen] = useState(false);
   const [exerciseSearchText, setExerciseSearchText] = useState('');
   const [committedExerciseSearchText, setCommittedExerciseSearchText] = useState('');
-  const search = usePaginatedQuery(
-    api.exerciseCatalog.searchForPicker,
-    visible && isExercisePickerOpen
-      ? {
-          query: committedExerciseSearchText || undefined,
-        }
-      : 'skip',
-    { initialNumItems: 40 },
+  const catalog = useExerciseCatalog();
+  const exercises = useMemo(
+    () => isExercisePickerOpen ? searchExercises(catalog.exercises ?? [], { query: committedExerciseSearchText }) : [],
+    [catalog.exercises, committedExerciseSearchText, isExercisePickerOpen],
   );
-  const exercises = useMemo(() => dedupeExercises(search.results as ExerciseItem[]), [search.results]);
-  const { loadMore } = search;
-  const fillingShortPageRef = useRef(false);
-  useEffect(() => {
-    fillingShortPageRef.current = false;
-  }, [committedExerciseSearchText]);
-  useEffect(() => {
-    if (search.status !== 'CanLoadMore') {
-      fillingShortPageRef.current = false;
-      return;
-    }
-    // A filtered page can add one match and still be short. Keep reading until it fills.
-    if (search.results.length >= 40 || fillingShortPageRef.current) return;
-    fillingShortPageRef.current = true;
-    loadMore(40);
-  }, [loadMore, search.results.length, search.status]);
   const [metricKind, setMetricKind] = useState<MetricKind>('exerciseMaxLoadKg');
   const [cadence, setCadence] = useState<Cadence>('weekly');
   const [exerciseId, setExerciseId] = useState<Id<'exerciseCatalog'> | null>(null);
@@ -239,12 +217,10 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
               data={exercises}
               initialNumToRender={12}
               keyboardShouldPersistTaps="handled"
-              keyExtractor={(exercise: ExerciseItem) => exercise._id}
+              keyExtractor={(exercise: CatalogItem) => exercise._id}
               ListEmptyComponent={<ReedText tone="muted" variant="caption">No exercises found.</ReedText>}
               maxToRenderPerBatch={8}
-              onEndReached={search.status === 'CanLoadMore' ? () => loadMore(40) : undefined}
-              onEndReachedThreshold={0.6}
-              renderItem={({ item: exercise }: { item: ExerciseItem }) => {
+              renderItem={({ item: exercise }: { item: CatalogItem }) => {
                 const selected = exercise._id === exerciseId;
                 return (
                   <HapticPressable
@@ -279,9 +255,9 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
               style={styles.scroll}
             >
               <ReedText variant="bodyStrong">Measure</ReedText>
-              <View style={styles.optionWrap}>
+              <ChoiceChips>
                 {options.map((option) => (
-                  <Choice
+                  <ChoiceChip
                     key={option.kind}
                     active={metric.kind === option.kind}
                     label={option.label}
@@ -294,7 +270,7 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
                     }}
                   />
                 ))}
-              </View>
+              </ChoiceChips>
               {metric.requiresExercise ? (
                 <Pressable
                   accessibilityRole="button"
@@ -309,11 +285,11 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
                 </Pressable>
               ) : null}
               {!isJourney ? (
-                <View style={styles.optionWrap}>
+                <ChoiceChips>
                   {(['weekly', 'daily', 'total'] as Cadence[]).map((item) => (
-                    <Choice key={item} active={cadence === item} label={cadenceLabel(item)} onPress={() => setCadence(item)} />
+                    <ChoiceChip key={item} active={cadence === item} label={cadenceLabel(item)} onPress={() => setCadence(item)} />
                   ))}
-                </View>
+                </ChoiceChips>
               ) : null}
               <ReedInput
                 keyboardType="numeric"
@@ -351,36 +327,6 @@ export function GoalSheet({ mode, onClose }: { mode: GoalSheetMode | null; onClo
   );
 }
 
-function dedupeExercises(exercises: ExerciseItem[]) {
-  const seen = new Set<string>();
-  return exercises.filter((exercise) => {
-    if (seen.has(exercise._id)) return false;
-    seen.add(exercise._id);
-    return true;
-  });
-}
-
-function Choice({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
-  const { theme } = useReedTheme();
-  return (
-    <HapticPressable
-      feedback={!active}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => [
-        styles.choice,
-        { backgroundColor: active ? theme.colors.accentSoft : theme.colors.surfaceRaised },
-        getTapScaleStyle(pressed),
-      ]}
-    >
-      <ReedText ellipsizeMode="tail" numberOfLines={1} style={styles.choiceLabel} tone={active ? 'accent' : 'secondary'} variant="bodyStrong">
-        {label}
-      </ReedText>
-    </HapticPressable>
-  );
-}
-
 function buildTitle({ cadence, exerciseName, isJourney, metric, threshold }: {
   cadence: Cadence;
   exerciseName?: string;
@@ -406,16 +352,6 @@ function cadenceLabel(cadence: Cadence) {
 const styles = StyleSheet.create({
   sheet: { flex: 1, gap: 12, minHeight: 0 },
   scroll: { flex: 1, minHeight: 0 },
-  choice: {
-    alignItems: 'center',
-    borderRadius: reedRadii.pill,
-    justifyContent: 'center',
-    maxWidth: '100%',
-    minHeight: 40,
-    minWidth: 0,
-    paddingHorizontal: 16,
-  },
-  choiceLabel: { maxWidth: '100%', minWidth: 0, textAlign: 'center' },
   creatorStack: { gap: 14, paddingBottom: 16, paddingTop: 4 },
   exercisePickerButton: {
     alignItems: 'center',
@@ -437,7 +373,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingVertical: 12,
   },
-  optionWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pickerContent: { paddingTop: 4 },
   preview: { borderRadius: reedRadii.md, gap: 4, padding: 16 },
   sheetFooter: { gap: 8, paddingTop: 8 },

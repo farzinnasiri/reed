@@ -1,9 +1,11 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useQuery } from 'convex/react';
-import { AppShellContext } from '@/components/home/app-shell-context';
+import { AppShellContext, type ActiveWorkout } from '@/components/home/app-shell-context';
+import { useWorkoutSessionRuntime } from '@/components/workout/workout-session-runtime';
 import { api } from '@/convex/_generated/api';
 import { useReedTheme } from '@/design/provider';
+import type { LiveWorkoutView } from '@/domains/workout/live-workout';
 import { useCoachMessageUnread } from './use-coach-message-unread';
 import { useDeviceTimeZoneSync } from './use-device-time-zone-sync';
 
@@ -23,7 +25,8 @@ export function AppShell({ children, displayName }: AppShellProps) {
   useEffect(() => {
     if (hasTrainingProfile) setAutomaticAccent(gender, { onlyIfUnset: true });
   }, [gender, hasTrainingProfile, setAutomaticAccent]);
-  const currentWorkoutSession = useQuery(api.liveSessions.getActiveStatus, {});
+  const { session } = useWorkoutSessionRuntime();
+  const activeWorkout = useMemo(() => session ? describeActiveWorkout(session) : null, [session]);
   const profileInsight = useQuery(api.profileInsight.getCurrent, {});
   const { hasUnreadCoachMessage, markCoachMessageRead } = useCoachMessageUnread(profileInsight?.content);
   useDeviceTimeZoneSync();
@@ -31,7 +34,7 @@ export function AppShell({ children, displayName }: AppShellProps) {
   return (
     <AppShellContext.Provider
       value={{
-        activeWorkout: currentWorkoutSession ?? null,
+        activeWorkout,
         displayName,
         hasUnreadCoachMessage,
         markCoachMessageRead,
@@ -48,6 +51,17 @@ export function AppShell({ children, displayName }: AppShellProps) {
       </View>
     </AppShellContext.Provider>
   );
+}
+
+function describeActiveWorkout({ activeCard, restCapture, session }: LiveWorkoutView): ActiveWorkout {
+  const capture = activeCard.capture ?? restCapture;
+  return {
+    currentExerciseName: capture?.exerciseName ?? activeCard.liveCardio?.exerciseName ?? null,
+    currentSetNumber: capture?.currentSetNumber ?? activeCard.liveCardio?.nextSetNumber ?? null,
+    manualDurationSeconds: session.manualDurationSeconds,
+    sessionId: session.sessionId,
+    startedAt: session.startedAt,
+  };
 }
 
 const styles = StyleSheet.create({

@@ -11,10 +11,9 @@ import {
   prepareChatPlan,
   saveChatPlan,
 } from '../convex/plannedSessions';
-import { finishSession, selectExercise, startLiveCardio } from '../convex/workout/sessions';
-import { buildCurrentLiveSessionState } from '../convex/workout/sessionState';
+import { finishSession, selectExercise, startLiveCardio } from '../convex/workout/live';
 import { sanitizeReedWidget } from '../convex/reedWidgets';
-import { fixture, handler } from './helpers/session-fixture';
+import { fixture, handler, workoutView } from './helpers/session-fixture';
 
 const targets = [
   { metrics: { load: 20, reps: 8, rpe: 8 }, restSeconds: 60 },
@@ -70,29 +69,16 @@ test('a plan starts once, has guidance but zero performed work, and repeated sta
   assert.equal(f.tables.liveSessionExercises.length, 1);
   assert.equal(f.tables.activityLogs?.length ?? 0, 0);
   assert.deepEqual(f.tables.liveSessionExercises[0].targetDefaults, targets);
-  const state = buildCurrentLiveSessionState({
-    session: f.tables.liveSessions[0] as unknown as Doc<'liveSessions'> & { status: 'active' },
-    sessionExercises: f.tables.liveSessionExercises as unknown as (Doc<'liveSessionExercises'> & {
-      recipeKey: 'standard_load';
-    })[],
-    logsByExercise: new Map(),
-  });
+  const state = workoutView({ session: f.tables.liveSessions[0], exercises: f.tables.liveSessionExercises });
   assert.deepEqual(state.activeCard.capture?.initialMetrics, targets[0].metrics);
   assert.equal(state.activeCard.capture?.previousMetrics, null);
   const log = {
     _id: 'log',
+    sessionExerciseId: f.tables.liveSessionExercises[0]._id,
     metrics: { load: 25, reps: 10, rpe: 8 },
     recipeKey: 'standard_load',
   } as unknown as Doc<'activityLogs'>;
-  const next = buildCurrentLiveSessionState({
-    session: f.tables.liveSessions[0] as unknown as Doc<'liveSessions'> & { status: 'active' },
-    sessionExercises: f.tables.liveSessionExercises as unknown as (Doc<'liveSessionExercises'> & {
-      recipeKey: 'standard_load';
-    })[],
-    logsByExercise: new Map([
-      [f.tables.liveSessionExercises[0]._id as Id<'liveSessionExercises'>, [log]],
-    ]),
-  });
+  const next = workoutView({ session: f.tables.liveSessions[0], exercises: f.tables.liveSessionExercises, logs: [log] });
   assert.deepEqual(next.activeCard.capture?.initialMetrics, targets[1].metrics);
   assert.deepEqual(next.activeCard.capture?.previousMetrics, log.metrics);
 });
@@ -324,13 +310,7 @@ test('strength, hold and cardio targets prefill the existing capture path withou
   for (const [index, e] of entries.entries()) {
     const id = f.tables.liveSessionExercises[index + 1]._id as Id<'liveSessionExercises'>;
     await handler(selectExercise)(f.ctx, { sessionExerciseId: id });
-    const state = buildCurrentLiveSessionState({
-      session: f.tables.liveSessions[0] as unknown as Doc<'liveSessions'> & { status: 'active' },
-      sessionExercises: f.tables.liveSessionExercises as unknown as (Doc<'liveSessionExercises'> & {
-        recipeKey: 'standard_load';
-      })[],
-      logsByExercise: new Map(),
-    });
+    const state = workoutView({ session: f.tables.liveSessions[0], exercises: f.tables.liveSessionExercises });
     assert.deepEqual(state.activeCard.capture?.initialMetrics, e.metrics);
     if (e.isCardio) {
       await handler(startLiveCardio)(f.ctx, { sessionExerciseId: id });

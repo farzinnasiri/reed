@@ -1,11 +1,11 @@
 import { useCallback, useReducer, type SetStateAction } from 'react';
 import type { CaptureCard, EditingSet, MetricValues, SetOutcomeDetails } from './workout-surface.types';
-import { captureIdentity, initialSetEditor, reduceSetEditor, type SetDraft } from './set-editor-state';
+import { initialSetEditor, reduceSetEditor, setEditorIsBehind, type SetDraft } from './set-editor-state';
 
 export function useWorkoutSetEditor(card: CaptureCard | null) {
   const [state, dispatch] = useReducer(reduceSetEditor, card, initialSetEditor);
   // Adjust this component's state before committing a different capture card.
-  if (state.captureKey !== captureIdentity(card)) dispatch({ type: 'capture', card });
+  if (setEditorIsBehind(state, card)) dispatch({ type: 'capture', card });
   const activeSetEditor =
     card && state.editing?.target.sessionExerciseId === card.sessionExerciseId ? state.editing.target : null;
   const draft = activeSetEditor && state.editing ? state.editing.draft : state.draft;

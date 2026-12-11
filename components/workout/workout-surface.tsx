@@ -1,6 +1,8 @@
 import { endWorkoutActivity } from '@/lib/live-activity/sync';
-import { WorkoutTimingEditor, type TimingEdit } from './workout-duration';
+import { WorkoutTimingEditor, type SaveTiming, type TimingEdit } from './workout-duration';
 import { normalizeMetricValueForField } from '@/domains/workout/metric-formatting';
+import { setsOf } from '@/domains/workout/live-workout';
+import { summarizeMetrics } from '@/domains/workout/recipes';
 import { loggedWorkSeconds } from '@/domains/workout/session-duration';
 import { clampSeconds, getRestSnapshot, MAX_REST_SECONDS, MIN_REST_SECONDS } from '@/domains/workout/rest';
 import { SessionDockMascot } from '@/components/reed/session/session-dock-mascot';
@@ -14,15 +16,16 @@ import { reedSessionMetrics } from '@/design/system';
 import * as haptics from '@/design/haptics';
 import * as sounds from '@/design/sounds';
 import Animated from 'react-native-reanimated';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ReedSwapFeedback, type ReedSwapSnapshot } from '@/components/reed/session/reed-swap-feedback';
 import { analytics } from '@/lib/analytics';
 import { ActivityIndicator, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery } from 'convex/react';
+import { useConvex, useQuery } from 'convex/react';
 import type { Id } from '@/convex/_generated/dataModel';
 import { api } from '@/convex/_generated/api';
 import type { WorkoutEntryIntent } from '@/components/home/app-routes';
+import type { WorkoutOp } from '@/domains/workout/live-workout-ops';
 import { useReedTheme } from '@/design/provider';
 import { AddExerciseSheet } from './workout-add-exercise-sheet';
 import { ExercisePage } from './workout-exercise-page';
@@ -36,8 +39,8 @@ import { SessionPanel } from './session-panel';
 import { deriveNextAction } from './session-next-action';
 import { styles } from './workout-surface.styles';
 import type {
+  CatalogItem,
   LiveCardioFinishSummary,
-  LiveSessionStatusStrip,
   TimelineRow,
   TimelineSet,
   WorkoutPage,
@@ -45,14 +48,33 @@ import type {
 import { TimelinePage } from './workout-timeline-page';
 import { useWorkoutNavigation } from './use-workout-navigation';
 import { WorkoutHistoryScreen } from './workout-history-screen';
-import { useUserOperation } from '@/lib/use-user-operation';
 import { useWorkoutSetEditor } from './use-workout-set-editor';
+import { newLocalId } from './workout-outbox';
 import { useWorkoutSessionRuntime } from './workout-session-runtime';
 import { usePrefetchedSessionInsights } from './use-prefetched-session-insights';
-import { getErrorMessage } from './workout-surface.utils';
+import { formatElapsedCompact, getErrorMessage } from './workout-surface.utils';
 import { createPanelHandoff } from './panel-handoff';
 import { closeLiveOverlay, liveOverlayForView, type LiveOverlay, type LiveOverlayKind } from './live-session-overlay';
 
+// A second tap on a button that has just saved something is not a second set.
+const DOUBLE_TAP_MS = 500;
+
+/** For a button that saves once: the second half of a double tap does nothing. */
+function createDoubleTapGuard() {
+  let last = 0;
+  return () => {
+    const now = Date.now();
+    if (now - last < DOUBLE_TAP_MS) return true;
+    last = now;
+    return false;
+  };
+}
+
+function committedNow(exercise: Id<'liveSessionExercises'>) {
+  return { exercise, at: Date.now() };
+}
+// How long after a set its whisper may still arrive. A set that syncs later has no moment left.
+const WHISPER_WAIT_MS = 10_000;
 // Clear of the card's own buttons: a whisper must not cover Another set.
 const WHISPER_ABOVE_ACTIONS = 96;
 
@@ -71,11 +93,12 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   // Reed leaves the conversation sheet as it starts to close, not when it has finished, so she is back by the time it is gone.
   const [isReedClosing, setIsReedClosing] = useState(false);
   const [askContext, setAskContext] = useState<SessionAskContext | null>(null);
-  const [committedSet, setCommittedSet] = useState<{
-    id: Id<'activityLogs'>;
-    exercise: Id<'liveSessionExercises'>;
-    at: number;
-  } | null>(null);
+  const [committedSet, setCommittedSet] = useState<{ exercise: Id<'liveSessionExercises'>; at: number } | null>(null);
+  useEffect(() => {
+    if (!committedSet) return;
+    const timer = setTimeout(() => setCommittedSet(null), WHISPER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [committedSet]);
   const beforeSwap = useRef<ReedSwapSnapshot | null>(null);
   // Sheets open once the session panel has settled, so the two never fight over the stage. Reopening the
   // panel, or leaving the session, drops a choice that has not run yet.
@@ -88,11 +111,14 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     setConfirmedSwap(null);
   }, []);
   const insets = useSafeAreaInsets();
-  const { session } = useWorkoutSessionRuntime();
+  const { clearLost, dispatch, lost, session } = useWorkoutSessionRuntime();
+  const convex = useConvex();
+  const serverIdOf = (id: Id<'liveSessionExercises'> | undefined) => session?.timeline.find(row => row.sessionExerciseId === id)?.serverExerciseId ?? null;
+  const committedExerciseId = serverIdOf(committedSet?.exercise);
   const whisper = useQuery(
     api.reed.getSessionWhisper,
-    committedSet && session
-      ? { sessionId: session.session.sessionId, exerciseId: committedSet.exercise, now: committedSet.at }
+    committedSet && committedExerciseId && session?.session.sessionId
+      ? { sessionId: session.session.sessionId, exerciseId: committedExerciseId, now: committedSet.at }
       : 'skip',
   );
   const reactedSet = useRef<string | null>(null);
@@ -104,31 +130,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   }, [sessionMascot, whisper]);
   const { view, openHistory, openDraft, openActive, openSession, showPage, applyIntent } = useWorkoutNavigation();
   const page = view.kind === 'active' ? view.page : 'timeline';
-  const addExercise = useMutation(api.liveSessions.addExercise);
-  const addExercises = useMutation(api.liveSessions.addExercises);
-  const reorderExercises = useMutation(api.liveSessions.reorderExercises);
-  const removeExercise = useMutation(api.liveSessions.removeExercise);
-  const selectExercise = useMutation(api.liveSessions.selectExercise);
-  const logSet = useMutation(api.liveSessions.logSet);
-  const updateSet = useMutation(api.liveSessions.updateSet);
-  const deleteSet = useMutation(api.liveSessions.deleteSet);
-  const finishSession = useMutation(api.liveSessions.finishSession);
-  const setSessionDuration = useMutation(api.liveSessions.setSessionDuration);
-  const endRest = useMutation(api.liveSessions.endRest);
-  const updateRestProcess = useMutation(api.liveSessions.updateRestProcess);
-  const startLiveCardio = useMutation(api.liveSessions.startLiveCardio);
-  const pauseLiveCardio = useMutation(api.liveSessions.pauseLiveCardio);
-  const resumeLiveCardio = useMutation(api.liveSessions.resumeLiveCardio);
-  const adjustLiveCardioMetric = useMutation(api.liveSessions.adjustLiveCardioMetric);
-  const finishLiveCardio = useMutation(api.liveSessions.finishLiveCardio);
-  const discardSession = useMutation(api.liveSessions.discardSession);
-  const cancelLiveCardio = useMutation(api.liveSessions.cancelLiveCardio);
-  const updateSessionNotes = useMutation(api.liveSessions.updateSessionNotes);
-  const toggleFavorite = useMutation(api.exerciseCatalog.toggleFavorite);
 
-  const captureOperation = useUserOperation('workout.capture', 'Could not save this change. Please try again.');
-  const timelineOperation = useUserOperation('workout.timeline', 'Could not update the session. Please try again.');
-  const isWorking = captureOperation.isWorking;
   // One sheet over the session at a time (add, finish, notes or timing); see `live-session-overlay.ts`.
   const [overlay, setOverlay] = useState<LiveOverlay<TimingEdit>>(null);
   const openOverlay = useCallback((next: NonNullable<LiveOverlay<TimingEdit>>) => setOverlay(next), []);
@@ -138,12 +140,10 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   if (liveOverlayForView(view.kind, overlay) !== overlay) setOverlay(liveOverlayForView(view.kind, overlay));
   useEffect(() => { if (view.kind !== 'active') panelHandoff.cancel(); }, [panelHandoff, view.kind]);
   const [isPickerInteracting, setIsPickerInteracting] = useState(false);
-  const isTimelineMutationPending = timelineOperation.isWorking;
   const [localError, setErrorMessage] = useState<string | null>(null);
-  const errorMessage = localError ?? captureOperation.errorMessage ?? timelineOperation.errorMessage;
+  const errorMessage = localError ?? lost;
   // The session just finished, so its recap celebrates once; leaving the recap clears it.
   const [justFinishedId, setJustFinishedId] = useState<Id<'liveSessions'> | null>(null);
-  const [isSavingSessionNotes, setIsSavingSessionNotes] = useState(false);
   const [liveCardioFinishSummary, setLiveCardioFinishSummary] = useState<LiveCardioFinishSummary | null>(null);
   const {
     data: sessionInsights,
@@ -199,235 +199,145 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     row.sessionExerciseId === editingSet.sessionExerciseId && row.sets.some(setEntry => setEntry.setLogId === editingSet.setLogId))) setEditingSet(null);
   if (liveCardioFinishSummary && (liveCardioCard || page === 'timeline')) setLiveCardioFinishSummary(null);
 
-  const fallbackStatus = useMemo<LiveSessionStatusStrip>(() => {
-    const completedSets =
-      session?.timeline.reduce((total: number, row: { setCount: number }) => total + row.setCount, 0) ?? 0;
-    return {
-      completedSetsLabel: `${completedSets} ${completedSets === 1 ? 'set' : 'sets'}`,
-      durationLabel: session?.statusStrip?.durationLabel ?? '0m',
-      microLineTokens: [],
-      workSlotKind: 'active',
-      workSlotLabel: 'Active',
-    };
-  }, [session?.statusStrip?.durationLabel, session?.timeline]);
+  const completedSets = session?.timeline.reduce((total, row) => total + row.setCount, 0) ?? 0;
 
-  const insightsStatus = session?.statusStrip ? session.statusStrip : fallbackStatus;
+  const lastSetAt = latestSetTime(session?.timeline ?? []);
+  const discardsOnFinish = !session || (!liveCardioCard && (session.timeline.length === 0 || (session.session.fromPlan && lastSetAt === null)));
 
   const closeAddSheet = () => closeOverlay('add');
 
-  async function runMutation<T>(action: () => Promise<T>) {
-    setErrorMessage(null);
-    timelineOperation.clearError();
-    const result = await captureOperation.run(action);
-    if (result.status === 'error') haptics.warning();
-    return result;
-  }
+  const [isDoubleTap] = useState(createDoubleTapGuard);
 
-  async function handleSaveSessionNotes(sessionId: Id<'liveSessions'>, notes: string) {
-    setIsSavingSessionNotes(true);
+  /** Changes the workout. It is on screen when this returns; syncing is the outbox's job. */
+  function change(op: WorkoutOp) {
     setErrorMessage(null);
-
+    clearLost();
     try {
-      await updateSessionNotes({ notes, sessionId });
-      haptics.saved();
-      closeOverlay('notes');
-      return true;
+      return { workout: dispatch(op) };
     } catch (error) {
       haptics.warning();
       setErrorMessage(getErrorMessage(error));
-      return false;
-    } finally {
-      setIsSavingSessionNotes(false);
+      return null;
     }
   }
 
-  async function runTimelineMutation<T>(action: () => Promise<T>) {
-    setErrorMessage(null);
-    captureOperation.clearError();
-    const result = await timelineOperation.run(action);
-    if (result.status === 'error') haptics.warning();
-    return result;
+  function handleSaveSessionNotes(notes: string) {
+    if (!change({ name: 'updateSessionNotes', args: { notes } })) return false;
+    haptics.saved();
+    closeOverlay('notes');
+    return true;
   }
 
-  async function handleStartSession() {
+  function handleStartSession() {
     setErrorMessage(null);
     openDraft();
   }
 
-  async function handleSelectExercise(sessionExerciseId: Id<'liveSessionExercises'>) {
-    await runTimelineMutation(async () => {
-      await selectExercise({ sessionExerciseId });
-      setEditingSet(null);
-      setLiveCardioFinishSummary(null);
-      showPage('exercise');
-    });
+  function handleSelectExercise(sessionExerciseId: Id<'liveSessionExercises'>) {
+    if (!change({ name: 'selectExercise', args: { sessionExerciseId } })) return;
+    setEditingSet(null);
+    setLiveCardioFinishSummary(null);
+    showPage('exercise');
   }
 
-  async function handleOpenSet(sessionExerciseId: Id<'liveSessionExercises'>, setEntry: TimelineSet) {
-    await runTimelineMutation(async () => {
-      await selectExercise({ sessionExerciseId });
-      setEditingSet({
-        metrics: setEntry.metrics,
-        sessionExerciseId,
-        setLogId: setEntry.setLogId,
-        setNumber: setEntry.setNumber,
-        setOutcomeDetails: setEntry.setOutcomeDetails,
-        warmup: setEntry.warmup,
-      });
-      setLiveCardioFinishSummary(null);
-      showPage('exercise');
+  function handleOpenSet(sessionExerciseId: Id<'liveSessionExercises'>, setEntry: TimelineSet) {
+    if (!change({ name: 'selectExercise', args: { sessionExerciseId } })) return;
+    setEditingSet({
+      metrics: setEntry.metrics,
+      sessionExerciseId,
+      setLogId: setEntry.setLogId,
+      setNumber: setEntry.setNumber,
+      setOutcomeDetails: setEntry.setOutcomeDetails,
+      warmup: setEntry.warmup,
     });
+    setLiveCardioFinishSummary(null);
+    showPage('exercise');
   }
 
-  async function handleAddExercise(exerciseCatalogId: Id<'exerciseCatalog'>) {
-    const shouldTrackSessionStarted = !session;
+  function handleAddExercises(items: CatalogItem[]) {
+    if (items.length === 0 || isDoubleTap()) return;
+    const startsSession = !session;
     closeAddSheet();
-    await runTimelineMutation(async () => {
-      await addExercise({ exerciseCatalogId });
-      if (shouldTrackSessionStarted) {
-        analytics.workoutSessionStarted();
-        sounds.workoutStarted();
-      }
-      if (shouldTrackSessionStarted) haptics.light(); else haptics.saved();
-      analytics.exerciseAdded();
-      openActive();
+    const added = change({
+      name: 'addExercises',
+      args: { clientIds: items.map(() => newLocalId()), exerciseCatalogIds: items.map(item => item._id) },
+      seeds: items.map(item => ({
+        exerciseCatalogId: item._id,
+        exerciseName: item.name,
+        imageUrl: item.imageUrl,
+        mainMuscleGroups: item.mainMuscleGroups,
+        modifierCapabilities: item.modifierCapabilities,
+        recipeKey: item.recipeKey,
+        secondaryMuscleGroups: item.secondaryMuscleGroups,
+      })),
     });
+    if (!added) return;
+    if (startsSession) {
+      analytics.workoutSessionStarted();
+      sounds.workoutStarted();
+      haptics.light();
+    } else haptics.saved();
+    analytics.exerciseAdded(items.length > 1 ? { addMode: 'bulk', exerciseCount: items.length } : undefined);
+    openActive();
   }
 
-  async function handleAddExercisesBulk(exerciseCatalogIds: Id<'exerciseCatalog'>[]) {
-    if (exerciseCatalogIds.length === 0) {
-      return;
-    }
-
-    const shouldTrackSessionStarted = !session;
-    closeAddSheet();
-    await runTimelineMutation(async () => {
-      await addExercises({ exerciseCatalogIds });
-      if (shouldTrackSessionStarted) {
-        analytics.workoutSessionStarted();
-        sounds.workoutStarted();
-      }
-      if (shouldTrackSessionStarted) haptics.light(); else haptics.saved();
-      analytics.exerciseAdded({
-        addMode: 'bulk',
-        exerciseCount: exerciseCatalogIds.length,
-      });
-      openActive();
-    });
-  }
-
-  async function handleRemoveExercise(sessionExerciseId: Id<'liveSessionExercises'>) {
-    await runTimelineMutation(async () => {
-      await removeExercise({ sessionExerciseId });
-      haptics.saved();
-    });
+  function handleRemoveExercise(sessionExerciseId: Id<'liveSessionExercises'>) {
+    if (change({ name: 'removeExercise', args: { sessionExerciseId } })) haptics.saved();
   }
 
   async function handleReorderTimeline(orderedSessionExerciseIds: Id<'liveSessionExercises'>[]) {
-    const result = await runTimelineMutation(async () => {
-      await reorderExercises({ orderedSessionExerciseIds });
-      haptics.selection();
-    });
-
-    return result.status === 'success';
+    if (!change({ name: 'reorderExercises', args: { orderedSessionExerciseIds } })) return false;
+    haptics.selection();
+    return true;
   }
 
-  async function handleToggleFavorite(exerciseCatalogId: Id<'exerciseCatalog'>) {
-    setErrorMessage(null);
+  function handleCaptureSwipeRight(afterSet: 'rest' | 'nextExercise' = 'rest') {
+    if (!captureCard || isDoubleTap()) return;
 
-    try {
-      await toggleFavorite({ exerciseCatalogId });
-      haptics.selection();
-    } catch (error) {
-      haptics.warning();
-      setErrorMessage(getErrorMessage(error));
-    }
-  }
-
-  async function handleCaptureSwipeRight(afterSet: 'rest' | 'nextExercise' = 'rest') {
-    if (!captureCard) {
-      return;
-    }
-
-    await runMutation(async () => {
-      if (activeSetEditor) {
-        await updateSet({
-          metrics: metricValues,
-          setLogId: activeSetEditor.setLogId,
-          setOutcomeDetails,
-          warmup,
-        });
-        haptics.saved();
-        setEditingSet(null);
-        return;
-      }
-
-      const committed = await logSet({
-        afterSet,
-        metrics: metricValues,
-        sessionExerciseId: captureCard.sessionExerciseId,
-        setOutcomeDetails,
-        warmup,
-      });
+    if (activeSetEditor) {
+      if (!change({ name: 'updateSet', args: { metrics: metricValues, setLogId: activeSetEditor.setLogId, setOutcomeDetails, warmup } })) return;
       haptics.saved();
-      setCommittedSet({ id: committed.setLogId, exercise: captureCard.sessionExerciseId, at: committed.loggedAt });
-      sessionMascot.act('tick');
-      // Finishing an exercise with nothing queued lands on the timeline, where adding or finishing is one tap.
-      if (afterSet === 'nextExercise' && !committed.nextSessionExerciseId) showPage('timeline');
-      analytics.workoutSetLogged({
-        setNumber: captureCard.currentSetNumber,
-        warmup,
-      });
-    });
-  }
-
-  async function handleStartLiveCardio(sessionExerciseId: Id<'liveSessionExercises'>) {
-    await runMutation(async () => {
-      await startLiveCardio({ sessionExerciseId });
-      haptics.toggle(true);
       setEditingSet(null);
-      setLiveCardioFinishSummary(null);
-    });
-  }
-
-  async function handleToggleLiveCardioRunning() {
-    if (!liveCardioCard) {
       return;
     }
 
-    await runMutation(async () => {
-      if (liveCardioCard.isRunning) {
-        await pauseLiveCardio({});
-        haptics.toggle(false);
-      } else {
-        await resumeLiveCardio({});
-        haptics.toggle(true);
-      }
-    });
+    const { sessionExerciseId } = captureCard;
+    const hasNext = getNextTimelineExerciseId(session?.timeline ?? [], sessionExerciseId) !== null;
+    if (!change({ name: 'logSet', args: { afterSet, clientId: newLocalId(), metrics: metricValues, sessionExerciseId, setOutcomeDetails, warmup } })) return;
+    haptics.saved();
+    setCommittedSet(committedNow(sessionExerciseId));
+    sessionMascot.act('tick');
+    // Finishing an exercise with nothing queued lands on the timeline, where adding or finishing is one tap.
+    if (afterSet === 'nextExercise' && !hasNext) showPage('timeline');
+    analytics.workoutSetLogged({ setNumber: captureCard.currentSetNumber, warmup });
   }
 
-  async function handleAdjustLiveCardioMetric(key: string, delta: number) {
+  function handleStartLiveCardio(sessionExerciseId: Id<'liveSessionExercises'>) {
+    if (!change({ name: 'startLiveCardio', args: { sessionExerciseId } })) return;
+    haptics.toggle(true);
+    setEditingSet(null);
+    setLiveCardioFinishSummary(null);
+  }
+
+  function handleToggleLiveCardioRunning() {
+    if (!liveCardioCard) return;
+    if (change({ name: liveCardioCard.isRunning ? 'pauseLiveCardio' : 'resumeLiveCardio', args: {} })) haptics.toggle(!liveCardioCard.isRunning);
+  }
+
+  function handleAdjustLiveCardioMetric(key: string, delta: number) {
     const field = liveCardioCard?.trackedFields.find(field => field.key === key);
     if (!field || !liveCardioCard) return;
     const current = liveCardioCard.trackedMetrics[key] ?? field.defaultValue;
     const changed = normalizeMetricValueForField(field, current + delta) !== current;
-    await runMutation(async () => {
-      await adjustLiveCardioMetric({ delta, key });
-      if (changed) haptics.selection();
-    });
+    if (change({ name: 'adjustLiveCardioMetric', args: { delta, key } }) && changed) haptics.selection();
   }
 
-  async function handleFinishLiveCardio(elapsedSeconds: number) {
-    if (!liveCardioCard) {
-      return;
-    }
-
+  function handleFinishLiveCardio(elapsedSeconds: number) {
+    if (!liveCardioCard) return;
     const nextExerciseId = getNextTimelineExerciseId(session?.timeline ?? [], liveCardioCard.sessionExerciseId);
-    const result = await runMutation(async () => finishLiveCardio({}));
-    if (result.status !== 'success') {
-      return;
-    }
-
+    const finished = change({ name: 'finishLiveCardio', args: { clientId: newLocalId() } });
+    const recorded = finished?.workout && setsOf(finished.workout, liveCardioCard.sessionExerciseId).at(-1);
+    if (!recorded) return;
     setEditingSet(null);
     haptics.saved();
     setLiveCardioFinishSummary({
@@ -435,159 +345,103 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       elapsedSeconds,
       exerciseName: liveCardioCard.exerciseName,
       nextExerciseId,
-      summary: result.value.summary,
+      summary: summarizeMetrics(recorded.recipeKey, recorded.metrics),
     });
   }
 
-  async function handleOpenNextExerciseAfterLiveCardio() {
-    const nextExerciseId = liveCardioFinishSummary?.nextExerciseId;
-    if (!nextExerciseId) {
-      return;
-    }
-
-    await runMutation(async () => {
-      await selectExercise({ sessionExerciseId: nextExerciseId });
-      setEditingSet(null);
-      setLiveCardioFinishSummary(null);
-      showPage('exercise');
-    });
+  function handleOpenNextExerciseAfterLiveCardio() {
+    if (liveCardioFinishSummary?.nextExerciseId) handleSelectExercise(liveCardioFinishSummary.nextExerciseId);
   }
 
-  async function handleDeleteSet(setLogId: Id<'activityLogs'>) {
-    await runMutation(async () => {
-      await deleteSet({ setLogId });
-      haptics.saved();
-      if (editingSet?.setLogId === setLogId) {
-        setEditingSet(null);
-      }
-    });
+  function handleDeleteSet(setLogId: Id<'activityLogs'>) {
+    if (!change({ name: 'deleteSet', args: { setLogId } })) return;
+    haptics.saved();
+    if (editingSet?.setLogId === setLogId) setEditingSet(null);
   }
 
   /** `durationSeconds` is the length the user chose over the clock's, for a session left open too long. */
-  async function handleFinishSession(durationSeconds?: number) {
+  function handleFinishSession(durationSeconds?: number) {
+    closeOverlay('finish');
+    setEditingSet(null);
     if (!session) {
-      setEditingSet(null);
-      setOverlay(null);
       openHistory();
-      showPage('timeline');
       return;
     }
-
-    const sessionId = session.session.sessionId;
-    const loggedSets = session.timeline.reduce((total: number, row: { setCount: number }) => total + row.setCount, 0);
-    await runMutation(async () => {
-      if (durationSeconds !== undefined) await setSessionDuration({ sessionId, durationSeconds });
-      // Queued before the session disappears, so the Lock Screen keeps a "Workout saved" card instead
-      // of the activity just vanishing. An empty session is deleted, so it gets no card.
-      if (loggedSets > 0) {
-        const seconds = durationSeconds ?? (Date.now() - session.session.startedAt) / 1000;
-        void endWorkoutActivity({ minutes: Math.max(1, Math.round(seconds / 60)) });
-      }
-      const result = await finishSession({});
-      const totalSets =
-        session?.timeline.reduce((total: number, row: { setCount: number }) => total + row.setCount, 0) ?? 0;
-      const exerciseCount = session?.timeline.length ?? 0;
-      if (!result.deletedEmptySession) {
-        if (totalSets > 0) { haptics.success(); sounds.workoutCompleted(sessionId); }
-        analytics.workoutSessionFinished({
-          exerciseCount,
-          totalSets,
-        });
-      }
-      closeOverlay('finish');
-      setEditingSet(null);
-      // A finished session ends on its recap; an empty one was never saved, so there is nothing to show.
-      if (result.deletedEmptySession) openHistory();
-      else { setJustFinishedId(sessionId); openSession(sessionId); }
-      showPage('timeline');
-    });
+    const { sessionId, startedAt } = session.session;
+    // A run still on the clock is saved as a set too.
+    const totalSets = completedSets + (liveCardioCard ? 1 : 0);
+    // Queued before the session disappears, so the Lock Screen keeps a "Workout saved" card instead
+    // of the activity just vanishing. A workout with nothing in it is deleted, so it gets no card.
+    if (completedSets > 0) {
+      const seconds = durationSeconds ?? (Date.now() - startedAt) / 1000;
+      void endWorkoutActivity({ minutes: Math.max(1, Math.round(seconds / 60)) });
+    }
+    if (!change({ name: 'finishSession', args: { durationSeconds } })) return;
+    if (!discardsOnFinish) {
+      if (totalSets > 0) { haptics.success(); sounds.workoutCompleted(sessionId ?? String(startedAt)); }
+      analytics.workoutSessionFinished({ exerciseCount: session.timeline.length, totalSets });
+    }
+    // A finished session ends on its recap, which the backend writes; without a connection it is listed as on its way.
+    if (discardsOnFinish || !sessionId || !convex.connectionState().isWebSocketConnected) openHistory();
+    else { setJustFinishedId(sessionId); openSession(sessionId); }
   }
 
-  async function handleDiscardSession() {
-    await runMutation(async () => {
-      await discardSession({});
-      haptics.saved();
-      closeOverlay('finish');
-      setEditingSet(null);
-      openHistory();
-      showPage('timeline');
-    });
+  function handleDiscardSession() {
+    if (!change({ name: 'discardSession', args: {} })) return;
+    haptics.saved();
+    closeOverlay('finish');
+    setEditingSet(null);
+    openHistory();
   }
 
-  async function handleCancelLiveCardio() {
-    await runMutation(async () => {
-      await cancelLiveCardio({});
-      haptics.light();
-    });
+  function handleCancelLiveCardio() {
+    if (change({ name: 'cancelLiveCardio', args: {} })) haptics.light();
   }
 
-  async function handleRestSwipeRight() {
-    await runMutation(async () => {
-      await endRest({});
-      haptics.light();
-      // Stay on the exercise page; next-set capture card appears via getCurrent.
-    });
+  /** Stays on the exercise: the next set's capture card takes the timer's place. */
+  function handleEndRest() {
+    if (change({ name: 'endRest', args: {} })) haptics.light();
   }
 
   /** Done with this exercise from rest: open the next queued one, or land on the timeline. */
-  async function handleRestMoveOn() {
+  function handleRestMoveOn() {
     const nextExerciseId = restCard ? getNextTimelineExerciseId(session?.timeline ?? [], restCard.sessionExerciseId) : null;
-    const result = await runMutation(async () => {
-      await endRest({});
-      if (nextExerciseId) await selectExercise({ sessionExerciseId: nextExerciseId });
-      haptics.light();
-    });
-    if (result.status === 'success' && !nextExerciseId) showPage('timeline');
+    handleEndRest();
+    if (nextExerciseId) change({ name: 'selectExercise', args: { sessionExerciseId: nextExerciseId } });
+    else showPage('timeline');
   }
 
-  async function handleRestSwipeLeft() {
-    await runMutation(async () => {
-      await endRest({});
-      haptics.light();
-      // Keep exercise context; after ending rest the capture card returns
-      // to the same exercise so users can continue from the last set flow.
-    });
+  function handleToggleRestRunning() {
+    if (!restCard) return;
+    const { isRunning } = getRestSnapshot(restCard);
+    if (change({ name: 'updateRestProcess', args: { mode: 'toggleRunning' } })) haptics.toggle(!isRunning);
   }
 
-  async function handleToggleRestRunning() {
-    if (!restCard) {
-      return;
-    }
-
-    await runMutation(async () => {
-      await updateRestProcess({ mode: 'toggleRunning' });
-      haptics.toggle(!getRestSnapshot(restCard).isRunning);
-    });
-  }
-
-  async function handleAdjustRest(deltaSeconds: number) {
+  function handleAdjustRest(deltaSeconds: number) {
     const remaining = restCard ? getRestSnapshot(restCard).remainingSeconds : null;
     const changed = remaining !== null && clampSeconds(remaining + deltaSeconds, MIN_REST_SECONDS, MAX_REST_SECONDS) !== remaining;
-    setErrorMessage(null);
-    try {
-      await updateRestProcess({ deltaSeconds, mode: 'adjustBy' });
-      if (changed) haptics.selection();
-    } catch (error) {
-      haptics.warning();
-      setErrorMessage(getErrorMessage(error));
-    }
+    if (change({ name: 'updateRestProcess', args: { deltaSeconds, mode: 'adjustBy' } }) && changed) haptics.selection();
   }
 
-  async function handlePresetRest(durationSeconds: number) {
+  function handlePresetRest(durationSeconds: number) {
     const remaining = restCard ? getRestSnapshot(restCard).remainingSeconds : null;
-    await runMutation(async () => {
-      await updateRestProcess({ durationSeconds, mode: 'setDuration' });
-      if (remaining !== durationSeconds || restCard?.durationSeconds !== durationSeconds) haptics.selection();
-    });
+    if (change({ name: 'updateRestProcess', args: { durationSeconds, mode: 'setDuration' } })
+      && (remaining !== durationSeconds || restCard?.durationSeconds !== durationSeconds)) haptics.selection();
   }
 
   function openReed(fromWhisper: boolean) {
     if (!session) return;
-    const exerciseId =
+    const { sessionId } = session.session;
+    if (!sessionId) {
+      setErrorMessage('Reed needs a connection to talk.');
+      return;
+    }
+    const openExerciseId =
       fromWhisper && committedSet
         ? committedSet.exercise
         : (captureCard?.sessionExerciseId ?? restRuntime?.sessionExerciseId ?? liveCardioCard?.sessionExerciseId);
-    const row = session.timeline.find((row) => row.sessionExerciseId === exerciseId);
+    const row = session.timeline.find((row) => row.sessionExerciseId === openExerciseId);
+    const exerciseId = row?.serverExerciseId;
     beforeSwap.current =
       row && exerciseId ? { exerciseId, title: row.exerciseName, metrics: { ...metricValues } } : null;
     const setNumber =
@@ -596,7 +450,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
         : (activeSetEditor?.setNumber ?? captureCard?.currentSetNumber ?? restRuntime?.nextSetNumber);
     setAskContext({
       message: {
-        sessionId: session.session.sessionId,
+        sessionId,
         ...(exerciseId ? { exerciseId } : {}),
         ...(setNumber !== undefined ? { setIndex: setNumber - 1 } : {}),
       },
@@ -639,7 +493,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
               value={whisper ?? null}
               bottom={dockBottom + DOCK_ROW_HEIGHT + (page === 'exercise' ? WHISPER_ABOVE_ACTIONS : theme.spacing.xs)}
               left={theme.spacing.chromeGutter + (page === 'exercise' ? exerciseDockSize : reedSessionMetrics.dock) * 0.7}
-              allowed={!isReedOpen && !isPickerInteracting && !isWorking && page === 'exercise'}
+              allowed={!isReedOpen && !isPickerInteracting && page === 'exercise'}
               onOpen={() => openReed(true)}
             />
             <ReedSessionSheet
@@ -671,11 +525,8 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   const addExerciseSheet = (
     <AddExerciseSheet
       isOpen={isAddSheetOpen}
-      isWorking={isWorking || isTimelineMutationPending}
-      onAddBulk={handleAddExercisesBulk}
-      onAddSingle={handleAddExercise}
+      onAdd={handleAddExercises}
       onClose={closeAddSheet}
-      onToggleFavorite={handleToggleFavorite}
     />
   );
 
@@ -687,13 +538,11 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           contentTopInset={contentTopInset}
           errorMessage={errorMessage}
           exercises={null}
-          isWorking={isTimelineMutationPending}
           timeline={[]}
         />
       ),
       dock: (
         <SessionDock
-          disabled={isTimelineMutationPending}
           mascot={<SessionDockMascot hidden={false} mascot={sessionMascot} />}
           next={{ kind: 'add' }}
           onAdd={() => openOverlay({ kind: 'add' })}
@@ -739,8 +588,6 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
   const position = captureCard
     ? `${captureCard.exerciseName} · set ${captureCard.currentSetNumber}`
     : (restCard?.exerciseName ?? liveCardioCard?.exerciseName ?? null);
-  const lastSetAt = latestSetTime(session.timeline);
-  const discardsOnFinish = !liveCardioCard && (session.timeline.length === 0 || (session.session.fromPlan && lastSetAt === null));
 
   const renderWorkoutPage = (targetPage: WorkoutPage) =>
     targetPage === 'timeline' ? (
@@ -755,7 +602,6 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           onReorderTimeline: handleReorderTimeline,
           onRemoveExercise: handleRemoveExercise,
         }}
-        isWorking={isTimelineMutationPending}
         timeline={session.timeline}
       />
     ) : (
@@ -771,7 +617,6 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           errorMessage,
           isEditingSet: Boolean(activeSetEditor),
           isPickerInteracting,
-          isWorking,
           metricValues,
           onCaptureSwipeRight: handleCaptureSwipeRight,
           onSetOutcomeDetailsChange: setSetOutcomeDetails,
@@ -790,7 +635,6 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
           card: liveCardioCard,
           errorMessage,
           finishSummary: liveCardioFinishSummary,
-          isWorking,
           onAdjustMetric: handleAdjustLiveCardioMetric,
           onCancel: handleCancelLiveCardio,
           onFinish: handleFinishLiveCardio,
@@ -808,17 +652,21 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
         rest={{
           card: restCard,
           errorMessage,
-          isWorking: isWorking || isTimelineMutationPending,
           onAdjust: handleAdjustRest,
           onMoveOn: handleRestMoveOn,
           nextExerciseName: restCard ? session.timeline.find(row => row.sessionExerciseId === getNextTimelineExerciseId(session.timeline, restCard.sessionExerciseId))?.exerciseName ?? null : null,
           onPreset: handlePresetRest,
-          onSwipeLeft: handleRestSwipeLeft,
-          onSwipeRight: handleRestSwipeRight,
+          onSwipeLeft: handleEndRest,
+          onSwipeRight: handleEndRest,
           onToggleRunning: handleToggleRestRunning,
         }}
       />
     );
+
+  const saveTiming: SaveTiming = {
+    date: async startedAt => dispatch({ name: 'setSessionTiming', args: { startedAt } }),
+    duration: async durationSeconds => dispatch({ name: 'setSessionDuration', args: { durationSeconds } }),
+  };
 
   function handleStatusStripBack() {
     // Workout has a local landing level plus the active session level.
@@ -848,12 +696,11 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     children: renderWorkoutPage(page),
     dock: page === 'timeline' ? (
       <SessionDock
-        disabled={isTimelineMutationPending}
         mascot={mascot}
         next={nextAction}
         onAdd={() => openOverlay({ kind: 'add' })}
         onNext={() => {
-          if (nextAction.kind === 'start') void handleSelectExercise(nextAction.exerciseId);
+          if (nextAction.kind === 'start') handleSelectExercise(nextAction.exerciseId);
           else showPage('exercise');
         }}
         page="timeline"
@@ -865,29 +712,27 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
     overlays: (
       <>
         {addExerciseSheet}
-        <WorkoutTimingEditor editing={overlay?.kind === 'timing' ? overlay.edit : null} onClose={() => closeOverlay('timing')} timing={{ ...session.session }} />
+        <WorkoutTimingEditor editing={overlay?.kind === 'timing' ? overlay.edit : null} onClose={() => closeOverlay('timing')} save={saveTiming} timing={session.session} />
         <FinishSessionSheet
           sessionId={session.session.sessionId}
           discardsOnFinish={discardsOnFinish}
           exerciseCount={session.timeline.length}
           fromPlan={session.session.fromPlan}
-          isWorking={isWorking}
           lastSetAt={lastSetAt}
           loggedSeconds={loggedWorkSeconds(session.timeline.flatMap(row => row.sets))}
           manualDurationSeconds={session.session.manualDurationSeconds}
           onClose={() => closeOverlay('finish')}
-          onDiscard={() => void handleDiscardSession()}
-          onFinish={durationSeconds => void handleFinishSession(durationSeconds)}
+          onDiscard={handleDiscardSession}
+          onFinish={handleFinishSession}
           open={overlay?.kind === 'finish'}
           startedAt={session.session.startedAt}
         />
         <WorkoutSessionNotesSheet
-          sessionId={session.session.sessionId}
+          sessionId={String(session.session.startedAt)}
           initialNotes={session.session.userNotes ?? ''}
           isOpen={overlay?.kind === 'notes'}
-          isSaving={isSavingSessionNotes}
           onClose={() => closeOverlay('notes')}
-          onSave={(notes) => handleSaveSessionNotes(session.session.sessionId, notes)}
+          onSave={handleSaveSessionNotes}
         />
       </>
     ),
@@ -911,19 +756,18 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
             page,
             timeline: session.timeline,
             activeExerciseId: panelExerciseId,
-            onOpenExercise: exercise => { controls.close(); afterPanel(() => void handleSelectExercise(exercise.sessionExerciseId)); },
-            onOpenSet: (exercise, set) => { controls.close(); afterPanel(() => void handleOpenSet(exercise.sessionExerciseId, set)); },
+            onOpenExercise: exercise => { controls.close(); afterPanel(() => handleSelectExercise(exercise.sessionExerciseId)); },
+            onOpenSet: (exercise, set) => { controls.close(); afterPanel(() => handleOpenSet(exercise.sessionExerciseId, set)); },
           }}
           session={{
-            durationFallback: insightsStatus.durationLabel,
+            durationFallback: formatElapsedCompact(session.session.startedAt, Date.now()),
             discardsOnFinish,
             exerciseCount: session.timeline.length,
             insights: sessionInsights,
             insightsError: sessionInsightsError,
             insightsLoading: isSessionInsightsLoading,
-            isWorking,
             notes: session.session.userNotes ?? '',
-            timing: { ...session.session },
+            timing: session.session,
           }}
           actions={{
             onFinish: () => { controls.close(); afterPanel(() => openOverlay({ kind: 'finish' })); },
@@ -935,7 +779,7 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
         />
       ),
       position,
-      sets: insightsStatus.completedSetsLabel,
+      sets: `${completedSets} ${completedSets === 1 ? 'set' : 'sets'}`,
     },
   });
 }

@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { viewLiveWorkout } from '../domains/workout/live-workout';
 import schema from './schema';
 import type { OnboardingAnswers } from '../domains/profile/onboarding';
 
@@ -67,13 +68,19 @@ function catalog(name: string, equipment: string[]) {
   };
 }
 
+/** The running workout as the app shows it. */
+async function current(viewer: Pick<ReturnType<ReturnType<typeof convexTest>['withIdentity']>, 'query'>) {
+  const { workout } = await viewer.query(api.liveSessions.getCurrent, {});
+  return workout && viewLiveWorkout(workout);
+}
+
 test('home, consistency, live status, thread reads, quick actions, and timezone sync reject signed-out users', async () => {
   const t = convexTest(schema, modules);
   const calls = [
     () => t.query(api.home.getPulse, { now: 0 }),
     () => t.query(api.home.getTodayCards, { now: 0 }),
     () => t.query(api.trainingKnowledge.getConsistency, {}),
-    () => t.query(api.liveSessions.getActiveStatus, {}),
+    () => t.query(api.liveSessions.getCurrent, {}),
     () => t.query(api.reed.listQuickActions, {}),
     () => t.query(api.reed.listMessages, {}),
     () => t.query(api.reed.listMessagesPaginated, { paginationOpts: { cursor: null, numItems: 20 } }),
@@ -82,7 +89,7 @@ test('home, consistency, live status, thread reads, quick actions, and timezone 
   for (const call of calls) await expect(call()).rejects.toThrow(/Not authenticated/);
 });
 
-test('live status counts the owned selected exercise and hides an oversized or foreign count', async () => {
+test('the running workout counts the owned selected exercise and never opens a foreign one', async () => {
   const { t, viewer, profileId } = await owner();
   const otherProfileId = await t.run(ctx => ctx.db.insert('profiles', {
     authUserId: 'test|other',
@@ -151,31 +158,13 @@ test('live status counts the owned selected exercise and hides an oversized or f
     return { exerciseCatalogId, foreignExerciseId, selectedId, sessionId };
   });
 
-  expect((await viewer.query(api.liveSessions.getActiveStatus, {}))?.currentSetNumber).toBe(4);
-
-  await t.run(async ctx => {
-    for (let index = 0; index < 1998; index += 1) {
-      await ctx.db.insert('activityLogs', {
-        exerciseCatalogId: status.exerciseCatalogId,
-        loggedAt: index + 10,
-        metrics: { reps: 5 },
-        profileId,
-        recipeKey: 'standard_load',
-        sessionExerciseId: status.selectedId,
-        sessionId: status.sessionId,
-        setNumber: index + 4,
-        source: 'live_session',
-        warmup: false,
-      });
-    }
-  });
-  expect((await viewer.query(api.liveSessions.getActiveStatus, {}))?.currentSetNumber).toBeNull();
+  expect((await current(viewer))?.activeCard.capture?.currentSetNumber).toBe(4);
 
   await t.run(ctx => ctx.db.patch(status.sessionId, { activeSessionExerciseId: status.foreignExerciseId }));
-  expect((await viewer.query(api.liveSessions.getActiveStatus, {}))?.currentExerciseName).toBe('First');
+  expect((await current(viewer))?.activeCard.capture?.exerciseName).toBe('First');
 
   await t.run(ctx => ctx.db.patch(status.sessionId, { profileId: otherProfileId }));
-  expect(await viewer.query(api.liveSessions.getActiveStatus, {})).toBeNull();
+  expect(await current(viewer)).toBeNull();
 });
 
 test('message pages cap at 50, keep five images on the newest message, and hide foreign sessions', async () => {
@@ -417,21 +406,6 @@ test('journey rebuild bounds evidence and keeps the weekly target', async () => 
   expect((await bounded.t.query(internal.reedJourney.latestForProfile, { profileId: bounded.profileId }))?.renderedContext).toMatch(/Evidence limit reached/);
 });
 
-test('an equipment filter keeps the picker cursor when the page has no matches', async () => {
-  const { t, viewer } = await owner();
-  await t.run(async ctx => {
-    await ctx.db.insert('exerciseCatalog', catalog('Bench press', ['dumbbell']));
-    await ctx.db.insert('exerciseCatalog', catalog('Incline press', ['dumbbell']));
-  });
-  const page = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    equipment: ['cable'],
-    paginationOpts: { cursor: null, numItems: 1 },
-  });
-  expect(page.page).toEqual([]);
-  expect(page.isDone).toBe(false);
-  expect(page.continueCursor).toBeTruthy();
-});
-
 test('catalog artwork reaches the picker and owned live/past sessions; absent or deleted storage stays nullable', async () => {
   const { t, profileId, viewer } = await owner();
   const { exerciseCatalogId, emptyId, storageId, url, sessionId } = await t.run(async ctx => {
@@ -444,10 +418,10 @@ test('catalog artwork reaches the picker and owned live/past sessions; absent or
     }
     return { exerciseCatalogId, emptyId, storageId, url: await ctx.storage.getUrl(storageId), sessionId };
   });
-  const picker = await viewer.query(api.exerciseCatalog.searchForPicker, { paginationOpts: { cursor: null, numItems: 10 } });
-  expect(picker.page.find(row => row._id === exerciseCatalogId)?.imageUrl).toBe(url);
-  expect(picker.page.find(row => row._id === emptyId)?.imageUrl).toBeNull();
-  const live = await viewer.query(api.liveSessions.getCurrent, {});
+  const picker = await viewer.query(api.exerciseCatalog.listForPicker, {});
+  expect(picker.find(row => row._id === exerciseCatalogId)?.imageUrl).toBe(url);
+  expect(picker.find(row => row._id === emptyId)?.imageUrl).toBeNull();
+  const live = await current(viewer);
   expect(live?.timeline.map(row => row.imageUrl)).toEqual([url, null, url]);
   expect(live?.activeCard.capture?.imageUrl).toBe(url);
   await t.run(ctx => ctx.db.patch(sessionId, { status: 'ended', endedAt: 2 }));
@@ -467,7 +441,7 @@ test('new set defaults carry bench angle but never a failed attempt or partial r
     const sessionExerciseId = await ctx.db.insert('liveSessionExercises', { sessionId, profileId, exerciseCatalogId, exerciseName: 'Incline curl', exerciseClass: 'strength', position: 0, addedAt: 1, recipeKey: 'standard_load', modifierCapabilities: { setup: ['inclineAngle'], setOutcome: ['rangeOfMotion', 'failure'] } });
     await ctx.db.insert('activityLogs', { profileId, sessionId, sessionExerciseId, exerciseCatalogId, recipeKey: 'standard_load', source: 'live_session', loggedAt: 2, setNumber: 1, warmup: false, metrics: { load: 10, reps: 8, rpe: 10 }, setOutcomeDetails: { inclineAngleDegrees: 45, rangeOfMotion: 'bottom_partial', failedReps: 1 } });
   });
-  const session = await viewer.query(api.liveSessions.getCurrent, {});
+  const session = await current(viewer);
   expect(session?.activeCard.capture?.initialSetOutcomeDetails).toEqual({ inclineAngleDegrees: 45 });
   expect(session?.timeline[0].sets[0].setOutcomeDetails).toEqual({ inclineAngleDegrees: 45, rangeOfMotion: 'bottom_partial', failedReps: 1 });
   expect(session?.timeline[0].mainMuscleGroups).toEqual(['chest']);

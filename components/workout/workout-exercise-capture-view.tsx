@@ -39,7 +39,6 @@ type CaptureViewState = {
   errorMessage: string | null;
   isEditingSet: boolean;
   isPickerInteracting: boolean;
-  isWorking: boolean;
   activeSide: "left" | "right";
   metricValues: MetricValues;
   onCaptureSwipeRight: (afterSet?: 'rest' | 'nextExercise') => void;
@@ -68,7 +67,6 @@ export function WorkoutExerciseCaptureView({
     errorMessage,
     isEditingSet,
     isPickerInteracting,
-    isWorking,
     activeSide,
     metricValues,
     onCaptureSwipeRight,
@@ -142,7 +140,7 @@ export function WorkoutExerciseCaptureView({
 
   return (
     <WorkoutSwipeCard
-      disabled={isWorking || isPickerInteracting}
+      disabled={isPickerInteracting}
       hint={isEditingSet ? "Swipe right to save set" : "Swipe right to log set"}
       leftIcon="remove"
       leftLabel="Stay here"
@@ -157,7 +155,7 @@ export function WorkoutExerciseCaptureView({
             <HapticPressable
               accessibilityRole="button"
               accessibilityLabel={isEditingSet ? "Save set" : afterSet === 'nextExercise' ? "Log set and finish this exercise" : "Log set"}
-              disabled={isWorking || isPickerInteracting}
+              disabled={isPickerInteracting}
               hitSlop={theme.spacing.sm}
               onPress={() => onCaptureSwipeRight(afterSet)}
             >
@@ -166,7 +164,7 @@ export function WorkoutExerciseCaptureView({
               </ReedText>
             </HapticPressable>
             {showThen ? (
-              <AfterSetControl disabled={isWorking} onChange={next => setMoveOn(next === "nextExercise")} value={afterSet} />
+              <AfterSetControl onChange={next => setMoveOn(next === "nextExercise")} value={afterSet} />
             ) : null}
           </View>
         )
@@ -194,7 +192,6 @@ export function WorkoutExerciseCaptureView({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Technique"
-              disabled={isWorking}
               onPress={() => setShowModifierControls((current) => !current)}
               style={({ pressed }) => [
                 styles.warmupChip,
@@ -235,7 +232,6 @@ export function WorkoutExerciseCaptureView({
             accessibilityRole="switch"
             accessibilityState={{ checked: warmup }}
             hapticValue={warmup}
-            disabled={isWorking}
             onPress={onWarmupToggle}
             style={({ pressed }) => [
               styles.warmupChip,
@@ -260,7 +256,7 @@ export function WorkoutExerciseCaptureView({
           {supportsFailure && !showModifierControls ? (
             <FailedRepToggle
               details={setOutcomeDetails}
-              disabled={isWorking || isPickerInteracting}
+              disabled={isPickerInteracting}
               onChange={onSetOutcomeDetailsChange}
             />
           ) : null}
@@ -288,13 +284,7 @@ export function WorkoutExerciseCaptureView({
               <SegmentedControl<"left" | "right">
                 compact
                 haptic
-                disabled={isWorking}
-                onChange={(nextSide) => {
-                  if (isWorking) {
-                    return;
-                  }
-                  onSetActiveSide(nextSide);
-                }}
+                onChange={onSetActiveSide}
                 options={[
                   { label: "Left", value: "left" },
                   { label: "Right", value: "right" },
@@ -360,7 +350,6 @@ export function WorkoutExerciseCaptureView({
           <SetOptions
             capabilities={captureCard.modifierCapabilities}
             details={setOutcomeDetails}
-            disabled={isWorking}
             onChange={onSetOutcomeDetailsChange}
           />
         </Animated.View>

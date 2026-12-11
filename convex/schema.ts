@@ -136,9 +136,12 @@ export default defineSchema({
     defaultSummaryFormat: v.optional(v.string()),
     searchText: v.string(),
     notes: v.optional(v.string()),
+    // Whose exercise it is, when someone made their own; the rest are everyone's.
+    ownerId: v.optional(v.id('profiles')),
     updatedAt: v.number(),
   })
     .index('by_exercise_id', ['exerciseId'])
+    .index('by_owner_id', ['ownerId'])
     .index('by_supported_in_live_session', ['isSupportedInLiveSession'])
     .index('by_supported_in_live_session_and_name', ['isSupportedInLiveSession', 'name'])
     .index('by_canonical_family', ['canonicalFamily'])
@@ -211,11 +214,16 @@ export default defineSchema({
     modifierCapabilities: v.optional(exerciseModifierCapabilitiesValidator),
     setupModifiers: v.optional(exerciseSetupModifiersValidator),
     targetDefaults: v.optional(v.array(targetSetValidator)),
+    // The id the phone gave it, when a phone added it.
+    clientId: v.optional(v.string()),
   })
+    .index('by_profile_id_and_client_id', ['profileId', 'clientId'])
     .index('by_session_id_and_position', ['sessionId', 'position'])
     .index('by_profile_id_and_added_at', ['profileId', 'addedAt']),
   activityLogs: defineTable({
     reedWhisper: v.optional(sessionWhisperValidator),
+    // The id the phone gave it, when a phone logged it.
+    clientId: v.optional(v.string()),
     derivedBodyweightKg: v.optional(v.number()),
     derivedEffectiveLoadKg: v.optional(v.number()),
     exerciseCatalogId: v.id('exerciseCatalog'),
@@ -231,11 +239,19 @@ export default defineSchema({
     source: v.union(v.literal('live_session'), v.literal('quick_log')),
     warmup: v.boolean(),
   })
+    .index('by_profile_id_and_client_id', ['profileId', 'clientId'])
     .index('by_session_id_and_set_number', ['sessionId', 'setNumber'])
     .index('by_session_exercise_id_and_set_number', ['sessionExerciseId', 'setNumber'])
     .index('by_profile_id_and_logged_at', ['profileId', 'loggedAt'])
     .index('by_profile_id_and_exercise_catalog_id_and_logged_at', ['profileId', 'exerciseCatalogId', 'loggedAt'])
     .index('by_profile_id_and_source_and_logged_at', ['profileId', 'source', 'loggedAt']),
+  // How far each phone's workout changes have been applied (`workout/sync.ts`).
+  workoutDevices: defineTable({
+    profileId: v.id('profiles'),
+    deviceId: v.string(),
+    lastSeq: v.number(),
+    updatedAt: v.number(),
+  }).index('by_profile_id_and_device_id', ['profileId', 'deviceId']),
   reedThreads: defineTable({
     profileId: v.id('profiles'),
     status: v.union(v.literal('active'), v.literal('archived')),

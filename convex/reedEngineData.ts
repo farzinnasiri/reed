@@ -8,6 +8,7 @@ import { resolveReedTimeRange, type ResolvedReedTimeRange } from './reedContextT
 import {
   bodyweightTrendContext,
   exercisePerformanceHistoryContext,
+  canUseExercise,
   findExercise,
   summarizeLogForCoaching,
   summarizeTrainingWindowContext,
@@ -94,7 +95,7 @@ export const runDataTool = internalQuery({
       case 'analyze':
         return await analyze(ctx, profileId, timeZone, now, request.metric, request.range, request.exercise);
       case 'searchExercises':
-        return await searchExercises(ctx, request.query, request.limit);
+        return await searchExercises(ctx, profileId, request.query, request.limit);
     }
   },
 });
@@ -301,13 +302,13 @@ function numberOrNull(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-async function searchExercises(ctx: QueryCtx, query: string, limit: number) {
+async function searchExercises(ctx: QueryCtx, profileId: Id<'profiles'>, query: string, limit: number) {
   const text = query.trim().toLowerCase();
   if (!text) return { exercises: [] };
-  const rows = await ctx.db
+  const rows = (await ctx.db
     .query('exerciseCatalog')
     .withSearchIndex('search_text', q => q.search('searchText', text).eq('isSupportedInLiveSession', true))
-    .take(Math.max(1, Math.min(20, Math.floor(limit))));
+    .take(Math.max(1, Math.min(20, Math.floor(limit))))).filter(row => canUseExercise(row, profileId));
   return { exercises: rows.map(row => ({ exerciseCatalogId: row._id, name: row.name, muscles: row.mainMuscleGroups, equipment: row.equipment, cardio: row.isCardio || undefined })) };
 }
 

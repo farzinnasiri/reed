@@ -41,7 +41,6 @@ type ExercisePageProps = {
     errorMessage: string | null;
     isEditingSet: boolean;
     isPickerInteracting: boolean;
-    isWorking: boolean;
     metricValues: MetricValues;
     onCaptureSwipeRight: (afterSet?: 'rest' | 'nextExercise') => void;
     onPickerInteractionEnd: () => void;
@@ -56,7 +55,6 @@ type ExercisePageProps = {
     card: LiveCardioCard | null;
     errorMessage: string | null;
     finishSummary: LiveCardioFinishSummary | null;
-    isWorking: boolean;
     onAdjustMetric: (key: string, delta: number) => void;
     onCancel: () => void;
     onFinish: (elapsedSeconds: number) => void;
@@ -67,7 +65,6 @@ type ExercisePageProps = {
   rest: {
     card: RestCard | null;
     errorMessage: string | null;
-    isWorking: boolean;
     onAdjust: (deltaSeconds: number) => void;
     onMoveOn: () => void;
     nextExerciseName: string | null;
@@ -165,12 +162,7 @@ export function ExercisePage({
         <View style={styles.exerciseTopRow}>
           {imageUrl ? (
             <Pressable
-              disabled={
-                capture.isPickerInteracting ||
-                capture.isWorking ||
-                liveCardio.isWorking ||
-                rest.isWorking
-              }
+              disabled={capture.isPickerInteracting}
               accessibilityRole="button"
               accessibilityLabel={`View ${title} exercise guide`}
               onPress={() => setArtworkOpen(true)}
@@ -237,7 +229,6 @@ export function ExercisePage({
               captureCard={capture.card}
               errorMessage={liveCardio.errorMessage}
               isEditingSet={capture.isEditingSet}
-              isWorking={liveCardio.isWorking}
               liveCardioCard={liveCardio.card}
               liveCardioFinishSummary={liveCardio.finishSummary}
               onAdjustLiveCardioMetric={liveCardio.onAdjustMetric}
@@ -264,7 +255,6 @@ export function ExercisePage({
           ) : rest.card ? (
             <WorkoutExerciseRestView
               errorMessage={rest.errorMessage}
-              isWorking={rest.isWorking}
               onAdjustRest={rest.onAdjust}
               onMoveOn={rest.onMoveOn}
               nextExerciseName={rest.nextExerciseName}

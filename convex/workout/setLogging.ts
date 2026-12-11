@@ -1,7 +1,7 @@
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { isBodyweightLoadRecipeKey } from '../../domains/workout/bodyweight-load-factors';
-import { roundMetric, summarizeMetrics, validateRecipeMetrics } from '../../domains/workout/recipes';
+import { roundMetric, validateRecipeMetrics } from '../../domains/workout/recipes';
 
 type SessionExerciseWithRecipe = Doc<'liveSessionExercises'> & {
   recipeKey: NonNullable<Doc<'liveSessionExercises'>['recipeKey']>;
@@ -23,13 +23,6 @@ export function normalizeSetMetrics(
   metrics: Record<string, number>,
 ) {
   return validateRecipeMetrics(recipeKey, metrics);
-}
-
-export function summarizeSetMetrics(
-  recipeKey: SessionExerciseWithRecipe['recipeKey'],
-  metrics: Record<string, number>,
-) {
-  return summarizeMetrics(recipeKey, metrics);
 }
 
 export function normalizeSetOutcomeDetails(
@@ -68,6 +61,7 @@ export function normalizeSetOutcomeDetails(
 export async function insertLiveSessionSetActivity(
   ctx: MutationCtx,
   args: {
+    clientId?: string;
     loggedAt: number;
     metrics: Record<string, number>;
     profileId: Id<'profiles'>;
@@ -88,6 +82,7 @@ export async function insertLiveSessionSetActivity(
 
   const activityLogId = await ctx.db.insert('activityLogs', {
     ...derivedLoadFields,
+    clientId: args.clientId,
     exerciseCatalogId: args.sessionExercise.exerciseCatalogId,
     loggedAt: args.loggedAt,
     metrics: args.metrics,

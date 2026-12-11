@@ -296,11 +296,11 @@ function mapAnatomyToFocus(values: string[]) {
   for (const value of values) {
     if (includesAny(value, ['ab', 'core', 'oblique', 'quadratus'])) focus.add('abs-core');
     if (includesAny(value, ['pec', 'chest'])) focus.add('chest');
-    if (includesAny(value, ['lat', 'back', 'trap', 'rhomboid', 'teres'])) focus.add('back');
+    if (includesAny(value, ['lat', 'back', 'trap', 'rhomboid', 'teres', 'erector'])) focus.add('back');
     if (includesAny(value, ['delt', 'shoulder', 'rotator cuff'])) focus.add('shoulders');
     if (includesAny(value, ['bicep', 'tricep', 'brachialis', 'forearm'])) focus.add('arms');
     if (includesAny(value, ['grip'])) focus.add('grip');
-    if (includesAny(value, ['quad', 'hamstring', 'calf', 'adductor', 'gastrocnemius', 'soleus', 'glute'])) focus.add('legs');
+    if (includesAny(value, ['quad', 'hamstring', 'calf', 'calves', 'adductor', 'gastrocnemius', 'soleus', 'glute'])) focus.add('legs');
   }
 
   return Array.from(focus);
@@ -315,7 +315,7 @@ function mapAnatomyToTarget(values: string[], text: string[]) {
     if (includesAny(value, ['core'])) targets.add('core-stability');
     if (includesAny(value, ['pec', 'chest'])) targets.add('chest');
     if (includesAny(value, ['lat', 'teres'])) targets.add('lats');
-    if (includesAny(value, ['mid back', 'rhomboid'])) targets.add('upper-back');
+    if (includesAny(value, ['mid back', 'upper back', 'rhomboid'])) targets.add('upper-back');
     if (includesAny(value, ['lower back', 'spinal erector', 'erector'])) targets.add('lower-back');
     if (includesAny(value, ['trap'])) targets.add('traps');
     if (includesAny(value, ['front delt'])) targets.add('front-delts');
@@ -326,7 +326,7 @@ function mapAnatomyToTarget(values: string[], text: string[]) {
     if (includesAny(value, ['forearm', 'wrist', 'grip'])) targets.add('forearms-wrists');
     if (includesAny(value, ['quad'])) targets.add('quads');
     if (includesAny(value, ['hamstring'])) targets.add('hamstrings');
-    if (includesAny(value, ['calf', 'gastrocnemius', 'soleus'])) targets.add('calves');
+    if (includesAny(value, ['calf', 'calves', 'gastrocnemius', 'soleus'])) targets.add('calves');
     if (includesAny(value, ['adductor'])) targets.add('adductors');
     if (includesAny(value, ['glute'])) targets.add('glutes');
     if (includesAny(value, ['neck'])) targets.add('neck');

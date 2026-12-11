@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { useReedTheme } from '@/design/provider';
 import { syncWorkoutActivity, workoutActivityFaces } from './sync';
-import { workoutActivityProps, type CurrentWorkout } from './workout-activity';
+import type { LiveWorkoutView } from '@/domains/workout/live-workout';
+import { workoutActivityProps } from './workout-activity';
 
 /**
  * Keeps the workout Live Activity in step with the live session. Mounted once, beside the rest alerts
  * in WorkoutSessionRuntimeProvider, so it outlives the workout screen.
  */
-export function useWorkoutLiveActivity(session: CurrentWorkout | null | undefined) {
+export function useWorkoutLiveActivity(session: LiveWorkoutView | null | undefined) {
   const { theme } = useReedTheme();
   const accent = String(theme.colors.accent);
   const accentInk = String(theme.colors.accentInk);

@@ -115,7 +115,10 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - The metric wheel moves in steps, but a typed value can sit between two (22 kg on a 2.5 kg wheel): show and keep the real value, not the wheel's nearest.
 - A workout can be deleted while one of its screens is open (discard): a live query about it returns null rather than throwing, or the screen crashes.
 - Personal records need a strict value improvement; timestamps only break ties for evidence.
-- Convex allows one `paginate()` per function: pickers return the cursor and the client keeps requesting until the visible list fills. Full-text search returns candidates; the picker requires every token to match. Deployed Convex prefix-matches only the final search term (`convex-test` matches all).
+- Logging works without signal. Every change to a running workout goes through `dispatch` (`components/workout/workout-session-runtime.tsx`), never `useMutation`: `WorkoutOutbox` applies it on the phone (`applyWorkoutOp`), keeps it on disk and sends it in order with `sync`, which the server applies once (`convex/workout/sync.ts`). The reducer and the mutation in `convex/workout/live.ts` must do the same thing; a new change needs both plus a line in `convex/workout-sync.test.ts`. A row the phone made is known by `clientId` (`local-…`) everywhere until it syncs, so `session.sessionId` can be null and a timeline id may not be a row id: use `serverExerciseId` for queries.
+- The exercise picker is local: `ExerciseCatalogProvider` keeps the shared list on the phone (a day old at most) and `searchExercises` (`domains/workout/exercise-search.ts`) searches it. Raise the number in its storage key when the shape of an exercise changes.
+- `exerciseCatalog` rows with `ownerId` are one person's own. Anything that reads the catalog for a person filters with `canUseExercise`.
+- Convex allows one `paginate()` per function. Deployed Convex prefix-matches only the final full-text search term (`convex-test` matches all).
 - Catalog images use the original Storage asset with its white canvas; don't strip backgrounds. Session projections resolve URLs through catalog reads.
 - Hevy imports group sessions by shared start/end time; an exercise can appear twice in one session. Keep missing measurements absent.
 - `getRecordHighlights` looks back five years; journey snapshot records use 365 days from profile creation.
@@ -137,6 +140,7 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - Clerk sign-in can succeed while Convex stays unauthenticated unless the instance has a `convex` JWT template and `CLERK_JWT_ISSUER_DOMAIN` matches. Wait for `useConvexAuth().isAuthenticated` before profile mutations.
 - `@clerk/expo` v4's `useSSO` activates the session itself; don't copy examples that call `setActive`. Web uses `signIn.sso` with full-page redirects (mobile browsers block the popup).
 - Login persistence is `session_settings` (30-day inactivity, rolling); `session.lifetime` is the 60-second token. Existing sessions keep their old expiry.
+- Convex signs out for a moment whenever `fetchAccessToken` changes identity, and drops every query result. `lib/convex-clerk-auth.ts` keeps it stable and waits for a token instead of returning null; `useViewerSession` keeps the app mounted while offline. Don't go back to `convex/react-clerk`: unlocking the phone would rebuild the app and lose the rest timer.
 - Six old dev profiles hold legacy auth ids with no Clerk user; preserve their data.
 
 ### AI engine

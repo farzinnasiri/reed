@@ -259,6 +259,11 @@ export function normalizeExerciseName(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+/** Everyone's exercises, and the ones this person made. */
+export function canUseExercise(row: Doc<'exerciseCatalog'>, profileId: Id<'profiles'> | undefined) {
+  return row.ownerId === undefined || row.ownerId === profileId;
+}
+
 /**
  * The exercise a name refers to. Full-text search only returns candidates (its first hit for
  * "Pull-Up" is "Explosive Pull-Up"), so they are ranked here: an exact name, an exact alias, the
@@ -280,6 +285,7 @@ export async function findExercise(ctx: QueryCtx, query: string, profileId?: Id<
     .withIndex('by_supported_in_live_session_and_name', q => q.eq('isSupportedInLiveSession', true).eq('name', name))
     .first()));
   const candidates = [...direct.filter((row): row is Doc<'exerciseCatalog'> => row !== null), ...searchResults]
+    .filter(row => canUseExercise(row, profileId))
     .filter((row, index, rows) => rows.findIndex(other => other._id === row._id) === index);
 
   const lower = trimmed.toLowerCase();
@@ -311,10 +317,10 @@ export async function findExercise(ctx: QueryCtx, query: string, profileId?: Id<
   if (startsWith) return startsWith;
   if (relevant[0]) return relevant[0];
 
-  const supported = await ctx.db
+  const supported = (await ctx.db
     .query('exerciseCatalog')
     .withIndex('by_supported_in_live_session', q => q.eq('isSupportedInLiveSession', true))
-    .take(200);
+    .take(200)).filter(row => canUseExercise(row, profileId));
   // No candidate has every word (often a spelling without spaces, "pullup", or an alias search
   // doesn't index): same letters first, then the shortest name containing them.
   const letters = (name: string) => normalizeExerciseName(name).replace(/ /g, '');

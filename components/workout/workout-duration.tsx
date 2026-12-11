@@ -1,9 +1,6 @@
 import * as haptics from '@/design/haptics';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { useMutation } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import type { Id } from '@/convex/_generated/dataModel';
 import {
   MAX_WORKOUT_DURATION_SECONDS,
   sessionDurationSeconds,
@@ -22,11 +19,15 @@ import { formatCompactDuration } from './session-time-format';
 import { useCompactElapsedLabel } from './use-compact-elapsed-label';
 
 export type WorkoutTiming = {
-  sessionId: Id<'liveSessions'>;
   startedAt: number;
   recordedStartedAt?: number;
   endedAt?: number;
   manualDurationSeconds?: number;
+};
+export type SaveTiming = {
+  date: (startedAt: number) => Promise<unknown>;
+  /** Null goes back to the clock. */
+  duration: (seconds: number | null) => Promise<unknown>;
 };
 type TimingPart = 'date' | 'duration';
 export type TimingEdit = { part: TimingPart; openedAt: number };
@@ -35,9 +36,11 @@ export type TimingEdit = { part: TimingPart; openedAt: number };
 export function WorkoutTimingRows({
   timing,
   fallback,
+  save,
 }: {
   timing: WorkoutTiming;
   fallback: string;
+  save: SaveTiming;
 }) {
   const [editing, setEditing] = useState<TimingEdit | null>(null);
   const live = useCompactElapsedLabel(
@@ -66,7 +69,7 @@ export function WorkoutTimingRows({
         accessibilityLabel={`Edit workout duration, ${duration}`}
         onPress={() => setEditing({ part: 'duration', openedAt: Date.now() })}
       />
-      <WorkoutTimingEditor timing={timing} editing={editing} onClose={() => setEditing(null)} />
+      <WorkoutTimingEditor timing={timing} save={save} editing={editing} onClose={() => setEditing(null)} />
     </View>
   );
 }
@@ -125,10 +128,12 @@ function formatStart(timestamp: number) {
 /** One sheet per part, so each opens at the size its own content needs. */
 export function WorkoutTimingEditor({
   timing,
+  save,
   editing,
   onClose,
 }: {
   timing: WorkoutTiming;
+  save: SaveTiming;
   editing: TimingEdit | null;
   onClose: () => void;
 }) {
@@ -136,11 +141,13 @@ export function WorkoutTimingEditor({
     <>
       <WorkoutDateEditor
         timing={timing}
+        save={save.date}
         openedAt={editing?.part === 'date' ? editing.openedAt : null}
         onClose={onClose}
       />
       <WorkoutDurationEditor
         timing={timing}
+        save={save.duration}
         openedAt={editing?.part === 'duration' ? editing.openedAt : null}
         onClose={onClose}
       />
@@ -150,15 +157,16 @@ export function WorkoutTimingEditor({
 
 function WorkoutDateEditor({
   timing,
+  save,
   openedAt,
   onClose,
 }: {
   timing: WorkoutTiming;
+  save: SaveTiming['date'];
   openedAt: number | null;
   onClose: () => void;
 }) {
   const { theme } = useReedTheme();
-  const save = useMutation(api.liveSessions.setSessionTiming);
   const operation = useUserOperation(
     'workout.date',
     'Could not save the workout date. Try again.',
@@ -175,7 +183,7 @@ function WorkoutDateEditor({
   const inFuture = startedAt > (openedAt ?? 0);
   async function commit() {
     const result = await operation.run(() =>
-      save({ sessionId: timing.sessionId, startedAt }),
+      save(startedAt),
     );
     if (result.status === 'success') {
       haptics.saved();
@@ -212,15 +220,16 @@ function WorkoutDateEditor({
 
 function WorkoutDurationEditor({
   timing,
+  save,
   openedAt,
   onClose,
 }: {
   timing: WorkoutTiming;
+  save: SaveTiming['duration'];
   openedAt: number | null;
   onClose: () => void;
 }) {
   const { theme } = useReedTheme();
-  const save = useMutation(api.liveSessions.setSessionDuration);
   const operation = useUserOperation(
     'workout.duration',
     'Could not save workout duration. Try again.',
@@ -263,7 +272,7 @@ function WorkoutDurationEditor({
   }
   async function commit(value: number | null) {
     const result = await operation.run(() =>
-      save({ sessionId: timing.sessionId, durationSeconds: value }),
+      save(value),
     );
     if (result.status === 'success') {
       haptics.saved();

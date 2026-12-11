@@ -4,7 +4,8 @@ import { createContext, useContext } from 'react';
 export type ActiveWorkout = {
   currentExerciseName: string | null;
   currentSetNumber: number | null;
-  sessionId: string;
+  /** Null until the backend has it. */
+  sessionId: string | null;
   startedAt: number;
   manualDurationSeconds?: number;
 };

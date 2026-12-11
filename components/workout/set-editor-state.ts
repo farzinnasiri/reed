@@ -5,6 +5,8 @@ type SetEditorState = {
   captureKey: string | null;
   draft: SetDraft;
   drafts: Record<string, SetDraft>;
+  /** What the draft started from; still the same object while the values are untouched. */
+  seed: MetricValues;
   editing: { target: EditingSet; draft: SetDraft } | null;
 };
 type SetEditorAction =
@@ -19,19 +21,36 @@ export function captureIdentity(card: CaptureCard | null) {
 }
 
 export function initialSetEditor(card: CaptureCard | null): SetEditorState {
+  const seed = card?.initialMetrics ?? {};
   return {
     captureKey: captureIdentity(card),
-    draft: { metrics: card?.initialMetrics ?? {}, outcome: card?.initialSetOutcomeDetails ?? {}, warmup: false },
+    draft: { metrics: seed, outcome: card?.initialSetOutcomeDetails ?? {}, warmup: false },
     drafts: {},
     editing: null,
+    seed,
   };
+}
+
+/** Whether the editor has to catch up: another set is open, or the numbers this one starts from arrived late. */
+export function setEditorIsBehind(state: SetEditorState, card: CaptureCard | null) {
+  return state.captureKey !== captureIdentity(card) || !sameMetrics(state.seed, card?.initialMetrics ?? {});
+}
+
+function sameMetrics(left: MetricValues, right: MetricValues) {
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => left[key] === right[key]);
 }
 
 export function reduceSetEditor(state: SetEditorState, action: SetEditorAction): SetEditorState {
   switch (action.type) {
     case 'capture': {
-      if (state.captureKey === captureIdentity(action.card)) return state;
       const next = initialSetEditor(action.card);
+      if (state.captureKey === next.captureKey) {
+        // Values already dialled in stay.
+        return state.draft.metrics === state.seed
+          ? { ...state, draft: { ...state.draft, metrics: next.seed }, seed: next.seed }
+          : { ...state, seed: next.seed };
+      }
       const drafts = action.card
         ? { ...state.drafts, ...(state.captureKey ? { [state.captureKey]: state.draft } : {}) }
         : {};

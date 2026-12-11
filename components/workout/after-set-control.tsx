@@ -19,11 +19,10 @@ export function useAfterSetTone(value: AfterSet) {
     : { ink: theme.colors.dataWarm, fill: withColorAlpha(String(theme.colors.dataWarm), 0.18) };
 }
 
-function Segment({ value, selected, label, disabled, onPress }: {
+function Segment({ value, selected, label, onPress }: {
   value: AfterSet;
   selected: boolean;
   label: string;
-  disabled: boolean;
   onPress: () => void;
 }) {
   const { theme } = useReedTheme();
@@ -33,8 +32,7 @@ function Segment({ value, selected, label, disabled, onPress }: {
       feedback={false}
       accessibilityRole="radio"
       accessibilityLabel={label}
-      accessibilityState={{ checked: selected, disabled }}
-      disabled={disabled}
+      accessibilityState={{ checked: selected }}
       onPress={() => { if (!selected) { selection(); onPress(); } }}
       style={styles.segment}
     >
@@ -43,9 +41,8 @@ function Segment({ value, selected, label, disabled, onPress }: {
   );
 }
 
-export function AfterSetControl({ value, disabled, onChange }: {
+export function AfterSetControl({ value, onChange }: {
   value: AfterSet;
-  disabled: boolean;
   onChange: (next: AfterSet) => void;
 }) {
   const { theme } = useReedTheme();
@@ -75,8 +72,8 @@ export function AfterSetControl({ value, disabled, onChange }: {
       style={[styles.track, { backgroundColor: theme.colors.canvas }]}
     >
       <Animated.View style={[styles.indicator, { pointerEvents: "none" }, indicator]} />
-      <Segment value="rest" selected={value === "rest"} label="Next set" disabled={disabled} onPress={() => onChange("rest")} />
-      <Segment value="nextExercise" selected={value === "nextExercise"} label="Finish" disabled={disabled} onPress={() => onChange("nextExercise")} />
+      <Segment value="rest" selected={value === "rest"} label="Next set" onPress={() => onChange("rest")} />
+      <Segment value="nextExercise" selected={value === "nextExercise"} label="Finish" onPress={() => onChange("nextExercise")} />
     </View>
   );
 }

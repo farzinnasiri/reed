@@ -323,27 +323,6 @@ export function buildLiveSessionInsights(args: {
   };
 }
 
-export function buildLiveSessionStatusStrip(args: {
-  logs: SessionInsightsLog[];
-  now: number;
-  sessionExercises: SessionInsightsExercise[];
-  sessionStartedAt: number;
-  durationMs?: number;
-}) {
-  const enrichedSets = buildEnrichedSets(args.logs, args.sessionExercises);
-  const measurableCounts = countModalities(enrichedSets);
-  return buildStatusStrip({
-    cardioDurationSeconds: Math.round(sum(enrichedSets.filter(entry => entry.modality === 'cardio').map(entry => getCardioDurationSeconds(entry.log.recipeKey, entry.log.metrics)))),
-    cardioFloors: Math.round(sum(enrichedSets.filter(entry => entry.modality === 'cardio').map(entry => entry.floors))),
-    completedSets: enrichedSets.length,
-    durationLabel: formatSessionDurationLabel(args.durationMs ?? (args.now - args.sessionStartedAt)),
-    measurableCounts,
-    totalDistanceKm: roundMetric(sum(enrichedSets.map(entry => entry.distanceKm))),
-    totalHoldSeconds: Math.round(sum(enrichedSets.map(entry => entry.holdSeconds))),
-    totalLoadKg: roundMetric(sum(enrichedSets.map(entry => entry.loadKg))),
-  });
-}
-
 function buildEnrichedSets(logs: SessionInsightsLog[], sessionExercises: SessionInsightsExercise[]) {
   const exerciseById = new Map(
     sessionExercises.map(sessionExercise => [sessionExercise.sessionExerciseId, sessionExercise]),

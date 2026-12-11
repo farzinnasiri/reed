@@ -12,7 +12,7 @@ A machine is explicit when a stored field is a closed set of statuses. It is imp
 
 ## 1. Live session
 
-Stored on `liveSessions`. One active session per profile is the invariant `getActiveSession` enforces with `.unique()` after every create path reads that index (`convex/workout/sessions.ts`, `convex/plannedSessions.ts`). Two creates of the same profile conflict and retry.
+Stored on `liveSessions`. One active session per profile is the invariant `getActiveSession` enforces with `.unique()` after every create path reads that index (`convex/workout/rows.ts`, `convex/plannedSessions.ts`). Two creates of the same profile conflict and retry.
 
 | Status | Meaning | Required companions |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Stored on `liveSessions`. One active session per profile is the invariant `getAc
 
 | From | To | Guard | Where |
 | --- | --- | --- | --- |
-| — | `active` | No active row for this profile | `start`, `getOrCreateActiveSession`, `repeatSession`, `startPlannedSession` |
+| — | `active` | No active row for this profile | `getOrCreateActiveSession`, `repeatSession`, `startPlannedSession` |
 | `active` | `ended` | At least one exercise, and a planned session has at least one log. A running live-cardio clock is written as that log first | `finishSession` |
 | `active` | deleted | No exercises, or a planned session with no log and no running live cardio | `finishSession` empty branch |
 | `active` | deleted | Asked for and confirmed, sets included. A plan it came from returns to `ready` | `discardSession` |
@@ -39,7 +39,9 @@ Rest and live cardio are mutually exclusive because the column holds one value. 
 
 An ended session stays correctable: `updateSet`, `deleteSet` and `addSetToEndedSession` change its sets without moving when it happened or reopening it.
 
-The exercise card (`idle | capture | rest | logged | live_tracking`) is derived in `buildCurrentLiveSessionState`. It is not stored. A live-cardio row wins over rest, which wins over capture.
+The phone is ahead of the backend while a workout runs. Its changes wait in an outbox on disk and reach the backend in order, each with the device, its place in line and when it was made; `workoutDevices.lastSeq` is the last one applied, so one sent twice counts once. What the screen shows is the backend's row plus the changes not yet applied. Transitions are dated when they were made, not when they arrived. They live in `domains/workout/workout-process.ts`, used on both sides.
+
+The exercise card (`idle | capture | rest | logged | live_tracking`) is derived in `viewLiveWorkout` (`domains/workout/live-workout.ts`). It is not stored. A live-cardio row wins over rest, which wins over capture.
 
 Client navigation (`components/workout/use-workout-navigation.ts`, `workout-surface.tsx`) is a separate machine: `history | active | past-session`, and inside an active session `timeline | exercise`. Back on the exercise page returns to the timeline without touching `activeProcess`. Finish is on the timeline strip and in the session panel, including while a tracker is running.
 

@@ -15,12 +15,12 @@ import { useCompactElapsedLabel } from './use-compact-elapsed-label';
 import { formatCompactDuration, formatClockTime } from './session-time-format';
 
 type FinishSessionSheetProps = {
-  sessionId: Id<'liveSessions'>;
+  /** Null until the backend has the session: a photo needs somewhere to go. */
+  sessionId: Id<'liveSessions'> | null;
   /** A planned session with nothing logged is deleted and the plan returns to the queue. */
   discardsOnFinish: boolean;
   exerciseCount: number;
   fromPlan: boolean;
-  isWorking: boolean;
   /** When the last set was logged, if any: what a forgotten session's real length is judged by. */
   lastSetAt: number | null;
   /** How long the logged sets took; a match logged afterwards outlasts the session's clock. */
@@ -38,7 +38,7 @@ type FinishSessionSheetProps = {
  * Finishing a session, with a way out for the one you forgot: if the clock has run far past the
  * last set, offer the length the sets point to before saving a 17 hour workout.
  */
-export function FinishSessionSheet({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, loggedSeconds, manualDurationSeconds, onClose, onDiscard, onFinish, open, startedAt }: FinishSessionSheetProps) {
+export function FinishSessionSheet({ sessionId, discardsOnFinish, exerciseCount, fromPlan, lastSetAt, loggedSeconds, manualDurationSeconds, onClose, onDiscard, onFinish, open, startedAt }: FinishSessionSheetProps) {
   return (
     <ReedSheet onDismiss={onClose} open={open} scrollable>
       <FinishBody
@@ -46,7 +46,6 @@ export function FinishSessionSheet({ sessionId, discardsOnFinish, exerciseCount,
         discardsOnFinish={discardsOnFinish}
         exerciseCount={exerciseCount}
         fromPlan={fromPlan}
-        isWorking={isWorking}
         lastSetAt={lastSetAt}
         loggedSeconds={loggedSeconds}
         manualDurationSeconds={manualDurationSeconds}
@@ -60,13 +59,13 @@ export function FinishSessionSheet({ sessionId, discardsOnFinish, exerciseCount,
 }
 
 // Mounted only while the sheet is open, so the clock and the suggestion are read at the moment of finishing.
-function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWorking, lastSetAt, loggedSeconds, manualDurationSeconds, onClose, onDiscard, onFinish, startedAt }: Omit<FinishSessionSheetProps, 'open'>) {
+function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, lastSetAt, loggedSeconds, manualDurationSeconds, onClose, onDiscard, onFinish, startedAt }: Omit<FinishSessionSheetProps, 'open'>) {
   const { theme } = useReedTheme();
   const elapsed = useCompactElapsedLabel(startedAt, manualDurationSeconds) ?? '0s';
   const isEmpty = discardsOnFinish;
   const [photoBusy, setPhotoBusy] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
-  const blocked = isWorking || photoBusy;
+  const blocked = photoBusy;
   // Read once, when the sheet opens: the suggestion should not shift under the user's thumb.
   const [suggestion] = useState(() => suggestSessionDuration({ startedAt, lastSetAt, loggedSeconds, manualDurationSeconds }, Date.now()));
 
@@ -79,10 +78,10 @@ function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWo
             ? 'Nothing was logged. This plan goes back to your queue.'
             : 'No exercises logged. Nothing will be saved.'
           : `${exerciseCount} ${exerciseCount === 1 ? 'exercise' : 'exercises'} · ${elapsed}`}
-        trailing={<ReedSheetCloseButton accessibilityLabel="Keep going" disabled={isWorking || photoBusy} onPress={onClose} />}
+        trailing={<ReedSheetCloseButton accessibilityLabel="Keep going" disabled={photoBusy} onPress={onClose} />}
       />
 
-      {!isEmpty ? <WorkoutPhoto sessionId={sessionId} disabled={isWorking} onBusyChange={setPhotoBusy} /> : null}
+      {!isEmpty && sessionId ? <WorkoutPhoto sessionId={sessionId} onBusyChange={setPhotoBusy} /> : null}
 
       {suggestion !== null && lastSetAt !== null ? (
         <>
@@ -98,7 +97,7 @@ function FinishBody({ sessionId, discardsOnFinish, exerciseCount, fromPlan, isWo
       ) : (
         <ReedButton hapticTap={!isEmpty} disabled={blocked} label={isEmpty ? 'Close session' : 'Finish workout'} onPress={() => onFinish()} />
       )}
-      <ReedButton disabled={isWorking || photoBusy} label="Keep going" onPress={onClose} variant="quiet" />
+      <ReedButton disabled={photoBusy} label="Keep going" onPress={onClose} variant="quiet" />
       {!isEmpty ? (
         <HapticPressable
           accessibilityLabel={confirmingDiscard ? 'Confirm discard workout' : 'Discard workout'}

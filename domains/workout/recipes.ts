@@ -25,7 +25,7 @@ const supportedRecipeKeys = [
 ] as const;
 
 export type RecipeKey = (typeof supportedRecipeKeys)[number];
-type LiveCardioRecipeKey =
+export type LiveCardioRecipeKey =
   | 'cardio_live_duration_distance'
   | 'cardio_live_duration_distance_pace'
   | 'cardio_live_duration_distance_load'

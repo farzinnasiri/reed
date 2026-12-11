@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePaginatedQuery, useQuery } from 'convex/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id } from '@/convex/_generated/dataModel';
-import { api } from '@/convex/_generated/api';
-import type { AddExerciseSheetData } from './workout-surface.types';
+import { COMMON_EXERCISE_IDS } from '@/domains/workout/common-exercises';
+import { exerciseFilterOptions, searchExercises } from '@/domains/workout/exercise-search';
+import { useExerciseCatalog } from './exercise-catalog';
 
 export type AddExerciseFilterSectionKey = 'muscles' | 'equipment';
 
-const SEARCH_QUERY_DEBOUNCE_MS = 180;
-const PICKER_PAGE_SIZE = 40;
+const SEARCH_DEBOUNCE_MS = 120;
+const SUGGESTED = 16;
 
 export function useAddExerciseSearchSession(isOpen: boolean) {
+  const { exercises, favoriteIds, own, recents } = useExerciseCatalog();
   const [searchText, setSearchText] = useState('');
   const [debouncedSearchText, setDebouncedSearchText] = useState('');
   const [selectedFocusAreas, setSelectedFocusAreas] = useState<string[]>([]);
@@ -19,76 +20,32 @@ export function useAddExerciseSearchSession(isOpen: boolean) {
   const [muscleSearchText, setMuscleSearchText] = useState('');
   const [equipmentSearchText, setEquipmentSearchText] = useState('');
   const [activeFilterSection, setActiveFilterSection] = useState<AddExerciseFilterSectionKey>('muscles');
-  const bootstrap = useQuery(api.exerciseCatalog.getPickerBootstrap, isOpen ? {} : 'skip');
-  const hasCommittedSearchContext =
-    debouncedSearchText.length > 0 || selectedFocusAreas.length > 0 || selectedTargetAreas.length > 0 || selectedEquipment.length > 0;
-  const search = usePaginatedQuery(
-    api.exerciseCatalog.searchForPicker,
-    isOpen && hasCommittedSearchContext
-      ? {
-          equipment: selectedEquipment.length > 0 ? selectedEquipment : undefined,
-          focusAreas: selectedFocusAreas.length > 0 ? selectedFocusAreas : undefined,
-          targetAreas: selectedTargetAreas.length > 0 ? selectedTargetAreas : undefined,
-          query: debouncedSearchText || undefined,
-        }
-      : 'skip',
-    { initialNumItems: PICKER_PAGE_SIZE },
-  );
-  const [stableResults, setStableResults] = useState<AddExerciseSheetData['results']>([]);
-  const [hasCompletedSearch, setHasCompletedSearch] = useState(false);
-  const { loadMore } = search;
-  const fillingShortPageRef = useRef(false);
-  const searchSignature = `${debouncedSearchText}|${selectedFocusAreas.join(',')}|${selectedTargetAreas.join(',')}|${selectedEquipment.join(',')}`;
-  const [previousSearchSignature, setPreviousSearchSignature] = useState(searchSignature);
-  if (previousSearchSignature !== searchSignature) {
-    setPreviousSearchSignature(searchSignature);
-    setHasCompletedSearch(false);
-  }
-  useEffect(() => { fillingShortPageRef.current = false; }, [searchSignature]);
-  useEffect(() => {
-    if (search.status !== 'CanLoadMore') {
-      fillingShortPageRef.current = false;
-      return;
-    }
-    // A filtered page can add one match and still be short. Keep reading until it fills.
-    if (search.results.length >= PICKER_PAGE_SIZE || fillingShortPageRef.current) return;
-    fillingShortPageRef.current = true;
-    loadMore(PICKER_PAGE_SIZE);
-  }, [loadMore, search.results.length, search.status]);
-  if (search.status !== 'LoadingFirstPage' && stableResults !== search.results) {
-    setStableResults(search.results);
-    setHasCompletedSearch(true);
-  }
-  const displayedResults = search.status === 'LoadingFirstPage' ? stableResults : search.results;
-  const effectiveData = useMemo<AddExerciseSheetData | undefined>(
-    () => bootstrap ? { ...bootstrap, results: displayedResults } : undefined,
-    [bootstrap, displayedResults],
-  );
-  const selectedExerciseIdsSet = useMemo(() => new Set(selectedExerciseIds), [selectedExerciseIds]);
   const activeFilterCount = selectedFocusAreas.length + selectedTargetAreas.length + selectedEquipment.length;
-  const selectedCount = selectedExerciseIds.length;
+  const hasSearchContext = debouncedSearchText.length > 0 || activeFilterCount > 0;
 
   useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const timeoutId = setTimeout(() => {
-      setDebouncedSearchText(searchText.trim());
-    }, SEARCH_QUERY_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timeoutId);
-    };
+    if (!isOpen) return;
+    const timeout = setTimeout(() => setDebouncedSearchText(searchText.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timeout);
   }, [isOpen, searchText]);
 
-  function toggleSelectedExercise(exerciseCatalogId: Id<'exerciseCatalog'>) {
+  const results = useMemo(
+    () => isOpen && hasSearchContext
+      ? searchExercises(exercises ?? [], { equipment: selectedEquipment, focusAreas: selectedFocusAreas, query: debouncedSearchText, targetAreas: selectedTargetAreas })
+      : [],
+    [debouncedSearchText, exercises, hasSearchContext, isOpen, selectedEquipment, selectedFocusAreas, selectedTargetAreas],
+  );
+  const options = useMemo(() => exerciseFilterOptions(isOpen ? exercises ?? [] : []), [exercises, isOpen]);
+  const favorites = useMemo(() => exercises?.filter(exercise => favoriteIds.has(exercise._id)) ?? [], [exercises, favoriteIds]);
+  const selectedExerciseIdsSet = useMemo(() => new Set(selectedExerciseIds), [selectedExerciseIds]);
+
+  const toggleSelectedExercise = useCallback((exerciseCatalogId: Id<'exerciseCatalog'>) => {
     setSelectedExerciseIds(current =>
       current.includes(exerciseCatalogId)
         ? current.filter(id => id !== exerciseCatalogId)
         : [...current, exerciseCatalogId],
     );
-  }
+  }, []);
 
   const resetSearchSession = useCallback(() => {
     setSearchText('');
@@ -105,33 +62,34 @@ export function useAddExerciseSearchSession(isOpen: boolean) {
   return {
     activeFilterCount,
     activeFilterSection,
-    effectiveData,
     equipmentSearchText,
-    hasSearchContext: hasCommittedSearchContext && (hasCompletedSearch || stableResults.length > 0),
-    hasMoreResults: search.status === 'CanLoadMore',
-    isLoadingMoreResults: search.status === 'LoadingMore',
-    loadMoreResults: () => {
-      if (search.status === 'CanLoadMore') {
-        loadMore(PICKER_PAGE_SIZE);
-      }
-    },
+    favoriteIds,
+    favorites,
+    hasSearchContext,
+    isReady: exercises !== undefined,
     muscleSearchText,
+    options,
+    own,
+    recents,
+    resetSearchSession,
+    results,
+    searchedText: debouncedSearchText,
     searchText,
-    selectedCount,
+    // In the order they were chosen.
+    selectedExercises: selectedExerciseIds.flatMap(id => exercises?.find(exercise => exercise._id === id) ?? []),
     selectedEquipment,
-    selectedExerciseIds,
     selectedExerciseIdsSet,
     selectedFocusAreas,
     selectedTargetAreas,
-    resetSearchSession,
     setActiveFilterSection,
     setEquipmentSearchText,
     setMuscleSearchText,
     setSearchText,
     setSelectedEquipment,
-    setSelectedExerciseIds,
     setSelectedFocusAreas,
     setSelectedTargetAreas,
+    // With nothing starred or used yet, the list starts somewhere.
+    suggested: favorites.length === 0 && recents.length === 0 && own.length === 0 ? exercises?.filter(exercise => COMMON_EXERCISE_IDS.has(exercise.exerciseId)).slice(0, SUGGESTED) ?? [] : [],
     toggleSelectedExercise,
   };
 }

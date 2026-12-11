@@ -1,5 +1,4 @@
-import type { FunctionReturnType } from 'convex/server';
-import type { api } from '@/convex/_generated/api';
+import type { LiveWorkoutView } from '@/domains/workout/live-workout';
 import { formatLiveCardioMetric } from '@/domains/workout/liveCardio';
 import { getRestDeadline, getRestSnapshot } from '@/domains/workout/rest';
 
@@ -41,11 +40,9 @@ export type WorkoutActivityProps = {
   accentInk: string;
 };
 
-export type CurrentWorkout = NonNullable<FunctionReturnType<typeof api.liveSessions.getCurrent>>;
-
 /** The activity for the live session, or null when there is no live session. */
 export function workoutActivityProps(
-  session: CurrentWorkout | null | undefined,
+  session: LiveWorkoutView | null | undefined,
   { accent, accentInk, faces, now = Date.now() }: { accent: string; accentInk: string; faces: string | null; now?: number },
 ): WorkoutActivityProps | null {
   if (!session) return null;
@@ -89,8 +86,9 @@ export function workoutActivityProps(
         phase: 'rest',
         face: 'setComplete',
         detail: `Rest${summary}`,
-        // The ring spans the whole rest, so it drains from where the rest view's ring does.
-        restFrom: deadline - rest.durationSeconds * 1000,
+        // The ring spans the whole rest, so it drains from where the rest view's ring does. A rest
+        // made longer than it was set still starts now: a start in the future freezes the timer.
+        restFrom: Math.min(deadline - rest.durationSeconds * 1000, rest.startedAt ?? now),
         restUntil: deadline,
       };
     }

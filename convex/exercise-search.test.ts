@@ -2,6 +2,7 @@
 import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { api } from './_generated/api';
+import { searchExercises } from '../domains/workout/exercise-search';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.ts');
@@ -14,6 +15,11 @@ async function owner() {
     updatedAt: 1,
   }));
   return { t, profileId, viewer: t.withIdentity({ tokenIdentifier: 'test|owner', email: 'owner@example.test' }) };
+}
+
+/** The way the phone does it: the whole list, searched there. */
+async function search(viewer: Awaited<ReturnType<typeof owner>>['viewer'], query: string, equipment?: string[]) {
+  return searchExercises(await viewer.query(api.exerciseCatalog.listForPicker, {}), { equipment, query });
 }
 
 function catalog(name: string, equipment: string[]) {
@@ -64,14 +70,11 @@ test.each([
       searchText: 'cable curl biceps',
     });
   });
-  const result = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    query,
-    paginationOpts: { cursor: null, numItems: 40 },
-  });
-  expect(result.page.map(item => item.name)).toContain('Dumbbell Incline Curl');
-  expect(result.page.map(item => item.name)).not.toContain('Cable Curl');
+  const result = await search(viewer, query);
+  expect(result.map(item => item.name)).toContain('Dumbbell Incline Curl');
+  expect(result.map(item => item.name)).not.toContain('Cable Curl');
   if (query.includes('bicep')) {
-    expect(result.page.map(item => item.name)).not.toContain('Dumbbell Incline Bench Press');
+    expect(result.map(item => item.name)).not.toContain('Dumbbell Incline Bench Press');
   }
 });
 
@@ -91,17 +94,11 @@ test('search combines anatomy synonyms with equipment and respects explicit filt
     });
   });
   for (const query of ['pecs cable', 'cable chest', 'chest cab']) {
-    const result = await viewer.query(api.exerciseCatalog.searchForPicker, {
-      query,
-      paginationOpts: { cursor: null, numItems: 40 },
-    });
-    expect(result.page.map(item => item.name)).toEqual(['Cable Fly']);
+    const result = await search(viewer, query);
+    expect(result.map(item => item.name)).toEqual(['Cable Fly']);
   }
-  const filtered = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    query: 'pecs cable', equipment: ['barbell'],
-    paginationOpts: { cursor: null, numItems: 40 },
-  });
-  expect(filtered.page).toEqual([]);
+  const filtered = await search(viewer, 'pecs cable', ['barbell']);
+  expect(filtered).toEqual([]);
 });
 
 test('body-area searches include derived primary areas absent from imported search text', async () => {
@@ -117,10 +114,8 @@ test('body-area searches include derived primary areas absent from imported sear
       primaryFocusAreas: ['chest'], primaryTargetAreas: ['chest'],
     });
   });
-  const result = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    query: 'arms', paginationOpts: { cursor: null, numItems: 40 },
-  });
-  expect(result.page.map(item => item.name)).toEqual(['Dumbbell Incline Curl']);
+  const result = await search(viewer, 'arms');
+  expect(result.map(item => item.name)).toEqual(['Dumbbell Incline Curl']);
 });
 
 test('a primary muscle match ranks ahead of incidental secondary work', async () => {
@@ -138,16 +133,12 @@ test('a primary muscle match ranks ahead of incidental secondary work', async ()
       searchText: 'dumbbell incline curl biceps',
     });
   });
-  const result = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    query: 'bicep incline', paginationOpts: { cursor: null, numItems: 40 },
-  });
-  expect(result.page.map(item => item.name)).toEqual([
+  const result = await search(viewer, 'bicep incline');
+  expect(result.map(item => item.name)).toEqual([
     'Dumbbell Incline Curl', 'Dumbbell Chest-Supported Row',
   ]);
-  const partialName = await viewer.query(api.exerciseCatalog.searchForPicker, {
-    query: 'dumb incl', paginationOpts: { cursor: null, numItems: 40 },
-  });
-  expect(partialName.page.map(item => item.name)).toEqual([
+  const partialName = await search(viewer, 'dumb incl');
+  expect(partialName.map(item => item.name)).toEqual([
     'Dumbbell Incline Curl', 'Dumbbell Chest-Supported Row',
   ]);
 });

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { LiveWorkoutView } from '../domains/workout/live-workout';
 import { getLiveCardioElapsedSeconds } from '../domains/workout/liveCardio';
 import {
   savedWorkoutActivityProps,
   workoutActivityProps,
   workoutActivityStaleDate,
-  type CurrentWorkout,
 } from '../lib/live-activity/workout-activity';
 
 const NOW = 1_800_000_000_000;
@@ -21,7 +21,7 @@ function workout(overrides: Partial<{ activeCard: object; restRuntime: object | 
     activeCard: { capture: null, liveCardio: null, rest: null },
     restRuntime: null,
     ...overrides,
-  } as unknown as CurrentWorkout;
+  } as unknown as LiveWorkoutView;
 }
 
 const rest = (fields: object) => ({

@@ -35,12 +35,10 @@ export function SetOptions({
   capabilities,
   details,
   onChange,
-  disabled,
 }: {
   capabilities: CaptureCard["modifierCapabilities"];
   details: SetOutcomeDetails;
   onChange: (details: SetOutcomeDetails) => void;
-  disabled: boolean;
 }) {
   const { theme } = useReedTheme();
   const { height } = useWindowDimensions();
@@ -52,7 +50,6 @@ export function SetOptions({
       {capabilities.setup.includes("inclineAngle") ? (
         <AngleRail
           compact={compact}
-          disabled={disabled}
           value={details.inclineAngleDegrees}
           onChange={(inclineAngleDegrees) =>
             onChange({ ...details, inclineAngleDegrees })
@@ -65,7 +62,6 @@ export function SetOptions({
           <SegmentedControl
             haptic
             motion="quick"
-            disabled={disabled}
             value={partial ? "partial" : "full"}
             onChange={(value) =>
               onChange({
@@ -105,7 +101,6 @@ export function SetOptions({
                 <SegmentedControl<RangeOfMotion>
                   haptic
                   motion="quick"
-                  disabled={disabled}
                   value={rom}
                   onChange={(rangeOfMotion) =>
                     onChange({ ...details, rangeOfMotion })
@@ -173,12 +168,10 @@ export function FailedRepToggle({
 function AngleRail({
   value,
   onChange,
-  disabled,
   compact,
 }: {
   value: number | undefined;
   onChange: (value: number | undefined) => void;
-  disabled: boolean;
   compact: boolean;
 }) {
   const { theme } = useReedTheme();
@@ -190,7 +183,6 @@ function AngleRail({
   }, [value]);
   const feedback = usePickerHaptics();
   const choose = (index: number) => {
-    if (disabled) return;
     const next = angles[Math.max(0, Math.min(angles.length - 1, index))];
     if (next === current.current) return;
     current.current = next;
@@ -218,7 +210,6 @@ function AngleRail({
       <View style={s.heading}>
         <ReedText variant="bodyStrong">Bench angle</ReedText>
         <HapticPressable
-          disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel="Clear bench angle"
           onPress={() => onChange(undefined)}
@@ -252,7 +243,7 @@ function AngleRail({
         onLayout={(event) => {
           width.current = event.nativeEvent.layout.width;
         }}
-        onStartShouldSetResponder={() => !disabled}
+        onStartShouldSetResponder={() => true}
         onResponderGrant={(event) => drag(event.nativeEvent.pageX)}
         onResponderMove={(event) => drag(event.nativeEvent.pageX)}
         onResponderRelease={feedback.settle}
@@ -260,7 +251,7 @@ function AngleRail({
         style={s.rail}
         {...(Platform.OS === "web"
           ? {
-              tabIndex: disabled ? -1 : 0,
+              tabIndex: 0,
               onKeyDown: (event: KeyDownEvent) => {
                 if (
                   !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
@@ -313,7 +304,6 @@ function AngleRail({
             accessibilityRole="radio"
             aria-checked={value === angle}
             accessibilityState={{ checked: value === angle }}
-            disabled={disabled}
             onPress={() => onChange(angle)}
             style={s.angle}
           >

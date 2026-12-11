@@ -247,8 +247,8 @@ test('manual workout duration preserves chronology, drives insights, validates i
   ).toBe(1500);
   await f.t.run((ctx) => ctx.db.patch(f.sessionId, { status: 'active' }));
   expect(
-    (await f.viewer.query(api.liveSessions.getActiveStatus, {}))
-      ?.manualDurationSeconds,
+    (await f.viewer.query(api.liveSessions.getCurrent, {})).workout?.session
+      .manualDurationSeconds,
   ).toBe(1500);
   await f.t.run((ctx) => ctx.db.patch(f.sessionId, { status: 'ended' }));
   await expect(

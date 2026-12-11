@@ -14,7 +14,6 @@ type WorkoutLiveCardioCardProps = {
   captureCard: CaptureCard | null;
   errorMessage: string | null;
   isEditingSet: boolean;
-  isWorking: boolean;
   liveCardioCard: LiveCardioCard | null;
   liveCardioFinishSummary: LiveCardioFinishSummary | null;
   onAdjustLiveCardioMetric: (key: string, delta: number) => void;
@@ -31,7 +30,6 @@ export function WorkoutLiveCardioCard({
   captureCard,
   errorMessage,
   isEditingSet,
-  isWorking,
   liveCardioCard,
   liveCardioFinishSummary,
   onAdjustLiveCardioMetric,
@@ -73,11 +71,11 @@ export function WorkoutLiveCardioCard({
 
         <View style={styles.liveSummaryActions}>
           <View style={styles.liveAction}>
-            <ReedButton disabled={isWorking} label="Back to workout" onPress={onBackToTimeline} />
+            <ReedButton label="Back to workout" onPress={onBackToTimeline} />
           </View>
           <View style={styles.liveAction}>
             <ReedButton
-              disabled={isWorking || !liveCardioFinishSummary.nextExerciseId}
+              disabled={!liveCardioFinishSummary.nextExerciseId}
               label="Next exercise"
               onPress={onOpenNextExerciseAfterLiveCardio}
               variant="secondary"
@@ -104,7 +102,6 @@ export function WorkoutLiveCardioCard({
               </ReedText>
             ) : null}
             <Pressable
-              disabled={isWorking}
               onPress={onToggleLiveCardioRunning}
               style={({ pressed }) => [
                 styles.liveRingButton,
@@ -121,14 +118,13 @@ export function WorkoutLiveCardioCard({
             <View style={styles.livePrimaryActions}>
               <View style={styles.liveAction}>
                 <ReedButton
-                  disabled={isWorking}
                   hapticTap
                   label={liveCardioCard.isRunning ? 'Pause' : liveElapsedSeconds > 0 ? 'Resume' : 'Start'}
                   onPress={onToggleLiveCardioRunning}
                 />
               </View>
               <View style={styles.liveAction}>
-                <ReedButton hapticTap disabled={isWorking} label="Finish" onPress={() => onFinishLiveCardio(liveElapsedSeconds)} variant="secondary" />
+                <ReedButton hapticTap label="Finish" onPress={() => onFinishLiveCardio(liveElapsedSeconds)} variant="secondary" />
               </View>
             </View>
           </View>
@@ -150,19 +146,16 @@ export function WorkoutLiveCardioCard({
                   <View style={styles.liveMetricActions}>
                     <StepButton
                       accessibilityLabel={field.label}
-                      disabled={isWorking}
                       label={`-${formatDelta(step)}`}
                       onPress={() => onAdjustLiveCardioMetric(field.key, -step)}
                     />
                     <StepButton
                       accessibilityLabel={field.label}
-                      disabled={isWorking}
                       label={`+${formatDelta(step)}`}
                       onPress={() => onAdjustLiveCardioMetric(field.key, step)}
                     />
                     <StepButton
                       accessibilityLabel={field.label}
-                      disabled={isWorking}
                       label={`+${formatDelta(presetStep)}`}
                       onPress={() => onAdjustLiveCardioMetric(field.key, presetStep)}
                     />
@@ -172,7 +165,6 @@ export function WorkoutLiveCardioCard({
             })}
           </View>
           <ReedButton
-            disabled={isWorking}
             label={confirmingCancel ? 'Tap again to discard this time' : 'Discard'}
             onPress={() => {
               if (confirmingCancel) onCancelLiveCardio();
@@ -206,9 +198,8 @@ export function WorkoutLiveCardioCard({
             </ReedText>
           ) : null}
           <ReedButton
-            disabled={isWorking}
             hapticTap
-            label={isWorking ? 'Starting…' : 'Start tracking'}
+            label="Start tracking"
             onPress={() => onStartLiveCardio(captureCard.sessionExerciseId)}
           />
         </View>
@@ -244,12 +235,10 @@ function useLiveCardioElapsed(card: LiveCardioCard | null) {
 
 function StepButton({
   accessibilityLabel,
-  disabled,
   label,
   onPress,
 }: {
   accessibilityLabel: string;
-  disabled: boolean;
   label: string;
   onPress: () => void;
 }) {
@@ -257,7 +246,6 @@ function StepButton({
 
   return (
     <Pressable
-      disabled={disabled}
       onPress={onPress}
       accessibilityLabel={`${label} ${accessibilityLabel}`}
       accessibilityRole="button"

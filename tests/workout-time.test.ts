@@ -4,7 +4,7 @@ import test from 'node:test';
 import { getLiveCardioElapsedSeconds } from '../domains/workout/liveCardio';
 import { getRestSnapshot } from '../domains/workout/rest';
 import { formatElapsedCompact } from '../components/workout/workout-surface.utils';
-import { buildCurrentLiveSessionState } from '../convex/workout/sessionState';
+import { workoutView } from './helpers/session-fixture';
 
 test('compact elapsed labels retain second precision for the first minute', () => {
   assert.equal(formatElapsedCompact(0, 59_000), '59s');
@@ -38,16 +38,15 @@ test('effort describes repetition estimates separately from timed and cardio wor
 test('a running live-cardio clock counts the time since resume once, whenever the session query reruns', () => {
   const now = Date.now();
   const exercise = { _id: 'run', exerciseCatalogId: 'catalog', exerciseName: 'Treadmill run', recipeKey: 'cardio_live_duration_distance' };
-  const state = buildCurrentLiveSessionState({
+  const state = workoutView({
     session: {
       _id: 'session', startedAt: now - 30 * 60_000, status: 'active',
       activeProcess: {
         kind: 'live_cardio', sessionExerciseId: 'run', recipeKey: 'cardio_live_duration_distance',
         elapsedSeconds: 10, isRunning: true, lastResumedAt: now - 600_000, startedAt: now - 610_000, trackedMetrics: { distance: 1 },
       },
-    } as unknown as Parameters<typeof buildCurrentLiveSessionState>[0]['session'],
-    sessionExercises: [exercise] as unknown as Parameters<typeof buildCurrentLiveSessionState>[0]['sessionExercises'],
-    logsByExercise: new Map(),
+    },
+    exercises: [exercise],
   });
   const card = state.activeCard.liveCardio!;
   // Ten stored seconds plus ten minutes since resume. A query that reran ten minutes in used to

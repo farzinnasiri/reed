@@ -1,3 +1,4 @@
+import { canUseExercise } from './reedTrainingContext';
 import { closeChapterForSession } from './reedChapters';
 import { ConvexError, v } from 'convex/values';
 import { z } from 'zod';
@@ -78,7 +79,7 @@ export async function supportedPlanningExercise(
 ) {
   const exercise = await ctx.db.get(id);
   const recipeKey = exercise?.isSupportedInLiveSession ? resolveCatalogRecipeKey(exercise) : null;
-  if (!exercise || !recipeKey)
+  if (!exercise || !recipeKey || !canUseExercise(exercise, profileId))
     throw new ConvexError('An exercise is unavailable. Ask Reed to repair the plan.');
   const training = await ctx.db
     .query('trainingProfiles')

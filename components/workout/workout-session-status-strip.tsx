@@ -27,6 +27,7 @@ import { useReedTheme } from "@/design/provider";
 import { reedSessionMetrics, withColorAlpha } from "@/design/system";
 import { usePressAnimation } from "@/design/use-press-animation";
 import { useStripMorph } from "@/design/use-strip-morph";
+import { UnsyncedMark } from "./unsynced-mark";
 import { useCompactElapsedLabel } from "./use-compact-elapsed-label";
 import { useWorkoutChromeGlass, WorkoutChromeGlass } from "./workout-chrome-glass";
 import {
@@ -219,6 +220,7 @@ export function WorkoutSessionStrip({
       ) : (
         <View style={styles.stripPosition} />
       )}
+      {isLive ? <UnsyncedMark /> : null}
       {isLive ? (
         <Ionicons
           color={String(theme.colors.inkMuted)}
