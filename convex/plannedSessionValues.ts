@@ -8,6 +8,8 @@ export const targetSetValidator = v.object({
 export const plannedExerciseValidator = v.object({
   exerciseCatalogId: v.id('exerciseCatalog'),
   targets: v.array(targetSetValidator),
+  // What Reed wants from it that day: "easy, both directions".
+  note: v.optional(v.string()),
 });
 export const plannedStatusValidator = v.union(
   v.literal('ready'),

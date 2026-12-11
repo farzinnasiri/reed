@@ -34,7 +34,7 @@ export async function readLiveWorkout(ctx: QueryCtx, session: Doc<'liveSessions'
 type Row = { _id: string; clientId?: string };
 
 export function liveWorkoutFromRows(args: {
-  catalog?: ReadonlyMap<Id<'exerciseCatalog'>, Pick<Doc<'exerciseCatalog'>, 'mainMuscleGroups' | 'secondaryMuscleGroups'>>;
+  catalog?: ReadonlyMap<Id<'exerciseCatalog'>, Pick<Doc<'exerciseCatalog'>, 'instructions' | 'mainMuscleGroups' | 'secondaryMuscleGroups'>>;
   exercises: SessionExerciseWithRecipe[];
   /** Stored ids unless told otherwise: history has nothing left to sync. */
   idOf?: (row: Row) => string;
@@ -53,13 +53,16 @@ export function liveWorkoutFromRows(args: {
     exercises: exercises.map(exercise => {
       const catalog = args.catalog?.get(exercise.exerciseCatalogId);
       return {
+        countUnit: exercise.countUnit,
         exerciseCatalogId: exercise.exerciseCatalogId,
         exerciseName: exercise.exerciseName,
         id: ids.get(exercise._id)!,
         imageUrl: args.imageUrls?.get(exercise.exerciseCatalogId) ?? null,
+        instructions: catalog?.instructions,
         lastTime: args.lastTime?.get(exercise._id) ?? null,
         mainMuscleGroups: catalog?.mainMuscleGroups ?? [],
         modifierCapabilities: exercise.modifierCapabilities,
+        note: exercise.note,
         recipeKey: exercise.recipeKey,
         secondaryMuscleGroups: catalog?.secondaryMuscleGroups ?? [],
         serverId: exercise._id,

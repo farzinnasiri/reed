@@ -4,10 +4,10 @@ import { getRecipeFieldDefinitions, getRecipeInitialMetrics, isDurationField, ty
 /** A set's numbers as typed text, one entry per input. A duration is typed as minutes and seconds. */
 export type SetTextDraft = Record<string, string>;
 
-export function draftSetMetrics(recipeKey: RecipeKey, metrics: Record<string, number> | null): SetTextDraft {
-  const values = getRecipeInitialMetrics(recipeKey, metrics);
+export function draftSetMetrics(recipeKey: RecipeKey, metrics: Record<string, number> | null, countUnit?: string): SetTextDraft {
+  const values = getRecipeInitialMetrics(recipeKey, metrics, countUnit);
   const draft: SetTextDraft = {};
-  for (const field of getRecipeFieldDefinitions(recipeKey)) {
+  for (const field of getRecipeFieldDefinitions(recipeKey, countUnit)) {
     const value = values[field.key];
     if (isDurationField(field)) {
       draft[`${field.key}:minutes`] = String(Math.floor(value / 60));
@@ -20,8 +20,8 @@ export function draftSetMetrics(recipeKey: RecipeKey, metrics: Record<string, nu
 }
 
 /** Text left empty counts as the recipe's lowest value; anything out of range is brought back into it. */
-export function parseSetDraft(recipeKey: RecipeKey, draft: SetTextDraft): Record<string, number> {
-  return Object.fromEntries(getRecipeFieldDefinitions(recipeKey).map(field => {
+export function parseSetDraft(recipeKey: RecipeKey, draft: SetTextDraft, countUnit?: string): Record<string, number> {
+  return Object.fromEntries(getRecipeFieldDefinitions(recipeKey, countUnit).map(field => {
     const value = isDurationField(field)
       ? (parseDecimal(draft[`${field.key}:minutes`]) ?? 0) * 60 + (parseDecimal(draft[`${field.key}:seconds`]) ?? 0)
       : parseDecimal(draft[field.key]) ?? 0;

@@ -58,9 +58,11 @@ export async function insertSessionExercise({
   clientId,
   ctx,
   exerciseCatalogId,
+  note,
   position,
   profileId,
   sessionId,
+  targetDefaults,
 }: {
   addedAt: number;
   clientId?: string;
@@ -69,7 +71,7 @@ export async function insertSessionExercise({
   position: number;
   profileId: Id<'profiles'>;
   sessionId: Id<'liveSessions'>;
-}) {
+} & Pick<Doc<'liveSessionExercises'>, 'note' | 'targetDefaults'>) {
   const catalogExercise = await ctx.db.get(exerciseCatalogId);
 
   if (!catalogExercise || (catalogExercise.ownerId && catalogExercise.ownerId !== profileId)) {
@@ -93,20 +95,42 @@ export async function insertSessionExercise({
   const id = await ctx.db.insert('liveSessionExercises', {
     addedAt,
     clientId,
+    countUnit: catalogExercise.countUnit,
     defaultSummaryFormat: catalogExercise.defaultSummaryFormat,
     exerciseCatalogId: catalogExercise._id,
     exerciseClass: catalogExercise.exerciseClass,
     exerciseName: catalogExercise.name,
     modifierCapabilities: catalogExercise.modifierCapabilities,
+    note,
     position,
     profileId,
     recipeKey: resolvedRecipeKey,
     sessionId,
+    targetDefaults,
   });
   await closeChapterForSession(ctx, profileId, sessionId, Date.now(), 'session_started');
   const session = await ctx.db.get(sessionId);
   if (session) await patchSessionStructure(ctx, session, {});
   return id;
+}
+
+/** A new exercise is next when nothing is open, or when the one that is open is the last and already has sets. */
+export async function openAddedExercise(
+  ctx: MutationCtx,
+  session: ActiveSession,
+  earlier: Doc<'liveSessionExercises'>[],
+  addedId: Id<'liveSessionExercises'>,
+) {
+  const openId = session.activeSessionExerciseId;
+  if (openId) {
+    if (session.activeProcess || earlier.at(-1)?._id !== openId) return;
+    const logged = await ctx.db
+      .query('activityLogs')
+      .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', openId))
+      .first();
+    if (!logged) return;
+  }
+  await patchSessionStructure(ctx, session, { activeSessionExerciseId: addedId });
 }
 
 /** A set logged in one of this person's workouts, in progress or finished. `ref` is the row's id, or the one the phone gave it. */

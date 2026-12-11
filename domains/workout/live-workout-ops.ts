@@ -45,7 +45,7 @@ type WorkoutOpArgs = {
 };
 
 /** What an exercise needs to be logged, known before the backend has added it. */
-export type ExerciseSeed = Pick<WorkoutExercise, 'exerciseCatalogId' | 'exerciseName' | 'imageUrl' | 'mainMuscleGroups' | 'modifierCapabilities' | 'recipeKey' | 'secondaryMuscleGroups'>;
+export type ExerciseSeed = Pick<WorkoutExercise, 'countUnit' | 'exerciseCatalogId' | 'exerciseName' | 'imageUrl' | 'instructions' | 'mainMuscleGroups' | 'modifierCapabilities' | 'recipeKey' | 'secondaryMuscleGroups'>;
 
 export type WorkoutOp = {
   [Name in keyof WorkoutOpArgs]: { args: WorkoutOpArgs[Name]; name: Name } & (Name extends 'addExercises' ? { seeds: ExerciseSeed[] } : object);
@@ -108,7 +108,7 @@ export function applyWorkoutOp(workout: LiveWorkout | null, op: WorkoutOp, at: n
       const toNext = op.args.afterSet === 'nextExercise';
       const rests = !toNext && getRecipeDefinition(exercise.recipeKey).processKind === 'rest_after_log';
       const seconds = restSecondsAfter(exercise, earlier);
-      const metrics = validateRecipeMetrics(exercise.recipeKey, op.args.metrics);
+      const metrics = validateRecipeMetrics(exercise.recipeKey, op.args.metrics, exercise.countUnit);
       const logged = rememberAssistance(addSet(workout, exercise, {
         clientId: op.args.clientId,
         loggedAt: at,
@@ -131,7 +131,7 @@ export function applyWorkoutOp(workout: LiveWorkout | null, op: WorkoutOp, at: n
       const target = workout.sets.find(set => set.id === op.args.setLogId);
       const exercise = workout.exercises.find(candidate => candidate.id === target?.exerciseId);
       if (!target || !exercise || cardio) return workout;
-      const metrics = validateRecipeMetrics(exercise.recipeKey, op.args.metrics);
+      const metrics = validateRecipeMetrics(exercise.recipeKey, op.args.metrics, exercise.countUnit);
       const updated = rememberAssistance({
         ...workout,
         sets: workout.sets.map(set => set === target

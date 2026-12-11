@@ -1,4 +1,5 @@
 import { v } from 'convex/values';
+import { ownExerciseKinds, ownExerciseMuscles } from '../../domains/workout/own-exercises';
 
 export const recipeKeyValidator = v.union(
   v.literal('standard_load'),
@@ -18,6 +19,8 @@ export const recipeKeyValidator = v.union(
   v.literal('cardio_live_duration_distance_pace'),
   v.literal('cardio_live_duration_distance_load'),
   v.literal('cardio_live_duration_floors'),
+  v.literal('count'),
+  v.literal('count_time'),
 );
 
 export const recipeKeyOrNullValidator = v.union(recipeKeyValidator, v.null());
@@ -88,3 +91,13 @@ export const liveCardioProcessValidator = v.object({
 });
 
 export const activeProcessValidator = v.union(v.null(), restProcessValidator, liveCardioProcessValidator);
+
+/** An exercise someone made: themselves, or Reed for them. */
+export const ownExerciseValidator = v.object({
+  exerciseId: v.string(),
+  how: v.optional(v.string()),
+  kind: v.union(...ownExerciseKinds.map(({ value }) => v.literal(value))),
+  muscle: v.union(v.null(), ...ownExerciseMuscles.map(({ value }) => v.literal(value))),
+  name: v.string(),
+  unit: v.optional(v.string()),
+});

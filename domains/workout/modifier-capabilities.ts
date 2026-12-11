@@ -52,6 +52,7 @@ function supportsStrengthOutcomeDetails(input: ExerciseCapabilityInput) {
   return Boolean(
     input.recipeKey &&
       !input.recipeKey.startsWith('cardio_') &&
+      !input.recipeKey.startsWith('count') &&
       input.recipeKey !== 'hold' &&
       input.recipeKey !== 'weighted_hold' &&
       input.recipeKey !== 'mobility_duration_intensity',

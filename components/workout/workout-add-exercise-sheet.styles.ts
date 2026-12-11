@@ -48,6 +48,11 @@ export const styles = StyleSheet.create({
     lineHeight: 20,
     padding: 0,
   },
+  multiline: {
+    minHeight: 88,
+    paddingVertical: 14,
+    textAlignVertical: 'top',
+  },
   searchDivider: {
     alignSelf: 'stretch',
     marginVertical: 12,

@@ -26,6 +26,7 @@ import {
   getActiveSession,
   getOrCreateActiveSession,
   insertSessionExercise,
+  openAddedExercise,
   refreshAfterHistoryChange,
   requireActiveSession,
   requireSessionExercise,
@@ -93,25 +94,6 @@ export const addExercises = mutation({
     return { sessionExerciseIds };
   }),
 });
-
-/** A new exercise is next when nothing is open, or when the one that is open is the last and already has sets. */
-async function openAddedExercise(
-  ctx: MutationCtx,
-  session: ActiveSession,
-  earlier: Doc<'liveSessionExercises'>[],
-  addedId: Id<'liveSessionExercises'>,
-) {
-  const openId = session.activeSessionExerciseId;
-  if (openId) {
-    if (session.activeProcess || earlier.at(-1)?._id !== openId) return;
-    const logged = await ctx.db
-      .query('activityLogs')
-      .withIndex('by_session_exercise_id_and_set_number', q => q.eq('sessionExerciseId', openId))
-      .first();
-    if (!logged) return;
-  }
-  await patchSessionStructure(ctx, session, { activeSessionExerciseId: addedId });
-}
 
 export const removeExercise = mutation({
   args: { sessionExerciseId: v.string(), sync },
@@ -200,7 +182,7 @@ export const logSet = mutation({
     }
 
     const sessionExercise = await requireSessionExercise(ctx, session, args.sessionExerciseId);
-    const metrics = normalizeSetMetrics(sessionExercise.recipeKey, args.metrics);
+    const metrics = normalizeSetMetrics(sessionExercise, args.metrics);
     const setOutcomeDetails = normalizeSetOutcomeDetails(sessionExercise, args.setOutcomeDetails);
     const existingLogs = await ctx.db
       .query('activityLogs')
@@ -258,7 +240,7 @@ export const updateSet = mutation({
     if (session.activeProcess?.kind === 'live_cardio') {
       throw new ConvexError('Finish live cardio before editing sets.');
     }
-    const metrics = normalizeSetMetrics(sessionExercise.recipeKey, args.metrics);
+    const metrics = normalizeSetMetrics(sessionExercise, args.metrics);
     const setOutcomeDetails = normalizeSetOutcomeDetails(sessionExercise, args.setOutcomeDetails);
     await patchAssistanceSetupFromMetrics(ctx, sessionExercise, metrics);
     await patchLiveSessionSetActivity(ctx, {

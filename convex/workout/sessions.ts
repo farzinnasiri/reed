@@ -188,7 +188,7 @@ export const addSetToEndedSession = mutation({
       .take(200);
     await insertLiveSessionSetActivity(ctx, {
       loggedAt: logs.at(-1)?.loggedAt ?? session.endedAt ?? session.startedAt,
-      metrics: normalizeSetMetrics(sessionExercise.recipeKey, args.metrics),
+      metrics: normalizeSetMetrics(sessionExercise, args.metrics),
       profileId: profile._id,
       sessionExercise,
       sessionId: session._id,

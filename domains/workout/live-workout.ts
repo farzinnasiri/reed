@@ -28,14 +28,20 @@ export type ExerciseId = Id<'liveSessionExercises'>;
 export type SetId = Id<'activityLogs'>;
 
 export type WorkoutExercise = {
+  /** What its sets count, when they count something. */
+  countUnit?: string;
   exerciseCatalogId: Id<'exerciseCatalog'>;
   exerciseName: string;
   id: ExerciseId;
   imageUrl: string | null;
+  /** How to do it. */
+  instructions?: string;
   /** The working sets of the last workout that included it. */
   lastTime: { loggedAt: number; metrics: Record<string, number>; summary: string } | null;
   mainMuscleGroups: string[];
   modifierCapabilities?: ExerciseModifierCapabilities;
+  /** What Reed wants from it this time. */
+  note?: string;
   recipeKey: RecipeKey;
   secondaryMuscleGroups: string[];
   serverId: ExerciseId | null;
@@ -105,9 +111,11 @@ export function viewLiveWorkout(workout: LiveWorkout) {
           : current?.id === exercise.id && !(isLiveCardio && sets.length > 0) ? 'capture'
             : sets.length > 0 ? 'logged' : 'idle';
     return {
+      countUnit: exercise.countUnit,
       exerciseCatalogId: exercise.exerciseCatalogId,
       exerciseName: exercise.exerciseName,
       exerciseSetupModifiers: exercise.setupModifiers ?? {},
+      guidance: [exercise.note, exercise.instructions].filter(Boolean).join('\n') || null,
       imageUrl: exercise.imageUrl,
       lastLoggedSummary: summarizeLast(sets),
       mainMuscleGroups: exercise.mainMuscleGroups,
@@ -171,7 +179,7 @@ function captureCard(workout: LiveWorkout, exercise: WorkoutExercise) {
     : null;
   // The first set starts from what they opened with last time. A live tracker starts from zero.
   const lastTimeSeed = definition.processKind === 'live_cardio' ? null : exercise.lastTime?.metrics;
-  const input = prepareRecipeCaptureInput(exercise.recipeKey, previous?.metrics ?? { ...lastTimeSeed, ...assistance });
+  const input = prepareRecipeCaptureInput(exercise.recipeKey, previous?.metrics ?? { ...lastTimeSeed, ...assistance }, exercise.countUnit);
   const target = exercise.targetDefaults?.[sets.length]?.metrics;
   const incline = previous?.setOutcomeDetails?.inclineAngleDegrees;
   return {
@@ -181,7 +189,7 @@ function captureCard(workout: LiveWorkout, exercise: WorkoutExercise) {
     exerciseSetupModifiers: exercise.setupModifiers ?? {},
     fields: input.fields,
     imageUrl: exercise.imageUrl,
-    initialMetrics: target ? prepareRecipeCaptureInput(exercise.recipeKey, target).initialMetrics : input.initialMetrics,
+    initialMetrics: target ? prepareRecipeCaptureInput(exercise.recipeKey, target, exercise.countUnit).initialMetrics : input.initialMetrics,
     initialSetOutcomeDetails: incline === undefined ? {} : { inclineAngleDegrees: incline },
     lastTime: exercise.lastTime ? { loggedAt: exercise.lastTime.loggedAt, summary: exercise.lastTime.summary } : null,
     layoutKind: input.layoutKind,

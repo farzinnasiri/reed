@@ -51,11 +51,12 @@ test('renaming one renames it in workouts too; deleting it keeps them', async ()
 
 test('every kind can be logged and every muscle counts as one the week shows', async () => {
   const { me } = await people();
-  for (const { value } of ownExerciseKinds) {
-    await me.viewer.mutation(api.liveSessions.saveOwnExercise, { exerciseId: `own-${value}`, kind: value, muscle: null, name: value });
+  for (const { counts, value } of ownExerciseKinds) {
+    await me.viewer.mutation(api.liveSessions.saveOwnExercise, { exerciseId: `own-${value}`, kind: value, muscle: null, name: value, ...(counts ? { unit: 'laps' } : {}) });
   }
   expect((await me.viewer.query(api.exerciseCatalog.getPickerState, {})).own.map(exercise => exercise.recipeKey).sort()).toEqual([
-    'bodyweight_reps', 'cardio_manual_distance_time_rpe', 'cardio_manual_duration_rpe', 'hold', 'standard_load',
+    'bodyweight_reps', 'cardio_manual_distance_time_rpe', 'cardio_manual_duration_rpe', 'count', 'count_time', 'hold',
+    'mobility_duration_intensity', 'standard_load', 'unilateral_duration_rpe_pair', 'unilateral_reps_pair', 'weighted_hold',
   ]);
   for (const { value } of ownExerciseMuscles) {
     expect(resolveWeeklyMuscleGroups({ isCardio: false, mainMuscleGroups: [value] }), value).not.toContain('other');

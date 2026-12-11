@@ -22,6 +22,8 @@ const supportedRecipeKeys = [
   'cardio_live_duration_distance_pace',
   'cardio_live_duration_distance_load',
   'cardio_live_duration_floors',
+  'count',
+  'count_time',
 ] as const;
 
 export type RecipeKey = (typeof supportedRecipeKeys)[number];
@@ -34,7 +36,7 @@ export type LiveCardioRecipeKey =
 type RecipeLayoutKind = 'standard' | 'unilateral_pair' | 'cardio_manual' | 'cardio_live';
 type RecipeProcessKind = 'none' | 'rest_after_log' | 'live_cardio';
 type RecipeFieldGroup = 'left' | 'right' | 'shared';
-type ComparisonKind = 'distance' | 'duration' | 'floors' | 'load' | 'reps' | 'volume';
+type ComparisonKind = 'count' | 'distance' | 'duration' | 'floors' | 'load' | 'reps' | 'volume';
 
 export type RecipeFieldDefinition = {
   adjustInLiveTracking?: boolean;
@@ -71,6 +73,7 @@ const MAX_LOAD_KG = 500;
 const MAX_REPS = 300;
 const MAX_HOLD_SECONDS = 2 * 60 * 60;
 const MAX_CARDIO_SECONDS = 24 * 60 * 60;
+const MAX_COUNT = 1000;
 
 type RecipeDefinition = {
   fields: readonly RecipeFieldDefinition[];
@@ -432,7 +435,49 @@ const recipeRegistry: Record<RecipeKey, RecipeDefinition> = {
     layoutKind: 'cardio_live',
     processKind: 'live_cardio',
   },
+  // Laps, rounds, attempts: the exercise says what is counted, and a set keeps it as the name of
+  // the number ({ laps: 5, rpe: 7 }), so a logged set reads by itself.
+  count: {
+    fields: [
+      { defaultValue: 1, key: 'count', label: 'Count', max: MAX_COUNT, min: 0, pickerMax: MAX_COUNT, pickerMin: 0, step: 1 },
+      { defaultValue: 6, key: 'rpe', label: 'RPE', max: 10, min: 1, pickerMax: 10, pickerMin: 1, step: 0.5 },
+    ],
+    formatSummary: metrics => `${formatCounted(metrics)} · RPE ${formatRpe(metrics.rpe)}`,
+    label: 'Count',
+    layoutKind: 'standard',
+    processKind: 'rest_after_log',
+  },
+  count_time: {
+    fields: [
+      { defaultValue: 1, key: 'count', label: 'Count', max: MAX_COUNT, min: 0, pickerMax: MAX_COUNT, pickerMin: 0, step: 1 },
+      { defaultValue: 600, key: 'time', kind: 'duration', label: 'Time', min: 0, max: MAX_CARDIO_SECONDS, pickerMin: 0, pickerMax: MAX_CARDIO_SECONDS, pickerStep: 15, step: 1, unit: 's' },
+      { defaultValue: 6, key: 'rpe', label: 'RPE', max: 10, min: 1, pickerMax: 10, pickerMin: 1, step: 0.5 },
+    ],
+    formatSummary: metrics => [
+      metrics.time > 0 ? `${formatCounted(metrics)} in ${formatDuration(metrics.time)}` : formatCounted(metrics),
+      `RPE ${formatRpe(metrics.rpe)}`,
+    ].join(' · '),
+    label: 'Count and time',
+    layoutKind: 'standard',
+    processKind: 'rest_after_log',
+  },
 };
+
+/** Every number a recipe other than a count can record. Anything else in a set is what was counted. */
+const metricKeys = new Set(Object.values(recipeRegistry).flatMap(({ fields }) => fields.map(field => field.key)).filter(key => key !== 'count'));
+const COUNT_UNIT_MAX = 20;
+
+/** What an exercise counts, as its sets store it: "Laps " is "laps". Null when it can't be used. */
+export function cleanCountUnit(text: string | undefined) {
+  const unit = text?.trim().toLowerCase().replace(/\s+/g, ' ') ?? '';
+  return /^[a-z][a-z -]*$/.test(unit) && unit.length <= COUNT_UNIT_MAX && !metricKeys.has(unit) ? unit : null;
+}
+
+/** What a set counted, and how many. */
+export function countedIn(metrics: Record<string, number>) {
+  const entry = Object.entries(metrics).find(([key]) => !metricKeys.has(key));
+  return entry ? { unit: entry[0], value: entry[1] } : null;
+}
 
 const recipeComparisonKinds: Record<RecipeKey, ComparisonKind> = {
   added_bodyweight: 'volume',
@@ -444,6 +489,8 @@ const recipeComparisonKinds: Record<RecipeKey, ComparisonKind> = {
   cardio_live_duration_floors: 'floors',
   cardio_manual_distance_time_rpe: 'distance',
   cardio_manual_duration_rpe: 'duration',
+  count: 'count',
+  count_time: 'count',
   hold: 'duration',
   mobility_duration_intensity: 'duration',
   standard_load: 'volume',
@@ -533,6 +580,10 @@ function mapCatalogRecipeKey(row: RecipeMappingInput): RecipeKey | null {
       return 'cardio_manual_duration_rpe';
     case 'duration+floors':
       return cardioLiveTrackable ? 'cardio_live_duration_floors' : null;
+    case 'count+rpe':
+      return 'count';
+    case 'count+time+rpe':
+      return 'count_time';
     default:
       return null;
   }
@@ -591,14 +642,18 @@ function getVolumeComparisonScalar(
   return roundMetric(finiteOrZero(metrics.load) * reps);
 }
 
-export function getRecipeFieldDefinitions(recipeKey: RecipeKey) {
-  return recipeRegistry[recipeKey].fields;
+/** `countUnit` is what the exercise counts, for the recipes that count something. */
+export function getRecipeFieldDefinitions(recipeKey: RecipeKey, countUnit?: string): readonly RecipeFieldDefinition[] {
+  const { fields } = recipeRegistry[recipeKey];
+  return countUnit
+    ? fields.map(field => field.key === 'count' ? { ...field, key: countUnit, label: countUnit[0].toUpperCase() + countUnit.slice(1) } : field)
+    : fields;
 }
 
-export function getRecipeInitialMetrics(recipeKey: RecipeKey, previousMetrics?: Record<string, number> | null) {
+export function getRecipeInitialMetrics(recipeKey: RecipeKey, previousMetrics?: Record<string, number> | null, countUnit?: string) {
   const initialMetrics: Record<string, number> = {};
 
-  for (const field of recipeRegistry[recipeKey].fields) {
+  for (const field of getRecipeFieldDefinitions(recipeKey, countUnit)) {
     const rawValue = previousMetrics?.[field.key] ?? field.defaultValue;
     initialMetrics[field.key] = normalizeMetricForField(field, rawValue);
   }
@@ -609,12 +664,13 @@ export function getRecipeInitialMetrics(recipeKey: RecipeKey, previousMetrics?: 
 export function prepareRecipeCaptureInput(
   recipeKey: RecipeKey,
   previousMetrics?: Record<string, number> | null,
+  countUnit?: string,
 ) {
   const definition = getRecipeDefinition(recipeKey);
 
   return {
-    fields: getRecipeFieldDefinitions(recipeKey),
-    initialMetrics: getRecipeInitialMetrics(recipeKey, previousMetrics),
+    fields: getRecipeFieldDefinitions(recipeKey, countUnit),
+    initialMetrics: getRecipeInitialMetrics(recipeKey, previousMetrics, countUnit),
     layoutKind: definition.layoutKind,
     previousMetrics: previousMetrics ?? null,
     processKind: definition.processKind,
@@ -702,6 +758,8 @@ export function getComparisonScalarForRecipe(
       return roundMetric(finiteOrZero(metrics.distance));
     case 'floors':
       return roundMetric(finiteOrZero(metrics.floors));
+    case 'count':
+      return roundMetric(countedIn(metrics)?.value ?? 0);
     case 'load':
       return roundMetric(finiteOrZero(metrics.load));
     default:
@@ -714,7 +772,7 @@ export function isLiveCardioRecipeKey(recipeKey: RecipeKey): recipeKey is LiveCa
 }
 
 export function summarizeMetrics(recipeKey: RecipeKey, metrics: Record<string, number>) {
-  const fields = recipeRegistry[recipeKey].fields;
+  const fields = getRecipeFieldDefinitions(recipeKey, countedIn(metrics)?.unit);
   const hasCompleteRecipeMetrics = fields.every(field => typeof metrics[field.key] === 'number');
 
   if (hasCompleteRecipeMetrics) {
@@ -724,8 +782,8 @@ export function summarizeMetrics(recipeKey: RecipeKey, metrics: Record<string, n
   return summarizeAvailableMetrics(metrics);
 }
 
-export function validateRecipeMetrics(recipeKey: RecipeKey, metrics: Record<string, number>) {
-  const fields = recipeRegistry[recipeKey].fields;
+export function validateRecipeMetrics(recipeKey: RecipeKey, metrics: Record<string, number>, countUnit?: string) {
+  const fields = getRecipeFieldDefinitions(recipeKey, countUnit);
   const seenKeys = Object.keys(metrics);
 
   if (seenKeys.length !== fields.length) {
@@ -764,6 +822,14 @@ export function validateRecipeMetrics(recipeKey: RecipeKey, metrics: Record<stri
 function formatCount(value: number, unit: string) {
   const rounded = roundMetric(value);
   return `${rounded} ${rounded === 1 ? unit : `${unit}s`}`;
+}
+
+/** "5 laps", "1 lap". What is counted is kept in the plural. */
+function formatCounted(metrics: Record<string, number>) {
+  const { unit, value } = countedIn(metrics) ?? { unit: 'times', value: 0 };
+  const counted = unit === 'count' ? 'times' : unit;
+  const one = counted.replace(/ies$/, 'y').replace(/(ss|x|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
+  return `${formatNumber(value)} ${value === 1 ? one : counted}`;
 }
 
 function formatDistance(value: number) {

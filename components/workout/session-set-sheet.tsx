@@ -24,8 +24,8 @@ export function SessionSetSheet({ edited, onClose }: { edited: EditedSet; onClos
   const { exercise, set } = edited;
   const { theme } = useReedTheme();
   const [open, setOpen] = useState(true);
-  const fields = getRecipeFieldDefinitions(exercise.recipeKey);
-  const [draft, setDraft] = useState(() => draftSetMetrics(exercise.recipeKey, (set ?? exercise.sets.at(-1))?.metrics ?? null));
+  const fields = getRecipeFieldDefinitions(exercise.recipeKey, exercise.countUnit);
+  const [draft, setDraft] = useState(() => draftSetMetrics(exercise.recipeKey, (set ?? exercise.sets.at(-1))?.metrics ?? null, exercise.countUnit));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const updateSet = useMutation(api.liveSessions.updateSet);
   const deleteSet = useMutation(api.liveSessions.deleteSet);
@@ -40,7 +40,7 @@ export function SessionSetSheet({ edited, onClose }: { edited: EditedSet; onClos
   }
 
   function save() {
-    const metrics = parseSetDraft(exercise.recipeKey, draft);
+    const metrics = parseSetDraft(exercise.recipeKey, draft, exercise.countUnit);
     void run(() => set
       ? updateSet({ metrics, setLogId: set.setLogId, setOutcomeDetails: set.setOutcomeDetails ?? undefined, warmup: set.warmup })
       : addSet({ metrics, sessionExerciseId: exercise.sessionExerciseId }));

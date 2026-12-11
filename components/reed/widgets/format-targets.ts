@@ -1,3 +1,5 @@
+import { countedIn } from '@/domains/workout/recipes';
+
 type Target = { metrics: Record<string, number> };
 
 function formatNumber(value: number) {
@@ -14,7 +16,10 @@ function formatDuration(seconds: number) {
 function describeTarget({ metrics }: Target) {
   const reps = metrics.reps ?? metrics.leftReps;
   const duration = metrics.duration ?? metrics.time ?? metrics.leftDuration;
+  const counted = countedIn(metrics);
   const parts: string[] = [];
+
+  if (counted) parts.push(`${formatNumber(counted.value)} ${counted.unit}`);
 
   if (reps !== undefined) parts.push(formatNumber(reps));
   if (duration !== undefined) parts.push(formatDuration(duration));

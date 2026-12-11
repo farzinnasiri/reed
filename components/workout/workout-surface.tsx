@@ -262,9 +262,11 @@ function WorkoutSurfaceContent({ entryIntent, onBack, onEntryIntentHandled }: Wo
       name: 'addExercises',
       args: { clientIds: items.map(() => newLocalId()), exerciseCatalogIds: items.map(item => item._id) },
       seeds: items.map(item => ({
+        countUnit: item.countUnit,
         exerciseCatalogId: item._id,
         exerciseName: item.name,
         imageUrl: item.imageUrl,
+        instructions: item.instructions,
         mainMuscleGroups: item.mainMuscleGroups,
         modifierCapabilities: item.modifierCapabilities,
         recipeKey: item.recipeKey,

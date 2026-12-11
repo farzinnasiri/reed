@@ -19,10 +19,10 @@ type SetOutcomeDetails = {
 };
 
 export function normalizeSetMetrics(
-  recipeKey: SessionExerciseWithRecipe['recipeKey'],
+  { countUnit, recipeKey }: Pick<SessionExerciseWithRecipe, 'countUnit' | 'recipeKey'>,
   metrics: Record<string, number>,
 ) {
-  return validateRecipeMetrics(recipeKey, metrics);
+  return validateRecipeMetrics(recipeKey, metrics, countUnit);
 }
 
 export function normalizeSetOutcomeDetails(

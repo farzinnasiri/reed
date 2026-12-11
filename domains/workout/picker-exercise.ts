@@ -12,10 +12,12 @@ export function pickerExercise(row: CatalogRow, imageUrl: string | null) {
   return {
     aliases: row.aliases,
     canonicalFamily: row.canonicalFamily,
+    countUnit: row.countUnit,
     equipment: row.equipment,
     exerciseClass: row.exerciseClass,
     exerciseId: row.exerciseId,
     imageUrl,
+    instructions: row.instructions,
     isOwn: row.ownerId !== undefined,
     mainMuscleGroups: row.mainMuscleGroups,
     modifierCapabilities: normalizeExerciseModifierCapabilities(

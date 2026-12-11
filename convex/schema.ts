@@ -136,6 +136,10 @@ export default defineSchema({
     defaultSummaryFormat: v.optional(v.string()),
     searchText: v.string(),
     notes: v.optional(v.string()),
+    // How to do it, when whoever made it said.
+    instructions: v.optional(v.string()),
+    // What its sets count ("laps"), for the recipes that count something.
+    countUnit: v.optional(v.string()),
     // Whose exercise it is, when someone made their own; the rest are everyone's.
     ownerId: v.optional(v.id('profiles')),
     updatedAt: v.number(),
@@ -209,6 +213,9 @@ export default defineSchema({
     addedAt: v.number(),
     exerciseName: v.string(),
     recipeKey: recipeKeyOrNullValidator,
+    countUnit: v.optional(v.string()),
+    // What Reed wants from it this time ("easy, both directions"), from the plan or change that added it.
+    note: v.optional(v.string()),
     defaultSummaryFormat: v.optional(v.string()),
     exerciseClass: v.string(),
     modifierCapabilities: v.optional(exerciseModifierCapabilitiesValidator),

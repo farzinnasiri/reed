@@ -212,6 +212,9 @@ export function ExercisePage({
             <ReedText numberOfLines={2} style={styles.setLabel} tone="secondary" variant="caption">{setLabel}</ReedText>
           ) : null}
         </View>
+        {history.exercise?.guidance && !capture.isEditingSet ? (
+          <ExerciseGuidance key={history.exercise.sessionExerciseId} text={history.exercise.guidance} />
+        ) : null}
         <ExerciseImageViewer
           imageUrl={imageUrl}
           name={title}
@@ -298,5 +301,21 @@ export function ExercisePage({
         </View>
       </View>
     </ReedSwapExercise>
+  );
+}
+
+/** How to do it, and what Reed wants from it today. Two lines until it is tapped. */
+function ExerciseGuidance({ text }: { text: string }) {
+  const { theme } = useReedTheme();
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <Pressable
+      accessibilityHint={isOpen ? "Shows less" : "Shows all of it"}
+      accessibilityRole="button"
+      onPress={() => setIsOpen((open) => !open)}
+      style={{ paddingHorizontal: theme.spacing.gutter }}
+    >
+      <ReedText numberOfLines={isOpen ? undefined : 2} tone="secondary" variant="caption">{text}</ReedText>
+    </Pressable>
   );
 }

@@ -1,5 +1,5 @@
 import type { RecipeKey } from '../workout/recipes';
-import { summarizeMetrics } from '../workout/recipes';
+import { countedIn, summarizeMetrics } from '../workout/recipes';
 
 type RecordKind =
   | 'estimated_1rm'
@@ -11,7 +11,8 @@ type RecordKind =
   | 'distance'
   | 'fastest_1k'
   | 'fastest_5k'
-  | 'floors';
+  | 'floors'
+  | 'count';
 
 export type ActivityRecordInput = {
   activityLogId: string;
@@ -118,7 +119,8 @@ const rules: RecordRule[] = [
     label: 'Longest effort',
     priority: 45,
     calculate: activity => {
-      const duration = getDurationSeconds(activity.metrics);
+      // Laps that took longer are not a better set of laps.
+      const duration = activity.recipeKey === 'count_time' ? 0 : getDurationSeconds(activity.metrics);
       if (duration <= 0) return null;
       return buildCandidate(activity, 'duration', 'Longest effort', duration, 's', formatDuration(duration), summarizeMetrics(activity.recipeKey, activity.metrics));
     },
@@ -155,6 +157,16 @@ const rules: RecordRule[] = [
       const floors = finiteOrZero(activity.metrics.floors);
       if (floors <= 0) return null;
       return buildCandidate(activity, 'floors', 'Most floors', floors, 'floors', `${formatInteger(floors)} floors`, summarizeMetrics(activity.recipeKey, activity.metrics));
+    },
+  },
+  {
+    kind: 'count',
+    label: 'Most counted',
+    priority: 46,
+    calculate: activity => {
+      const counted = activity.recipeKey === 'count' || activity.recipeKey === 'count_time' ? countedIn(activity.metrics) : null;
+      if (!counted || counted.value <= 0) return null;
+      return buildCandidate(activity, 'count', `Most ${counted.unit}`, counted.value, counted.unit, `${formatInteger(counted.value)} ${counted.unit}`, summarizeMetrics(activity.recipeKey, activity.metrics));
     },
   },
 ];
