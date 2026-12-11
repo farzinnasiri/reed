@@ -18,6 +18,7 @@ import { applyTurnEffects } from './reedEngineWrites';
 import { replyModeValidator, turnEffectsValidator } from './reedEngineValues';
 import { evalMetaValidator, type EvalMeta } from './reedEvalFlagValues';
 import { replySurface } from './reedEngineBudget';
+import { answerByNotification } from './notificationAnswers';
 import { BURST_WINDOW_MS, HISTORY_MAX, failReply, insertReply, pendingReply, scheduleReply, startFollowUp, type ReplyArgs } from './reedReplies';
 import schema from './schema';
 import { assignMessageChapter, chapterGapMinutes, chapterMetadata, startsNewChapter } from './reedChapters';
@@ -278,7 +279,7 @@ export const sendMessage = mutation({
   returns: v.object({ threadId: v.id('reedThreads'), userMessageId: v.id('reedMessages'), assistantMessageId: v.union(v.id('reedMessages'), v.null()) }),
   handler: async (ctx, args) => {
     if (args.content.trim().length > 8000) throw new ConvexError('Message is too long.');
-    return await startTurn(ctx, args);
+    return await startTurn(ctx, await requireViewerProfile(ctx), args);
   },
 });
 
@@ -297,11 +298,11 @@ export const shareWithReed = mutation({
   },
   handler: async (ctx, args) => {
     if (args.content.trim().length > MAX_SHARED_CHARACTERS) throw new ConvexError(`Reed can take up to ${MAX_SHARED_CHARACTERS.toLocaleString('en-US')} characters at once.`);
-    return await startTurn(ctx, { ...args, source: 'shared' });
+    return await startTurn(ctx, await requireViewerProfile(ctx), { ...args, source: 'shared' });
   },
 });
 
-async function startTurn(ctx: MutationCtx, args: {
+export async function startTurn(ctx: MutationCtx, profile: Doc<'profiles'>, args: {
   context?: Doc<'reedMessages'>['context'];
   attachments?: Array<{ storageId: Id<'_storage'> }>;
   clientNonce?: string;
@@ -318,7 +319,6 @@ async function startTurn(ctx: MutationCtx, args: {
     throw new ConvexError(`Reed can read up to ${MAX_REED_IMAGE_ATTACHMENTS} images per message.`);
   }
 
-  const profile = await requireViewerProfile(ctx);
   const now = Date.now();
   const attachmentMetadata = await validateImageAttachments(ctx, attachments);
 
@@ -659,6 +659,7 @@ export const completeAssistantMessage = internalMutation({
     // Once this day's talk has gone quiet, Reed writes it up in his journal. Later messages
     // schedule a later write; the earlier one sees them and stands down.
     await ctx.scheduler.runAfter(JOURNAL_AFTER_MS, internal.reedMemory.writeJournalDay, { profileId: message.profileId, afterMessageAt: lastAt });
+    await answerByNotification(ctx, message, bubbles.join('\n\n'));
     // They wrote while this was being written: answer that next.
     await startFollowUp(ctx, message.threadId, lastAt, message.replyMode);
     return { status: 'completed' as const, widgetKind: presentation.widget?.kind ?? null, replyCount: presentation.replies?.length ?? 0, hasUi: Boolean(ui), proposalError: applied.proposalError ?? null };

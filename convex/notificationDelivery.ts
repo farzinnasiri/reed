@@ -11,6 +11,7 @@ import {
 } from './notificationTypes';
 import type { Id } from './_generated/dataModel';
 import { captureBackendEvent } from './backendTelemetry';
+import { replyOptions } from './notificationReplies';
 
 export const recordSendResults = internalMutation({
   args: {
@@ -133,7 +134,7 @@ export const sendDueIntents = internalAction({
 
     for (const intent of intents) {
       try {
-        const tickets = await sendExpoPushBatch(intent);
+        const tickets = await sendExpoPushBatch(intent, await replyOptions(ctx, intent));
         const okCount = tickets.filter(ticket => ticket?.status === 'ok').length;
         await ctx.runMutation(internal.notificationDelivery.recordSendResults, {
           claimedAt: intent.claimedAt,
@@ -237,11 +238,12 @@ export const checkReceipts = internalAction({
   },
 });
 
-async function sendExpoPushBatch(intent: ClaimedNotificationIntent) {
+async function sendExpoPushBatch(intent: ClaimedNotificationIntent, reply: Awaited<ReturnType<typeof replyOptions>>) {
   const response = await fetch(EXPO_PUSH_SEND_URL, {
     body: JSON.stringify(intent.devices.map(device => ({
       body: intent.body,
-      data: intent.data,
+      categoryId: reply?.categoryId,
+      data: { ...intent.data, ...reply?.data },
       sound: 'default',
       title: intent.title,
       to: device.expoPushToken,

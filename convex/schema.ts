@@ -47,6 +47,7 @@ import {
   trainingProfileValidator,
 } from './profileValidators';
 import { countRuleValidator, journeyTargetValidator } from './targetValidators';
+import { notificationKindValidator } from './notificationTypes';
 
 export default defineSchema({
   profiles: defineTable({
@@ -771,16 +772,12 @@ export default defineSchema({
     dedupeKey: v.string(),
     expiresAt: v.optional(v.number()),
     failureReason: v.optional(v.string()),
-    kind: v.union(
-      v.literal('coach_catchup'),
-      v.literal('digest'),
-      v.literal('reminder'),
-      v.literal('reward'),
-      v.literal('system'),
-    ),
+    kind: notificationKindValidator,
     lastAttemptAt: v.optional(v.number()),
     priority: v.union(v.literal('high'), v.literal('low'), v.literal('normal')),
     profileId: v.id('profiles'),
+    // The hash of the key that lets one notification be answered without opening the app.
+    replyKeyHash: v.optional(v.string()),
     scheduledFor: v.number(),
     skipReason: v.optional(v.string()),
     status: v.union(
@@ -796,6 +793,7 @@ export default defineSchema({
   })
     .index('by_profile_id_and_created_at', ['profileId', 'createdAt'])
     .index('by_profile_id_and_dedupe_key', ['profileId', 'dedupeKey'])
+    .index('by_reply_key_hash', ['replyKeyHash'])
     .index('by_status_and_scheduled_for', ['status', 'scheduledFor']),
   notificationDeliveries: defineTable({
     deviceId: v.id('notificationDevices'),
@@ -833,13 +831,7 @@ export default defineSchema({
     expiresAt: v.optional(v.number()),
     failureReason: v.optional(v.string()),
     kind: v.string(),
-    notificationKind: v.optional(v.union(
-      v.literal('coach_catchup'),
-      v.literal('digest'),
-      v.literal('reminder'),
-      v.literal('reward'),
-      v.literal('system'),
-    )),
+    notificationKind: v.optional(notificationKindValidator),
     notificationIntentId: v.optional(v.id('notificationIntents')),
     priority: v.union(v.literal('high'), v.literal('low'), v.literal('normal')),
     profileId: v.id('profiles'),

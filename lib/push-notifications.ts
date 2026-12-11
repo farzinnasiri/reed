@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 import { appPulseRoute, appYouRoute } from '@/components/home/app-routes';
 import { getAppNotificationPermissionStatusAsync, requestAppNotificationPermissionsAsync } from '@/lib/background-alerts';
 import { startClientWideEvent } from '@/lib/client-observability';
+import { isNotificationReply } from '@/lib/notification-replies';
 
 const CLIENT_INSTALL_ID_KEY = 'reed.push.clientInstallId.v1';
 const REMOTE_NOTIFICATION_CHANNEL_ID = 'reed-updates-v1';
@@ -134,6 +135,8 @@ function installNotificationResponseHandler() {
   responseHandlerInstalled = true;
 
   Notifications.addNotificationResponseReceivedListener(response => {
+    // Sent from the notification on iOS, so there is nowhere to go.
+    if (Platform.OS === 'ios' && isNotificationReply(response)) return;
     const data = response.notification.request.content.data;
     const destination = getNotificationDestination(data);
     if (destination) {

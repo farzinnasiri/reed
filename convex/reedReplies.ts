@@ -3,6 +3,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { ReplyMode } from '../reed-engine/core/types';
+import { answerByNotification } from './notificationAnswers';
 import { EXPIRY_GRACE_MS, THINKING_REPLY_BUDGET_MS, replyBudgetMs, replySurface, type ReplySurface } from './reedEngineBudget';
 
 // The life of one Reed reply (docs/state-machines.md §4). A reply is a pending assistant row:
@@ -116,7 +117,9 @@ export async function failReply(ctx: MutationCtx, reply: Doc<'reedMessages'>, er
     replyActivity: undefined,
     holdingSentAt: undefined,
   });
-  if (options.followUp) await startFollowUp(ctx, reply.threadId, failedAt, reply.replyMode);
+  // Something newer is being answered instead, so there is no failure to report.
+  if (!options.followUp || await startFollowUp(ctx, reply.threadId, failedAt, reply.replyMode)) return;
+  await answerByNotification(ctx, reply, 'I couldn\'t answer that just now. Open the chat to try again.');
 }
 
 function isPersonMessage(row: Doc<'reedMessages'>) {

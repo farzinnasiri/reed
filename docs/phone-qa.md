@@ -19,6 +19,9 @@ Run this short pass on a physical **Android** and **iOS** device (not Expo Go an
 - Tap `"Off"` on any Reed reply, type a 2-line note (verify auto-grow), submit, and confirm the flagged state shows cleanly.
 - If a **CommitmentCard** is proposed or active: test `Start it`, `+1 done`, `Use skip`, and `Let it go` (or verify a finished **Proof Card** renders cleanly).
 
+- Reply to one of Reed's notifications from the lock screen with the app fully closed (press and hold it, **Reply**): the app stays closed, the message is in the chat once, and Reed's answer arrives as a notification you can reply to again.
+- Do it in airplane mode: a "Not sent yet" notification appears, and the message is sent once when you next open Reed with signal.
+
 ## 4. On-device dictation & camera markup
 - Tap the microphone button in the chat composer: confirm OS mic permission prompts only on tap (never on launch), dictation transcribes **on-device**, and stopping delivers text into the draft without freezing the composer.
 - Confirm desktop/web (`make dev`) shows **no** microphone button anywhere.

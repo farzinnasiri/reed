@@ -216,7 +216,7 @@ Rules:
 
 ## Notifications
 
-Rest alerts belong to the active session and remain scheduled across screen navigation. Remote Reed updates use authenticated, installation-specific Expo push registrations and profile notification preferences. Sign-out revokes the installation before ending authentication; delivery is still subject to the backend's notification intent and preference rules.
+Rest alerts belong to the active session and remain scheduled across screen navigation. Remote Reed updates use authenticated, installation-specific Expo push registrations and profile notification preferences. Sign-out revokes the installation before ending authentication; delivery is still subject to the backend's notification intent and preference rules. A notification that carries one of Reed's messages can be answered in place; his answer to that comes back as a notification.
 
 ---
 

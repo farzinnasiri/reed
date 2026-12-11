@@ -1,5 +1,6 @@
 import { ConvexError, v } from 'convex/values';
-import { internalMutation } from './_generated/server';
+import type { Id } from './_generated/dataModel';
+import { internalMutation, type MutationCtx } from './_generated/server';
 import { actionClaimIsLive } from './actionLease';
 import {
   assertNotificationCopy,
@@ -30,7 +31,7 @@ export const enqueueIntent = internalMutation({
   },
   returns: v.id('notificationIntents'),
   handler: async (ctx, args) => {
-    assertNotificationCopy(args.title, args.body);
+    assertNotificationCopy(args.title, args.body, args.kind);
     if (!args.dedupeKey.trim()) throw new ConvexError('Notification dedupe key is required.');
     if (args.expiresAt !== undefined && args.expiresAt <= args.scheduledFor) {
       throw new ConvexError('Notification expiry must be after the scheduled time.');
@@ -119,6 +120,7 @@ export const claimDueIntents = internalMutation({
       expoPushToken: v.string(),
     })),
     intentId: v.id('notificationIntents'),
+    profileId: v.id('profiles'),
     title: v.string(),
   })),
   handler: async (ctx, args) => {
@@ -158,7 +160,9 @@ export const claimDueIntents = internalMutation({
         continue;
       }
 
-      if (isInsideNotificationQuietHours(args.now, preferences)) {
+      // They wrote first: the answer comes now, and takes nothing from what Reed may start himself.
+      const isAnswer = intent.kind === 'answer';
+      if (!isAnswer && isInsideNotificationQuietHours(args.now, preferences)) {
         await ctx.db.patch(intent._id, {
           scheduledFor: args.now + 30 * 60 * 1000,
           updatedAt: args.now,
@@ -166,16 +170,8 @@ export const claimDueIntents = internalMutation({
         continue;
       }
 
-      const recentDeliveries = await ctx.db
-        .query('notificationDeliveries')
-        .withIndex('by_profile_id_and_status_and_sent_at', q =>
-          q
-            .eq('profileId', intent.profileId)
-            .eq('status', 'ticket_ok')
-            .gte('sentAt', args.now - 24 * 60 * 60 * 1000),
-        )
-        .collect();
-      if (recentDeliveries.length >= preferences.maxPerDay) {
+      const recentDeliveries = isAnswer ? [] : await recentOwnDeliveries(ctx, intent.profileId, args.now);
+      if (recentDeliveries.length >= preferences.maxPerDay && !isAnswer) {
         await ctx.db.patch(intent._id, {
           skipReason: 'daily_limit',
           status: 'skipped',
@@ -224,6 +220,7 @@ export const claimDueIntents = internalMutation({
           expoPushToken: device.expoPushToken,
         })),
         intentId: intent._id,
+        profileId: intent.profileId,
         title: intent.title,
       });
     }
@@ -251,3 +248,15 @@ export const failIntentSend = internalMutation({
     return null;
   },
 });
+
+/** What Reed sent on his own in the last day: answers to their replies are not counted. */
+async function recentOwnDeliveries(ctx: MutationCtx, profileId: Id<'profiles'>, now: number) {
+  const deliveries = await ctx.db
+    .query('notificationDeliveries')
+    .withIndex('by_profile_id_and_status_and_sent_at', q =>
+      q.eq('profileId', profileId).eq('status', 'ticket_ok').gte('sentAt', now - 24 * 60 * 60 * 1000),
+    )
+    .collect();
+  const intents = await Promise.all(deliveries.map(({ intentId }) => ctx.db.get(intentId)));
+  return deliveries.filter((_, index) => intents[index]?.kind !== 'answer');
+}

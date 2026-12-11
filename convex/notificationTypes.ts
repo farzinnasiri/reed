@@ -4,11 +4,14 @@ import type { Id } from './_generated/dataModel';
 export const EXPO_PUSH_SEND_URL = 'https://exp.host/--/api/v2/push/send';
 export const EXPO_PUSH_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
 export const MAX_SEND_BATCH_SIZE = 20;
+export const ANSWER_MAX_LENGTH = 1000;
 export const RECEIPT_CHECK_DELAY_MS = 15 * 60 * 1000;
 
 const CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export const notificationKindValidator = v.union(
+  // Reed answering a reply sent from a notification.
+  v.literal('answer'),
   v.literal('coach_catchup'),
   v.literal('digest'),
   v.literal('reminder'),
@@ -19,7 +22,7 @@ export const notificationKindValidator = v.union(
 export const notificationPriorityValidator = v.union(v.literal('high'), v.literal('low'), v.literal('normal'));
 export const notificationDataValidator = v.record(v.string(), v.string());
 
-export type NotificationKind = 'coach_catchup' | 'digest' | 'reminder' | 'reward' | 'system';
+export type NotificationKind = 'answer' | 'coach_catchup' | 'digest' | 'reminder' | 'reward' | 'system';
 
 export type ClaimedNotificationIntent = {
   body: string;
@@ -30,6 +33,7 @@ export type ClaimedNotificationIntent = {
     expoPushToken: string;
   }[];
   intentId: Id<'notificationIntents'>;
+  profileId: Id<'profiles'>;
   title: string;
 };
 
@@ -58,12 +62,14 @@ export type ExpoPushReceipt =
       status: 'error';
     };
 
-export function assertNotificationCopy(title: string, body: string) {
+export function assertNotificationCopy(title: string, body: string, kind: NotificationKind) {
   if (!title.trim() || title.length > 80) {
     throw new ConvexError('Notification title must be 1-80 characters.');
   }
-  if (!body.trim() || body.length > 180) {
-    throw new ConvexError('Notification body must be 1-180 characters.');
+  // Reed's answers are read in the notification itself.
+  const limit = kind === 'answer' ? ANSWER_MAX_LENGTH : 180;
+  if (!body.trim() || body.length > limit) {
+    throw new ConvexError(`Notification body must be 1-${limit} characters.`);
   }
 }
 

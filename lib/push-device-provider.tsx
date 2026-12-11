@@ -3,6 +3,8 @@ import { useMutation } from 'convex/react';
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
 import { api } from '@/convex/_generated/api';
+import type { Id } from '@/convex/_generated/dataModel';
+import { startNotificationReplies } from './notification-replies';
 import { createPushDeviceLifecycle } from './push-device-lifecycle';
 import { disablePushDeviceAsync, registerPushDeviceAsync } from './push-notifications';
 import { subscribePermissionChanges } from './permission-runtime';
@@ -23,11 +25,12 @@ export function PushDeviceProvider({
   profileId,
   children,
 }: {
-  profileId: string | null;
+  profileId: Id<'profiles'> | null;
   children: ReactNode;
 }) {
   const disableDevice = useMutation(api.notificationDevices.disableCurrentDevice);
   const registerDevice = useMutation(api.notificationDevices.registerDevice);
+  const sendMessage = useMutation(api.reed.sendMessage);
   const owner = useMemo(() => {
     const next = createDeviceOwner(disableDevice, registerDevice);
     if (!profileId) next.dispose();
@@ -55,6 +58,11 @@ export function PushDeviceProvider({
       owner.dispose();
     };
   }, [owner, profileId]);
+
+  useEffect(() => {
+    if (!profileId || (Platform.OS !== 'android' && Platform.OS !== 'ios')) return;
+    return startNotificationReplies({ profileId, sendMessage });
+  }, [profileId, sendMessage]);
 
   return <Context.Provider value={owner}>{children}</Context.Provider>;
 }

@@ -135,6 +135,8 @@ Outbound (`convex/outboundMessages.ts`), driven by the one-minute cron:
 
 Notification intents follow the same reuse and claim rules, with `lastAttemptAt` as the claim. Quiet-hours deferral and preference skips still apply when an expired claim is taken again. `recordSendResults` and `failIntentSend` no-op unless the intent is `sending` for that `lastAttemptAt`.
 
+**Replying from a notification.** A push about one of Reed's chat messages (`data.reedMessageId`) carries a key that posts one message to that person's chat without a sign-in, because the phone may be locked and the app closed (`convex/notificationReplies.ts`). Only the key's hash is stored, on the intent (`replyKeyHash`); it is written at each send, lasts seven days, and needs the person to still have an enabled device. The message's nonce is `notification:<intent id>`, so a reply sent twice is one message. When the newest message from the person has that nonce, the finished (or failed) reply is enqueued as an intent of kind `answer` and sent at once (`convex/notificationAnswers.ts`): it ignores quiet hours, the daily limit and the minimum gap, and does not count toward them. On iOS the reply is sent by `modules/reed-reply`, which keeps it on the phone until the server has it; the app sends what is left when it opens (`lib/notification-replies.ts`). Android opens the app to send.
+
 Delivery rows are a second machine: `ticket_ok | ticket_error` then, for `ticket_ok` only, `receipt_ok | receipt_error`. Receipt checks do not change the intent.
 
 ## 7. Speaking gate and attention budget
