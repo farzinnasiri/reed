@@ -184,8 +184,6 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
         <ReedButton label="Hear workout" variant="secondary" disabled={!soundPreference.ready || !soundPreference.enabled} onPress={() => previewSound('workoutComplete')} />
         <ReedButton label="Hear rest" variant="secondary" disabled={!soundPreference.ready || !soundPreference.enabled} onPress={() => previewSound('restComplete')} />
       </View>
-      {/* Required by the sounds' CC BY 4.0 licence. See assets/sounds/README.md. */}
-      <ReedText tone="muted" variant="caption">Sounds by Google, from Material Design, CC BY 4.0.</ReedText>
     </View>
     <View style={{ gap: theme.spacing.sm }}>
       <ReedText variant="bodyStrong">Start countdown</ReedText>

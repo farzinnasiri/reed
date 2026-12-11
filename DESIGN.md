@@ -542,21 +542,21 @@ Scroll-based pickers settle after 120ms without another changed value. Imperativ
 
 ### Sound
 
-`design/sounds.ts` owns sound events; `design/sound-policy.ts` owns gain, timing and cancellation. Assets are Google's Material Design product sounds (CC BY 4.0, credited under You → Preferences), unmodified apart from trims and fades, documented in `assets/sounds/README.md` and rebuilt by `scripts/build-sounds.sh`. Native playback uses the installed `expo-audio`. Web plays the same files through Web Audio after a trusted gesture unlocks it.
+`design/sounds.ts` owns sound events; `design/sound-policy.ts` owns gain, timing and cancellation. Every cue is the same soft mallet instrument in D major pentatonic, made by `scripts/build-sounds.py`, where its notes and loudness live; see `assets/sounds/README.md`. Cues play at full volume. Native playback uses the installed `expo-audio`. Web plays the same files through Web Audio after a trusted gesture unlocks it.
 
 | Moment | Cue |
 |:--|:--|
-| Fresh visible Reed reply | Ambient notification, once per reply |
-| Profile, goal, weight or quick-log saved | Confirm, after persistence |
-| Onboarding completed | Decorative celebration, after persistence |
-| Workout created | Selection-complete celebration; draft/resume/history remain silent |
-| Workout finished with logged sets | Simple celebration, after persistence; recap mounting stays silent |
-| Rest deadline reached, Reed open | The gentle alarm's first phrase (2.9s), no countdown ticks |
-| Rest deadline reached, phone locked | The rest notification: two phrases of the gentle alarm (6.3s), Time Sensitive |
+| Fresh visible Reed reply | A soft rising fifth, once per reply |
+| Profile, goal, weight or quick-log saved | One small tap, after persistence |
+| Onboarding completed | A slow rise into a chord, after persistence |
+| Workout created | Three quick notes up; draft/resume/history remain silent |
+| Workout finished with logged sets | Four notes up into a chord, after persistence; recap mounting stays silent |
+| Rest deadline reached, Reed open | Two quick pairs and a high note (2s), no countdown ticks. Rings over the silent switch and turns music down |
+| Rest deadline reached, phone locked | The rest notification: the same call three times, each louder (4.6s), Time Sensitive |
 
 Sound effects default on with a device-local toggle under You → Preferences, separate from haptics and coach updates. Hear Reed, Hear workout and Hear rest preview their moods without modifying training data. Off stops foreground playback, invalidates pending cues and moves a running native rest alert onto a silent channel. Background alert vibration remains controlled by notification/device settings.
 
-Cues never loop or stack. The ordinary minimum interval is 700ms so the selected clips can finish; a workout/rest outcome can replace a quiet reply. A cue delayed more than one second is dropped. Hidden pages, stale catch-up, typing, navigation, themes, switches, picker detents, ordinary set logging and failed actions stay silent. Recording suppresses audio so it cannot enter voice notes. Native cues mix with other audio, respect silent mode and do not keep a background playback session alive. Web follows browser audio rules, including autoplay restrictions, and cannot guarantee native silent-switch behavior or locked-screen rest alerts. Blocked audio has no louder notification fallback. Native background rest keeps the same reduced-volume WAV and requires a rebuilt binary for updated bundled notification audio.
+Cues never loop or stack. The ordinary minimum interval is 700ms so the selected clips can finish; a workout/rest outcome can replace a quiet reply. A cue delayed more than one second is dropped. Hidden pages, stale catch-up, typing, navigation, themes, switches, picker detents, ordinary set logging and failed actions stay silent. Recording suppresses audio so it cannot enter voice notes. Native cues mix with other audio and respect silent mode, except the rest alarm: a timer someone started rings like the phone's own. None keeps a background playback session alive. Web follows browser audio rules, including autoplay restrictions, and cannot guarantee native silent-switch behavior or locked-screen rest alerts. Blocked audio has no louder notification fallback. The locked-phone alarm is bundled, so a new one needs a rebuilt binary, and the silent switch still mutes it.
 
 ## Workout surfaces
 

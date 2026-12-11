@@ -6,8 +6,8 @@ type RestCompleteAlertPayload = {
 };
 
 export const restCompleteAlert: ScheduledAlertDefinition<RestCompleteAlertPayload> = {
-  // v5: the sound changed to the gentle alarm, and Android keeps a channel's first sound forever.
-  androidChannelId: 'rest-timer-alerts-v5',
+  // Raised whenever the sound changes: Android keeps a channel's first sound forever.
+  androidChannelId: 'rest-timer-alerts-v6',
   androidChannelName: 'Rest timer alerts',
   foregroundManaged: true,
   // Time Sensitive: a Workout Focus still lets the end of rest through. The silent switch still applies.
@@ -22,7 +22,7 @@ export const restCompleteAlert: ScheduledAlertDefinition<RestCompleteAlertPayloa
 
 export const silentRestCompleteAlert: ScheduledAlertDefinition<RestCompleteAlertPayload> = {
   ...restCompleteAlert,
-  androidChannelId: 'rest-timer-alerts-silent-v5',
+  androidChannelId: 'rest-timer-alerts-silent-v6',
   androidChannelName: 'Rest timer alerts (silent)',
   sound: null,
 };

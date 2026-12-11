@@ -90,7 +90,7 @@ test('muting, recording, hiding and expiry invalidate a cue waiting for playback
   assert.equal(await unavailable.emit('restComplete'), false);
 });
 
-test('native cues mix with music, respect silent mode and cancel before a pending seek completes', async () => {
+test('native cues mix with music and respect silent mode, the rest alarm does neither, and a pending seek can be cancelled', async () => {
   let finishSeek!: () => void;
   let plays = 0;
   let releases = 0;
@@ -109,6 +109,11 @@ test('native cues mix with music, respect silent mode and cancel before a pendin
   assert.equal(await playing, false);
   assert.equal(plays, 0);
   assert.deepEqual(mode, { allowsRecording: false, interruptionMode: 'mixWithOthers', playsInSilentMode: false, shouldPlayInBackground: false });
+  const ringing = audio.playForegroundSoundAsync(1, { alarm: true });
+  await new Promise(resolve => setImmediate(resolve));
+  finishSeek();
+  assert.equal(await ringing, true);
+  assert.deepEqual(mode, { allowsRecording: false, interruptionMode: 'duckOthers', playsInSilentMode: true, shouldPlayInBackground: false });
   audio.releaseForegroundSounds();
   assert.equal(releases, 1);
 });
@@ -126,7 +131,6 @@ test('web never queues locked audio; trusted unlock permits a cue and mute cance
     close() { this.state = 'closed'; return Promise.resolve(); }
     decodeAudioData() { return new Promise(resolve => { decoded = () => resolve({}); }); }
     createBufferSource() { return { connect() {}, disconnect() {}, start() { starts++; }, stop() {} }; }
-    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} }; }
   }
   Object.defineProperty(globalThis, 'window', { value: { AudioContext: AudioContextMock }, configurable: true });
   Object.defineProperty(globalThis, 'document', { value: { hidden: false }, configurable: true });
@@ -143,7 +147,7 @@ test('web never queues locked audio; trusted unlock permits a cue and mute cance
     const pending = audio.playForegroundSoundAsync(1);
     audio.stopForegroundSounds(); decoded(); await preparing;
     assert.equal(await pending, false); assert.equal(starts, 0);
-    assert.equal(await audio.playForegroundSoundAsync(1, { volume: 0.12 }), true);
+    assert.equal(await audio.playForegroundSoundAsync(1, { alarm: true }), true);
     assert.equal(starts, 1);
     audio.releaseForegroundSounds();
   } finally {

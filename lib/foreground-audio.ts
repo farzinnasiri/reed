@@ -41,18 +41,19 @@ export function releaseForegroundSounds() {
   audioPlayers.clear();
 }
 
-export async function playForegroundSoundAsync(source: AudioSource, options: { volume?: number; current?: () => boolean } = {}) {
+export async function playForegroundSoundAsync(source: AudioSource, options: { alarm?: boolean; current?: () => boolean } = {}) {
   stopForegroundSounds();
   const ticket = generation;
   const current = () => ticket === generation && (options.current?.() ?? true);
   const Audio = await getAudioModule();
   if (!Audio || !current()) return false;
 
-  // Voice recording changes the global session, so restore this for every outcome.
+  // Voice recording changes the global session, so set it for every outcome. A timer someone started
+  // rings like the phone's own: over the silent switch, with music turned down while it does.
   await Audio.setAudioModeAsync({
     allowsRecording: false,
-    interruptionMode: 'mixWithOthers',
-    playsInSilentMode: false,
+    interruptionMode: options.alarm ? 'duckOthers' : 'mixWithOthers',
+    playsInSilentMode: options.alarm ?? false,
     shouldPlayInBackground: false,
   });
   if (!current()) return false;
@@ -65,7 +66,6 @@ export async function playForegroundSoundAsync(source: AudioSource, options: { v
 
   await player.seekTo(0);
   if (!current()) return false;
-  player.volume = options.volume ?? 1;
   player.play();
   return true;
 }

@@ -120,7 +120,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-notifications',
       {
         color: '#3d66f2',
-        defaultChannel: 'rest-timer-alerts-v5',
+        defaultChannel: 'rest-timer-alerts-v6',
         icon: './assets/images/notification-icon.png',
         sounds: ['./assets/sounds/rest_alarm.wav'],
       },

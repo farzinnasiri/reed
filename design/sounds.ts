@@ -1,5 +1,5 @@
 import { playForegroundSoundAsync, stopForegroundSounds } from '@/lib/foreground-audio';
-import { createSoundPolicy, reedSounds, type SoundMoment } from './sound-policy';
+import { createSoundPolicy, type SoundMoment } from './sound-policy';
 
 export const soundSources = {
   workoutStart: require('../assets/sounds/workout_start.mp3'),
@@ -11,7 +11,7 @@ export const soundSources = {
 };
 
 export const soundPolicy = createSoundPolicy(
-  (moment, current) => playForegroundSoundAsync(soundSources[moment], { volume: reedSounds.volume[moment], current }),
+  (moment, current) => playForegroundSoundAsync(soundSources[moment], { alarm: moment === 'restComplete', current }),
   stopForegroundSounds,
 );
 export const workoutStarted = (id?: string) => { void soundPolicy.emit('workoutStart', id && `start:${id}`); };

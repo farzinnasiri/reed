@@ -46,7 +46,7 @@ export function releaseForegroundSounds() {
   if (context) void context.close().catch(() => {});
   context = null;
 }
-export async function playForegroundSoundAsync(source: AudioSource, options: { volume?: number; current?: () => boolean } = {}) {
+export async function playForegroundSoundAsync(source: AudioSource, options: { alarm?: boolean; current?: () => boolean } = {}) {
   const audio = context;
   if (!audio || audio.state !== 'running' || document.hidden) return false;
   stopForegroundSounds();
@@ -54,12 +54,10 @@ export async function playForegroundSoundAsync(source: AudioSource, options: { v
   const decoded = await buffer(source, audio);
   if (ticket !== generation || audio.state !== 'running' || document.hidden || options.current && !options.current()) return false;
   const voice = audio.createBufferSource();
-  const gain = audio.createGain();
   voice.buffer = decoded;
-  gain.gain.value = options.volume ?? 1;
-  voice.connect(gain); gain.connect(audio.destination);
+  voice.connect(audio.destination);
   voices.add(voice);
-  voice.onended = () => { voices.delete(voice); voice.disconnect(); gain.disconnect(); };
+  voice.onended = () => { voices.delete(voice); voice.disconnect(); };
   voice.start();
   return true;
 }
