@@ -1,132 +1,99 @@
 import { ConvexError, v } from 'convex/values';
-import { z } from 'zod';
 import {
   query,
   mutation,
   internalQuery,
-  env,
   type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
-import {
-  activeSession,
-  supportedPlanningExercise,
-  groundedTargets,
-  validatePlannedExercises,
-} from './plannedSessions';
-import { swapSafetyReason, applyUnloggedSwap } from './workout/swap';
+import type { OwnExercise } from '../domains/workout/own-exercises';
+import { workoutChangeSchema } from '../reed-engine/proposals';
+import { activeSession, isReplyTo, validatePlannedExercises } from './plannedSessions';
+import { prescribe, problemOf } from './reedExercises';
+import { insertSessionExercise, openAddedExercise, type ActiveSession } from './workout/rows';
+import { applyUnloggedSwap, snapshotOf, swapSafetyReason } from './workout/swap';
 import { actionStatusValidator, sessionActionFields } from './reedSessionActionValues';
 
-export const SESSION_ACTION_CONTRACT = 'reed-session-swap-v1';
-export function actorEnabled(profileId: Id<'profiles'>) {
-  // Closed by default; no client argument, chat reply or widget grants Actor permission.
-  return (env.REED_SESSION_ACTOR_PROFILE_IDS ?? '')
-    .split(',')
-    .map((id) => id.trim())
-    .includes(profileId);
-}
-const modelSwap = z.object({
-  operation: z.literal('swap'),
-  sessionId: z.string(),
-  sessionExerciseId: z.string(),
-  replacementCatalogId: z.string(),
-  expectedRevision: z.number().int().min(0),
-  setCount: z.number().int().min(1).max(8),
-  restSeconds: z.number().int().min(0).max(240),
-  rationale: z.string().trim().min(1).max(500),
-});
+export const SESSION_ACTION_CONTRACT = 'reed-session-change-v2';
+// A swap is for the exercise in front of them; one more exercise can wait until they get to it.
+const SWAP_MINUTES = 5;
+const ADD_MINUTES = 120;
 
+/** A change Reed wants to propose to the workout in progress, checked, or why it can't be. `drafts` are the exercises he made in the same turn. */
 export async function prepareSessionAction(
   ctx: MutationCtx,
   profileId: Id<'profiles'>,
   raw: unknown,
   user: Doc<'reedMessages'>,
   assistant: Doc<'reedMessages'>,
+  drafts: readonly OwnExercise[] = [],
 ) {
-  const parsed = modelSwap.safeParse(raw);
-  if (
-    !parsed.success ||
-    !actorEnabled(profileId) ||
-    user.role !== 'user' ||
-    user.profileId !== profileId ||
-    user.threadId !== assistant.threadId ||
-    assistant.source === 'background_coach' ||
-    !/\b(swap|replace|switch|change)\b/i.test(user.content)
-  )
-    return null;
+  const refuse = (error: string) => ({ ok: false as const, error });
+  if (!isReplyTo(user, assistant, profileId)) return refuse('A workout can only be changed in reply to the person.');
+  const parsed = workoutChangeSchema.safeParse(raw);
+  if (!parsed.success) return refuse(`The change is not filled in right: ${parsed.error.issues.map(({ message, path }) => `${path.join('.')} ${message}`).join('; ')}.`);
   const input = parsed.data;
   const session = await activeSession(ctx, profileId);
-  const exerciseId = ctx.db.normalizeId('liveSessionExercises', input.sessionExerciseId);
-  const replacementId = ctx.db.normalizeId('exerciseCatalog', input.replacementCatalogId);
-  const exercise = exerciseId ? await ctx.db.get(exerciseId) : null;
-  if (
-    !session ||
-    session._id !== input.sessionId ||
-    (session.structureRevision ?? 0) !== input.expectedRevision ||
-    !exercise ||
-    exercise.profileId !== profileId ||
-    exercise.sessionId !== session._id ||
-    !replacementId ||
-    replacementId === exercise.exerciseCatalogId ||
-    (await swapSafetyReason(ctx, session, exercise))
-  )
-    return null;
+  if (!session) return refuse('They have no workout in progress.');
   try {
-    const targets = await groundedTargets(
-      ctx,
-      profileId,
-      replacementId,
-      input.setCount,
-      input.restSeconds,
-    );
-    await validatePlannedExercises(ctx, profileId, [{ exerciseCatalogId: replacementId, targets }]);
-    return { session, exercise, replacementId, targets, rationale: input.rationale };
-  } catch {
-    return null;
+    const added = await prescribe(ctx, profileId, input, drafts);
+    if (input.operation === 'add') return { ok: true as const, added, exercise: null, rationale: input.rationale, session };
+    const exerciseId = ctx.db.normalizeId('liveSessionExercises', input.sessionExerciseId ?? '');
+    const exercise = exerciseId ? await ctx.db.get(exerciseId) : null;
+    if (!exercise || exercise.sessionId !== session._id) return refuse('That exercise is not in their workout. Take sessionExerciseId from workout_options.');
+    if (added.exerciseCatalogId === exercise.exerciseCatalogId) return refuse('That is the exercise they already have.');
+    const unsafe = await swapSafetyReason(ctx, session, exercise);
+    if (unsafe) return refuse(`${exercise.exerciseName} ${unsafe === 'exercise_has_logged_sets' ? 'already has sets logged' : 'has a timer running'}, so it can't be swapped. Add the other one instead.`);
+    return { ok: true as const, added, exercise, rationale: input.rationale, session };
+  } catch (error) {
+    return refuse(problemOf(error));
   }
 }
+
 export async function saveSessionAction(
   ctx: MutationCtx,
   profileId: Id<'profiles'>,
   sourceMessageId: Id<'reedMessages'>,
-  prepared: NonNullable<Awaited<ReturnType<typeof prepareSessionAction>>>,
+  { added, exercise, rationale, session }: Extract<Awaited<ReturnType<typeof prepareSessionAction>>, { ok: true }>,
 ) {
   const existing = await ctx.db
     .query('reedSessionActions')
     .withIndex('by_source_message', (q) => q.eq('sourceMessageId', sourceMessageId))
     .unique();
   if (existing) return existing._id;
+  if (!added.exerciseCatalogId) throw new ConvexError('This exercise was never saved.');
   const now = Date.now();
   return ctx.db.insert('reedSessionActions', {
     profileId,
-    sessionId: prepared.session._id,
+    sessionId: session._id,
     sourceMessageId,
-    operation: 'swap',
-    sessionExerciseId: prepared.exercise._id,
-    previousCatalogId: prepared.exercise.exerciseCatalogId,
-    replacementCatalogId: prepared.replacementId,
-    expectedRevision: prepared.session.structureRevision ?? 0,
-    targets: prepared.targets,
-    rationale: prepared.rationale,
+    operation: exercise ? 'swap' : 'add',
+    ...(exercise ? { sessionExerciseId: exercise._id, previousCatalogId: exercise.exerciseCatalogId } : {}),
+    replacementCatalogId: added.exerciseCatalogId,
+    expectedRevision: session.structureRevision ?? 0,
+    targets: added.targets,
+    ...(added.note ? { note: added.note } : {}),
+    rationale,
     modelContractVersion: SESSION_ACTION_CONTRACT,
     status: 'pending',
     createdAt: now,
-    expiresAt: now + 5 * 60_000,
+    expiresAt: now + (exercise ? SWAP_MINUTES : ADD_MINUTES) * 60_000,
   });
 }
+
 async function invalidReason(ctx: QueryCtx | MutationCtx, action: Doc<'reedSessionActions'>) {
   if (Date.now() >= action.expiresAt) return 'expired';
-  if (!actorEnabled(action.profileId)) return 'actor_disabled';
   const session = await activeSession(ctx, action.profileId);
   if (!session || session._id !== action.sessionId) return 'session_ended_or_replaced';
-  if ((session.structureRevision ?? 0) !== action.expectedRevision) return 'session_changed';
-  const exercise = await ctx.db.get(action.sessionExerciseId);
-  if (!exercise || exercise.exerciseCatalogId !== action.previousCatalogId)
-    return 'exercise_changed';
-  const unsafe = await swapSafetyReason(ctx, session, exercise);
-  if (unsafe) return unsafe;
+  if (action.operation === 'swap') {
+    if ((session.structureRevision ?? 0) !== action.expectedRevision) return 'session_changed';
+    const exercise = action.sessionExerciseId ? await ctx.db.get(action.sessionExerciseId) : null;
+    if (!exercise || exercise.exerciseCatalogId !== action.previousCatalogId) return 'exercise_changed';
+    const unsafe = await swapSafetyReason(ctx, session, exercise);
+    if (unsafe) return unsafe;
+  }
   try {
     await validatePlannedExercises(ctx, action.profileId, [
       { exerciseCatalogId: action.replacementCatalogId, targets: action.targets },
@@ -139,7 +106,7 @@ async function invalidReason(ctx: QueryCtx | MutationCtx, action: Doc<'reedSessi
 const resultValidator = v.object({
   status: actionStatusValidator,
   sessionId: v.id('liveSessions'),
-  sessionExerciseId: v.id('liveSessionExercises'),
+  sessionExerciseId: v.union(v.id('liveSessionExercises'), v.null()),
   reason: v.union(v.string(), v.null()),
 });
 function result(
@@ -150,7 +117,7 @@ function result(
   return {
     status,
     sessionId: action.sessionId,
-    sessionExerciseId: action.sessionExerciseId,
+    sessionExerciseId: action.sessionExerciseId ?? null,
     reason,
   };
 }
@@ -161,7 +128,6 @@ export const confirmSessionAction = mutation({
     const profile = await requireViewerProfile(ctx);
     const action = await ctx.db.get(args.actionId);
     if (!action || action.profileId !== profile._id) throw new ConvexError('Action not found.');
-    if (!actorEnabled(profile._id)) throw new ConvexError('Reed session actions are not enabled.');
     if (action.status !== 'pending') return result(action);
     const reason = await invalidReason(ctx, action);
     if (reason) {
@@ -170,30 +136,57 @@ export const confirmSessionAction = mutation({
       return result(action, status, reason);
     }
     const session = await ctx.db.get(action.sessionId);
-    const exercise = await ctx.db.get(action.sessionExerciseId);
-    if (!session || !exercise) throw new ConvexError('Session changed.');
-    const replacement = await supportedPlanningExercise(
-      ctx,
-      profile._id,
-      action.replacementCatalogId,
-    );
+    if (!session) throw new ConvexError('Session changed.');
+    const [added] = await validatePlannedExercises(ctx, profile._id, [
+      { exerciseCatalogId: action.replacementCatalogId, targets: action.targets },
+    ]);
     const revision = session.structureRevision ?? 0;
-    const snapshots = await applyUnloggedSwap(ctx, session, exercise, replacement, action.targets);
+    const snapshots = action.operation === 'add'
+      ? { after: await addExercise(ctx, session, action) }
+      : await swapExercise(ctx, session, action, added);
     const now = Date.now();
+    const sessionExerciseId = snapshots.after.sessionExerciseId;
     await ctx.db.patch(action._id, {
       status: 'applied',
+      sessionExerciseId,
       resolvedAt: now,
       audit: {
         confirmedAt: now,
         applyingProfileId: profile._id,
         actualRevision: revision,
-        resultingRevision: revision + 1,
+        resultingRevision: (await ctx.db.get(session._id))?.structureRevision ?? revision,
         ...snapshots,
       },
     });
-    return result(action, 'applied');
+    return { ...result(action, 'applied'), sessionExerciseId };
   },
 });
+
+async function swapExercise(ctx: MutationCtx, session: Doc<'liveSessions'>, action: Doc<'reedSessionActions'>, added: Awaited<ReturnType<typeof validatePlannedExercises>>[number]) {
+  const exercise = action.sessionExerciseId ? await ctx.db.get(action.sessionExerciseId) : null;
+  if (!exercise) throw new ConvexError('Session changed.');
+  return await applyUnloggedSwap(ctx, session, exercise, added, action);
+}
+
+async function addExercise(ctx: MutationCtx, session: Doc<'liveSessions'>, { note, profileId, replacementCatalogId, targets }: Doc<'reedSessionActions'>) {
+  const earlier = await ctx.db
+    .query('liveSessionExercises')
+    .withIndex('by_session_id_and_position', (q) => q.eq('sessionId', session._id))
+    .collect();
+  const id = await insertSessionExercise({
+    addedAt: Date.now(),
+    ctx,
+    exerciseCatalogId: replacementCatalogId,
+    note,
+    position: earlier.length,
+    profileId,
+    sessionId: session._id,
+    targetDefaults: targets,
+  });
+  await openAddedExercise(ctx, session as ActiveSession, earlier, id);
+  return snapshotOf((await ctx.db.get(id))!);
+}
+
 export const rejectSessionAction = mutation({
   args: { actionId: v.id('reedSessionActions') },
   returns: resultValidator,
@@ -217,7 +210,7 @@ export const getSessionAction = query({
       ...sessionActionFields,
       _id: v.id('reedSessionActions'),
       _creationTime: v.number(),
-      previousExerciseName: v.string(),
+      previousExerciseName: v.union(v.string(), v.null()),
       replacementExerciseName: v.string(),
       canConfirm: v.boolean(),
       unavailableReason: v.union(v.string(), v.null()),
@@ -227,7 +220,7 @@ export const getSessionAction = query({
     const profile = await requireViewerProfile(ctx);
     const action = await ctx.db.get(args.actionId);
     if (!action || action.profileId !== profile._id) return null;
-    const previous = await ctx.db.get(action.previousCatalogId);
+    const previous = action.previousCatalogId ? await ctx.db.get(action.previousCatalogId) : null;
     const replacement = await ctx.db.get(action.replacementCatalogId);
     const reason =
       action.status === 'pending'
@@ -237,8 +230,9 @@ export const getSessionAction = query({
       ...action,
       status:
         reason === 'expired' && action.status === 'pending' ? ('expired' as const) : action.status,
-      previousExerciseName:
-        action.audit?.before.exerciseName ?? previous?.name ?? 'Unavailable exercise',
+      previousExerciseName: action.operation === 'add'
+        ? null
+        : (action.audit?.before?.exerciseName ?? previous?.name ?? 'Unavailable exercise'),
       replacementExerciseName:
         action.audit?.after.exerciseName ?? replacement?.name ?? 'Unavailable exercise',
       canConfirm: action.status === 'pending' && !reason,
@@ -246,39 +240,26 @@ export const getSessionAction = query({
     };
   },
 });
+/** The workout in progress, for Reed to change. */
 export const loadSessionActionContext = internalQuery({
   args: { profileId: v.id('profiles') },
-  returns: v.union(
-    v.null(),
-    v.object({
-      sessionId: v.id('liveSessions'),
-      expectedRevision: v.number(),
-      choices: v.array(
-        v.object({
-          sessionExerciseId: v.id('liveSessionExercises'),
-          exerciseName: v.string(),
-          exerciseCatalogId: v.id('exerciseCatalog'),
-        }),
-      ),
-    }),
-  ),
   handler: async (ctx, args) => {
-    if (!actorEnabled(args.profileId)) return null;
     const session = await activeSession(ctx, args.profileId);
     if (!session) return null;
     const exercises = await ctx.db
       .query('liveSessionExercises')
       .withIndex('by_session_id_and_position', (q) => q.eq('sessionId', session._id))
       .take(100);
-    const choices = [];
-    for (const exercise of exercises) {
-      if (!(await swapSafetyReason(ctx, session, exercise)))
-        choices.push({
+    return {
+      exercises: await Promise.all(exercises.map(async (exercise) => {
+        const unsafe = await swapSafetyReason(ctx, session, exercise);
+        return {
           sessionExerciseId: exercise._id,
-          exerciseName: exercise.exerciseName,
-          exerciseCatalogId: exercise.exerciseCatalogId,
-        });
-    }
-    return { sessionId: session._id, expectedRevision: session.structureRevision ?? 0, choices };
+          name: exercise.exerciseName,
+          ...(exercise._id === session.activeSessionExerciseId ? { open: true } : {}),
+          ...(unsafe ? { cannotSwap: unsafe === 'exercise_has_logged_sets' ? 'has sets logged' : 'has a timer running' } : {}),
+        };
+      })),
+    };
   },
 });

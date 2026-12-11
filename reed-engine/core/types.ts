@@ -1,6 +1,7 @@
 // Plain data shapes the engine works with. No Convex, LangChain or React types here, so every
 // client of the engine (Convex, scripts, tests, a future MCP server) can use them.
 
+import type { OwnExercise } from '../../domains/workout/own-exercises';
 import type { ActiveContext, ActiveContextUpdate, OpenSkill } from '../active-context';
 import type { CommitmentDraft, CommitmentRecord } from '../commitments';
 import type { OpenQuestion, QuestionDraft } from '../questions';
@@ -105,7 +106,10 @@ export type TurnEffects = {
   retire: Array<{ key: string; reason: string; past?: boolean }>;
   /** A validated plan proposal, saved when the reply is. */
   plan?: unknown;
-  workoutSwap?: unknown;
+  /** A validated change to the workout in progress, saved when the reply is. */
+  workoutChange?: unknown;
+  /** Exercises Reed made because nothing in the catalog is it. Saved with the reply, before the plan that uses them. */
+  exercises?: OwnExercise[];
   /** A bodyweight reading they gave Reed (typed, or a photo of a scale). */
   bodyweight?: { kg: number; on?: string };
   jobs: JobDraft[];

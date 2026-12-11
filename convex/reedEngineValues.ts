@@ -1,6 +1,7 @@
 import { v, type Infer } from 'convex/values';
 import { activityDraftValidator, probeDraftValidator, questionDraftValidator } from './memoryModelValues';
 import { commitmentDraftValidator } from './commitmentValues';
+import { ownExerciseValidator } from './workout/validators';
 
 // Validators for what the engine hands back to Convex. Kept apart from the functions that use
 // them so modules can share them without importing each other.
@@ -43,7 +44,9 @@ export const turnEffectsValidator = v.object({
   // past: it was true and stays part of their history. Otherwise it was wrong or unwanted.
   retire: v.array(v.object({ key: v.string(), reason: v.string(), past: v.optional(v.boolean()) })),
   plan: v.optional(v.any()),
-  workoutSwap: v.optional(v.any()),
+  workoutChange: v.optional(v.any()),
+  // Exercises Reed made (make_exercise), saved before the plan or change that uses them.
+  exercises: v.optional(v.array(ownExerciseValidator)),
   bodyweight: v.optional(v.object({ kg: v.number(), on: v.optional(v.string()) })),
   jobs: v.array(v.object({ kind: jobKind, title: v.string(), brief: v.string() })),
   // Activities they told Reed about (wakeboarding Saturday), saved as evidence with the reply.

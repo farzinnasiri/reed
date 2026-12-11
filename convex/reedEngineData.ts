@@ -9,11 +9,12 @@ import {
   bodyweightTrendContext,
   exercisePerformanceHistoryContext,
   canUseExercise,
-  findExercise,
+  findExercise, normalizeExerciseName,
   summarizeLogForCoaching,
   summarizeTrainingWindowContext,
   trainingGoalsContext,
 } from './reedTrainingContext';
+import { describeExercises } from './reedExercises';
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 import { calculatePersonalRecords, calculateRecordHighlights } from '../domains/trainingKnowledge/personalRecords';
 import type { RecipeKey } from '../domains/workout/recipes';
@@ -309,7 +310,11 @@ async function searchExercises(ctx: QueryCtx, profileId: Id<'profiles'>, query: 
     .query('exerciseCatalog')
     .withSearchIndex('search_text', q => q.search('searchText', text).eq('isSupportedInLiveSession', true))
     .take(Math.max(1, Math.min(20, Math.floor(limit))))).filter(row => canUseExercise(row, profileId));
-  return { exercises: rows.map(row => ({ exerciseCatalogId: row._id, name: row.name, muscles: row.mainMuscleGroups, equipment: row.equipment, cardio: row.isCardio || undefined })) };
+  const named = rows.some(row => normalizeExerciseName(row.name) === normalizeExerciseName(query));
+  return {
+    exercises: await describeExercises(ctx, profileId, rows),
+    ...(named ? {} : { note: `Nothing is called "${query.trim()}". If none of these is what they mean, make it with make_exercise.` }),
+  };
 }
 
 const JOURNAL_DAYS_IN_CONTEXT = 14;

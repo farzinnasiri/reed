@@ -39,6 +39,8 @@ The strength work serves the sport, not the other way round. Limit it by what th
 
 ## When you're choosing from the catalogue
 
-- Call `planning_options` and pick from what's there; don't invent exercises.
+- Start from what they already do (`planning_options`), then `search_exercises`.
+- If neither has it, make it with `make_exercise`: a drill from their sport, five laps of the cable park, what their physio gave them. Don't bend it into the nearest gym exercise, and don't make a second copy of one that exists under another name. Choose what a set records by what they would want to see grow: laps, clean landings, seconds, kilos.
+- For what a physio or doctor gave them, keep their dose and words. If you don't have them, ask.
 - Say in a sentence why each main exercise is in the plan, in terms of their sport.
 - If you don't know a sport's demands well, check the matching `sport-*` skill, or look it up with the researcher.

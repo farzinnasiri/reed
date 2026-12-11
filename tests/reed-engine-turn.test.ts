@@ -75,8 +75,9 @@ function ports(): EnginePorts & { checked: string[] } {
     memory: { recall: async () => ({ pastNotes: [], journal: [] }) },
     data: { summarize: empty, listSessions: empty, getSession: empty, listSets: empty, analyze: empty, exerciseHistory: empty, bodyweight: empty, goals: empty, searchExercises: empty, planningOptions: empty, workoutOptions: empty },
     actions: {
-      checkPlan: async () => { checked.push('plan'); return { ok: true, summary: '"Legs", 3 exercises' }; },
-      checkWorkoutSwap: async () => { checked.push('swap'); return { ok: true, summary: 'Squat swap' }; },
+      checkPlan: async (_plan, exercises) => { checked.push(`plan${exercises.length ? `:${exercises.map(({ name }) => name).join()}` : ''}`); return { ok: true, summary: '"Legs", 3 exercises' }; },
+      checkWorkoutChange: async (_change, exercises) => { checked.push(`change:${exercises.map(({ name }) => name).join()}`); return { ok: true, summary: 'Squat swap' }; },
+      checkExercise: async exercise => { checked.push(`exercise:${exercise.name}`); return { ok: true, summary: `${exercise.name}, logged as ${exercise.unit ?? exercise.kind}` }; },
       checkJob: async () => { checked.push('job'); return { ok: true, summary: 'room' }; },
     },
   };
@@ -97,13 +98,15 @@ function turn(surface: CoachSurface, thinker: ScriptedModel, voice: ScriptedMode
   });
 }
 
+const pairOf = (instance: ScriptedModel) => ({ primary: { model: 'scripted', instance } });
+
 const FILESYSTEM_AND_GENERIC = ['ls', 'read_file', 'write_file', 'edit_file', 'glob', 'grep', 'execute', 'write_todos'];
 
 test('a split chat turn (default) uses thinker tools and hands a brief to the voice', async () => {
   const thinker = new ScriptedModel([
     call('remember', { notes: [{ key: 'left-knee', kind: 'health', text: 'Knee hurts a bit.', source: 'user' }] }),
     call('record_bodyweight', { kg: 81.4, unit: 'kg' }),
-    call('propose_plan', { title: 'Easy legs', exercises: [{ exerciseCatalogId: 'x', setCount: 2, restSeconds: 60 }] }),
+    call('propose_plan', { title: 'Easy legs', exercises: [{ exerciseId: 'x', sets: 2, restSeconds: 60 }] }),
     new AIMessage('Saved the knee note, logged 81.4 kg, proposed an easy legs plan.'),
   ]);
   const voice = new ScriptedModel([new AIMessage('Reed: Kept it light for the knee.')]);
@@ -124,7 +127,7 @@ test('a split chat turn (default) uses thinker tools and hands a brief to the vo
   assert.match(thinker.descriptions.get('load_tools') ?? '', /background: start_background_job/);
   assert.deepEqual(result.kits, { start: ['planning', 'cards'], loaded: [] });
   // Reed chooses from a fixed catalogue; it never writes UI.
-  for (const name of [...FILESYSTEM_AND_GENERIC, 'propose_workout_swap', 'show_ui']) assert.ok(!tools.includes(name), `chat lacks ${name}`);
+  for (const name of [...FILESYSTEM_AND_GENERIC, 'propose_workout_change', 'show_ui']) assert.ok(!tools.includes(name), `chat lacks ${name}`);
   assert.doesNotMatch(system0(thinker), /# Reed UI|OpenUI/);
   const firstPrompt = thinker.seen[0].map(message => textOf(message.content)).join('\n');
   assert.match(firstPrompt, /— Tuesday 13 October —\n\[08:00\] Morning\./);
@@ -209,13 +212,34 @@ test('depth changes how long a chat reply may be', async () => {
   assert.match(textOf(voice.seen[0][0].content), /under about 352 words/);
 });
 
-test('a workout turn has swaps but no plans, subagents or background jobs', async () => {
+test('a workout turn has workout changes but no plans, subagents or background jobs', async () => {
   const thinker = new ScriptedModel([new AIMessage('Brief.')]);
   const voice = new ScriptedModel([new AIMessage('Keep going.')]);
   await turn('workout', thinker, voice);
   const tools = thinker.boundTools[0];
-  assert.ok(tools.includes('propose_workout_swap'));
+  assert.ok(tools.includes('propose_workout_change'));
   for (const name of ['propose_plan', 'propose_commitment', 'task', 'start_background_job', ...FILESYSTEM_AND_GENERIC]) assert.ok(!tools.includes(name), `workout lacks ${name}`);
+});
+
+test('an exercise Reed makes can be used at once, and is saved with the reply', async () => {
+  const made = { name: 'Cable park laps', kind: 'count', unit: 'laps', how: 'One full round without falling.' };
+  for (const [surface, name, args, check] of [
+    ['chat', 'propose_plan', { title: 'Cable park', exercises: [{ exerciseId: 'x', sets: 1, restSeconds: 60, targets: [{ laps: 5 }] }] }, 'plan:Cable park laps'],
+    ['workout', 'propose_workout_change', { operation: 'add', exerciseId: 'x', sets: 1, restSeconds: 60, rationale: 'They asked.' }, 'change:Cable park laps'],
+  ] as const) {
+    const thinker = new ScriptedModel([call('make_exercise', made), call('make_exercise', { ...made, muscle: 'core' }), call(name, args), new AIMessage('Made it.')]);
+    const own = ports();
+    const result = await runCoachTurn({
+      surface, context, message: 'Add 5 laps at the cable park as an exercise', ports: own,
+      models: { thinker: pairOf(thinker), analyst: pairOf(thinker), researcher: pairOf(thinker), voice: pairOf(new ScriptedModel([new AIMessage('Done.')])) },
+      tracer: noopTracer(), reactionAllowed: true, deadlineAt: Date.now() + 120_000,
+    });
+    assert.ok(thinker.boundTools[0].includes('make_exercise'), `${surface} can make one`);
+    assert.deepEqual(own.checked, ['exercise:Cable park laps', 'exercise:Cable park laps', check], surface);
+    assert.equal(result.effects.exercises?.length, 1, 'the same name made twice is one exercise');
+    assert.match(result.effects.exercises[0].exerciseId, /^own-reed-/);
+    assert.deepEqual({ ...result.effects.exercises[0], exerciseId: '' }, { ...made, exerciseId: '', muscle: 'core' });
+  }
 });
 
 test('the task tool offers only Reed\'s own specialists', async () => {
@@ -231,7 +255,7 @@ test('the task tool offers only Reed\'s own specialists', async () => {
 test('when thinking runs out of time, half-made proposals are dropped and the question becomes a background job', async () => {
   const thinker = new ScriptedModel([
     call('remember', { notes: [{ key: 'left-knee', kind: 'health', text: 'Knee hurts a bit.', source: 'user' }] }),
-    call('propose_plan', { title: 'Easy legs', exercises: [{ exerciseCatalogId: 'x', setCount: 2, restSeconds: 60 }] }),
+    call('propose_plan', { title: 'Easy legs', exercises: [{ exerciseId: 'x', sets: 2, restSeconds: 60 }] }),
     'hang',
   ]);
   const voice = new ScriptedModel([new AIMessage('On it, I\'ll post what I find here.')]);
@@ -663,7 +687,7 @@ const chatTurn = (thinker: ScriptedModel, message: string, turnContext: TurnCont
   });
 };
 
-const KIT_TOOLS = ['planning_options', 'propose_plan', 'propose_commitment', 'show_widget', 'record_bodyweight', 'suggest_coaching_change', 'start_background_job'];
+const KIT_TOOLS = ['planning_options', 'propose_plan', 'make_exercise', 'propose_commitment', 'show_widget', 'record_bodyweight', 'suggest_coaching_change', 'start_background_job'];
 
 test('a plain chat turn carries the core only; load_tools adds a kit after the core for the rest of the turn, and it stays for the next turns', async () => {
   const thinker = new ScriptedModel([
@@ -673,7 +697,7 @@ test('a plain chat turn carries the core only; load_tools adds a kit after the c
       { id: 'b', name: 'list_sessions', args: { from: '2026-09-01', to: '2026-10-11' }, type: 'tool_call' },
     ] }),
     call('planning_options', {}),
-    call('propose_plan', { title: 'Easy week', exercises: [{ exerciseCatalogId: 'x', setCount: 2, restSeconds: 60 }] }),
+    call('propose_plan', { title: 'Easy week', exercises: [{ exerciseId: 'x', sets: 2, restSeconds: 60 }] }),
     new AIMessage('Their week was light; proposed an easy plan.'),
   ]);
   const result = await chatTurn(thinker, 'How did my week go?');
@@ -682,7 +706,7 @@ test('a plain chat turn carries the core only; load_tools adds a kit after the c
   assert.ok(first.includes('load_tools') && first.includes('training_summary') && first.includes('task'));
   assert.deepEqual(second, first, 'the list does not change between rounds without load_tools');
   assert.deepEqual(third.slice(0, first.length), first, 'the core keeps its place, so the cached prefix holds');
-  assert.deepEqual(third.slice(first.length), ['planning_options', 'propose_plan']);
+  assert.deepEqual(third.slice(first.length), ['planning_options', 'propose_plan', 'make_exercise']);
   assert.ok(result.effects.plan, 'the loaded tool runs as usual');
   assert.deepEqual(result.kits, { start: [], loaded: ['planning'] });
   assert.deepEqual(result.effects.activeContext?.kits, [{ name: 'planning', turnsLeft: 3 }]);
@@ -742,7 +766,7 @@ test('a workout turn always carries its swap kit and offers the cards kit to loa
   const thinker = new ScriptedModel([new AIMessage('Brief.')]);
   await turn('workout', thinker, new ScriptedModel([new AIMessage('Keep going.')]));
   const tools = thinker.boundTools[0];
-  assert.ok(tools.includes('workout_options') && tools.includes('propose_workout_swap'));
+  assert.ok(tools.includes('workout_options') && tools.includes('propose_workout_change'));
   const index = thinker.descriptions.get('load_tools') ?? '';
   assert.match(index, /cards: show_widget/);
   assert.doesNotMatch(index, /workout:|planning|background/);

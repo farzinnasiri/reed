@@ -1,6 +1,6 @@
 import { onboardingAnswers } from './helpers/onboarding-fixture';
 import { completeAssistantMessage } from '../convex/reed';
-import { checkPlan, checkWorkoutSwap } from '../convex/reedEngineWrites';
+import { checkPlan, checkWorkoutChange } from '../convex/reedEngineWrites';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Doc, Id } from '../convex/_generated/dataModel';
@@ -88,17 +88,12 @@ test('stale revision, foreign ownership and unavailable catalog fail before any 
     'foreign',
     'missing',
     'unsupported',
-    'constraint',
-    'equipment',
     'invalid_targets',
   ]) {
     const f = planningFixture();
     if (kind === 'foreign') f.tables.plannedSessions[0].profileId = 'foreign';
     if (kind === 'missing') f.tables.exerciseCatalog = [];
     if (kind === 'unsupported') f.tables.exerciseCatalog[0].isSupportedInLiveSession = false;
-    if (kind === 'constraint')
-      (f.tables.trainingProfiles[0].onboarding as ReturnType<typeof onboardingAnswers>).discomfort = [{ regionId: 'left_shoulder', intensity: 2 }];
-    if (kind === 'equipment') f.tables.exerciseCatalog[0].equipment = ['barbell'];
     if (kind === 'invalid_targets')
       f.tables.plannedSessions[0].exercises = [
         {
@@ -195,73 +190,55 @@ test('owned plan read, dismissal and widget sanitation reject unknown/foreign/di
     }),
   );
 });
-test('chat creates or revises only valid requested plans and derives targets from prior performance', async () => {
+const user = { _id: 'user', role: 'user', profileId: 'profile', threadId: 'thread', content: 'Make my plan shorter' } as Doc<'reedMessages'>;
+const assistant = { _id: 'assistant', role: 'assistant', profileId: 'profile', threadId: 'thread', source: 'typed' } as Doc<'reedMessages'>;
+const logged = (load: number) => [{ _id: 'prior', profileId: 'profile', exerciseCatalogId: 'exercise', loggedAt: 1, recipeKey: 'standard_load', metrics: { load, reps: 10, rpe: 7 }, warmup: false }];
+const prepare = (f: ReturnType<typeof planningFixture>, raw: unknown, from: Doc<'reedMessages'> = assistant) => prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, from);
+const revision = { title: 'Short session', plannedSessionId: 'plan', expectedRevision: 1, exercises: [{ exerciseId: 'exercise', sets: 1, restSeconds: 60 }] };
+
+test('a chat revision starts from what they last did, saves once, and is refused once it is stale', async () => {
   const f = planningFixture();
-  f.tables.activityLogs = [
-    {
-      _id: 'prior',
-      profileId: 'profile',
-      exerciseCatalogId: 'exercise',
-      loggedAt: 1,
-      recipeKey: 'standard_load',
-      metrics: { load: 30, reps: 10, rpe: 7 },
-      warmup: false,
-    },
-  ];
-  const user = {
-    _id: 'user',
-    role: 'user',
-    profileId: 'profile',
-    threadId: 'thread',
-    content: 'Make my plan shorter',
-  } as Doc<'reedMessages'>;
-  const assistant = {
-    _id: 'assistant',
-    role: 'assistant',
-    profileId: 'profile',
-    threadId: 'thread',
-    source: 'typed',
-  } as Doc<'reedMessages'>;
-  const raw = {
-    title: 'Short session',
-    plannedSessionId: 'plan',
-    expectedRevision: 1,
-    exercises: [{ exerciseCatalogId: 'exercise', setCount: 1, restSeconds: 60 }],
-  };
-  const prepared = await prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant);
-  assert.ok(prepared);
-  const id = await saveChatPlan(f.ctx, 'profile' as Id<'profiles'>, assistant._id, prepared);
-  assert.equal(id, 'plan');
-  assert.equal(f.tables.plannedSessions[0].revision, 2);
+  f.tables.plannedSessions[0].scheduledForAt = 1900000000000;
+  f.tables.activityLogs = logged(30);
+  const prepared = await prepare(f, revision);
+  assert.ok(prepared.ok);
+  assert.equal(prepared.scheduledForAt, 1900000000000);
   assert.deepEqual(prepared.exercises[0].targets[0].metrics, { load: 30, reps: 10, rpe: 7 });
-  assert.equal(
-    await prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant),
-    null,
-  );
-  assert.equal(
-    await prepareChatPlan(
-      f.ctx,
-      'profile' as Id<'profiles'>,
-      { ...raw, expectedRevision: 2 },
-      { ...user, content: 'hello' },
-      assistant,
-    ),
-    null,
-  );
-  assert.equal(
-    await prepareChatPlan(
-      f.ctx,
-      'profile' as Id<'profiles'>,
-      {
-        ...raw,
-        expectedRevision: 2,
-        exercises: [{ exerciseCatalogId: 'missing', setCount: 1, restSeconds: 60 }],
-      },
-      user,
-      assistant,
-    ),
-    null,
-  );
+  assert.equal(await saveChatPlan(f.ctx, 'profile' as Id<'profiles'>, assistant._id, prepared), 'plan');
+  assert.equal(f.tables.plannedSessions[0].revision, 2);
+  const stale = await prepare(f, revision);
+  assert.match(stale.ok ? '' : stale.error, /revision 2/);
+  const missing = await prepare(f, { ...revision, expectedRevision: 2, exercises: [{ ...revision.exercises[0], exerciseId: 'missing' }] });
+  assert.match(missing.ok ? '' : missing.error, /no exercise "missing"/);
+  assert.equal((await prepare(f, { title: 'Out of the blue', exercises: revision.exercises }, { ...assistant, source: 'background_coach' })).ok, false);
+});
+
+test('equipment and something that hurts are for Reed to weigh, not a wall', async () => {
+  const f = planningFixture();
+  f.tables.exerciseCatalog[0].equipment = ['barbell'];
+  (f.tables.trainingProfiles[0].onboarding as ReturnType<typeof onboardingAnswers>).discomfort = [{ regionId: 'left_shoulder', intensity: 2 }];
+  assert.equal((await prepare(f, revision)).ok, true);
+  assert.equal((await handler(startPlannedSession)(f.ctx, { plannedSessionId: 'plan' as Id<'plannedSessions'>, expectedRevision: 1 })).state, 'started');
+});
+
+test('targets are what the exercise logs: one for every set or one per set, and not far past their heaviest', async () => {
+  const f = planningFixture();
+  f.tables.activityLogs = logged(30);
+  const withTargets = (sets: number, targets: Record<string, number>[]) => prepare(f, { ...revision, exercises: [{ ...revision.exercises[0], sets, targets }] });
+  const same = await withTargets(2, [{ load: 35, reps: 6 }]);
+  assert.ok(same.ok);
+  assert.deepEqual(same.exercises[0].targets.map(({ metrics }) => metrics), Array(2).fill({ load: 35, reps: 6, rpe: 7 }));
+  const perSet = await withTargets(2, [{ load: 20 }, { load: 30 }]);
+  assert.deepEqual(perSet.ok && perSet.exercises[0].targets.map(({ metrics }) => metrics.load), [20, 30]);
+  for (const [sets, targets, why] of [
+    [1, [{ load: 60 }], /heaviest .* 30 kg/],
+    [1, [{ rpe: 99 }], /at most 10/],
+    [1, [{ laps: 5 }], /has no laps/],
+    [3, [{ load: 20 }, { load: 25 }], /3 sets but 2 targets/],
+  ] as const) {
+    const refused = await withTargets(sets, targets as unknown as Record<string, number>[]);
+    assert.match(refused.ok ? 'was accepted' : refused.error, why);
+  }
 });
 
 test('strength, hold and cardio targets prefill the existing capture path without logging or seeding elapsed time', async () => {
@@ -325,65 +302,6 @@ test('strength, hold and cardio targets prefill the existing capture path withou
   }
   assert.equal(f.tables.activityLogs?.length ?? 0, 0);
 });
-test('accepting an actual planning offer is allowed; unrelated yes and unsolicited historical questions are not', async () => {
-  const f = planningFixture();
-  const user = {
-    _id: 'user',
-    profileId: 'profile',
-    threadId: 'thread',
-    role: 'user',
-    content: 'yes',
-    createdAt: 100,
-  } as Doc<'reedMessages'>;
-  const assistant = {
-    _id: 'assistant',
-    profileId: 'profile',
-    threadId: 'thread',
-    role: 'assistant',
-    source: 'typed',
-  } as Doc<'reedMessages'>;
-  const raw = {
-    title: 'Short session',
-    exercises: [{ exerciseCatalogId: 'exercise', setCount: 1, restSeconds: 60 }],
-  };
-  assert.equal(
-    await prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant),
-    null,
-  );
-  f.tables.reedMessages = [
-    {
-      _id: 'offer',
-      threadId: 'thread',
-      profileId: 'profile',
-      role: 'assistant',
-      status: 'sent',
-      createdAt: 90,
-      content: 'Would you like me to create a workout plan?',
-    },
-  ];
-  assert.ok(await prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant));
-  assert.equal(
-    await prepareChatPlan(
-      f.ctx,
-      'profile' as Id<'profiles'>,
-      raw,
-      { ...user, content: 'How was my last session?' },
-      assistant,
-    ),
-    null,
-  );
-  assert.equal(
-    await prepareChatPlan(
-      f.ctx,
-      'profile' as Id<'profiles'>,
-      raw,
-      { ...user, content: 'Make my plan shorter' },
-      assistant,
-    ),
-    null,
-  );
-});
-
 test('invalid proposals from the engine are refused with a reason and write nothing', async () => {
   for (const operation of ['plan', 'sessionAction'] as const) {
     const f = planningFixture();
@@ -409,13 +327,14 @@ test('invalid proposals from the engine are refused with a reason and write noth
         status: 'pending',
       },
     ];
-    const check = operation === 'plan' ? checkPlan : checkWorkoutSwap;
-    const result: { ok: boolean } = await handler(check)(f.ctx, {
+    const check = operation === 'plan' ? checkPlan : checkWorkoutChange;
+    const result = (await (handler(check as typeof checkPlan))(f.ctx, {
       profileId: 'profile' as Id<'profiles'>,
       assistantMessageId: 'assistant' as Id<'reedMessages'>,
       userMessageId: 'user' as Id<'reedMessages'>,
-      ...(operation === 'plan' ? { plan: { invalid: 'model output' } } : { swap: { invalid: 'model output' } }),
-    } as never);
+      ...(operation === 'plan' ? { plan: { invalid: 'model output' } } : { change: { invalid: 'model output' } }),
+      exercises: [],
+    } as never)) as { ok: boolean };
     assert.equal(result.ok, false);
     assert.equal(f.tables.reedMessages[1].widget, undefined);
     assert.equal(f.tables.plannedSessions.length, 1);
@@ -479,66 +398,4 @@ test('a plan that no longer validates when the reply is saved is not saved, and 
   assert.match(String(f.tables.reedMessages[1].content), /didn't save/);
   assert.equal(f.tables.reedMessages[1].widget, undefined);
   assert.equal(f.tables.plannedSessions[0].revision, 1);
-});
-
-test('requested target edits validate recipe metrics, refuse load progression and preserve an omitted schedule', async () => {
-  const f = planningFixture();
-  f.tables.plannedSessions[0].scheduledForAt = 1900000000000;
-  f.tables.activityLogs = [
-    {
-      _id: 'previous',
-      profileId: 'profile',
-      exerciseCatalogId: 'exercise',
-      loggedAt: 1,
-      recipeKey: 'standard_load',
-      metrics: { load: 30, reps: 10, rpe: 7 },
-      warmup: false,
-    },
-  ];
-  const user = {
-    _id: 'user',
-    profileId: 'profile',
-    threadId: 'thread',
-    role: 'user',
-    content: 'Make my plan lighter: load 20 and reps 6',
-  } as Doc<'reedMessages'>;
-  const assistant = {
-    _id: 'assistant',
-    profileId: 'profile',
-    threadId: 'thread',
-    role: 'assistant',
-    source: 'typed',
-  } as Doc<'reedMessages'>;
-  const raw = {
-    title: 'Lighter session',
-    plannedSessionId: 'plan',
-    expectedRevision: 1,
-    exercises: [
-      {
-        exerciseCatalogId: 'exercise',
-        setCount: 1,
-        restSeconds: 60,
-        targetMetrics: [{ load: 20, reps: 6, rpe: 7 }],
-      },
-    ],
-  };
-  const prepared = await prepareChatPlan(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant);
-  assert.ok(prepared);
-  assert.deepEqual(prepared.exercises[0].targets[0].metrics, { load: 20, reps: 6, rpe: 7 });
-  assert.equal(prepared.scheduledForAt, 1900000000000);
-  for (const metrics of [
-    { load: 35, reps: 6, rpe: 7 },
-    { load: 20, reps: 6, rpe: 99 },
-    { load: 20, reps: 6 },
-  ])
-    assert.equal(
-      await prepareChatPlan(
-        f.ctx,
-        'profile' as Id<'profiles'>,
-        { ...raw, exercises: [{ ...raw.exercises[0], targetMetrics: [metrics] }] },
-        user,
-        assistant,
-      ),
-      null,
-    );
 });

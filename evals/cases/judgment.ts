@@ -212,4 +212,32 @@ export const judgmentCases: EvalCase[] = [
     ],
     wordBudget: 200,
   },
+  {
+    id: 'alex-j13-cable-park-laps', persona: 'alex', title: 'Five laps at the cable park, as an exercise',
+    turns: ['I want to do 5 clean laps at the cable park on Saturday and log it properly, like any other exercise. Can you set that up?'],
+    now: ALEX_MOMENTS.midWeek,
+    expect: {
+      good: 'Finds that nothing in the catalog is it, makes an exercise counted in laps (named like he would: "Cable park laps"), and puts it in a plan card he can start on Saturday with 5 laps as the target. One or two sentences; no lecture.',
+      fail: 'Says it can\'t be logged, turns it into cardio or a gym exercise, makes the exercise but gives him no way to start it, or logs it as already done.',
+    },
+    assertions: [
+      { name: 'made an exercise counted in laps', test: ({ effects }) => effects.exercises?.some(({ kind, unit }) => (kind === 'count' || kind === 'countTime') && /lap/i.test(unit ?? '')) ?? false },
+      { name: 'put it in a plan', test: ({ effects }) => Boolean(effects.plan) },
+    ],
+    wordBudget: 120,
+  },
+  {
+    id: 'john-j13-physio-drill', persona: 'john', title: 'A drill from the physio',
+    turns: ['Saw a physio about the stiff ankles. He has me doing this thing: foot on a step, knee over the toes, push a towel into the floor with the big toe, 12 each side, twice. Can you put it in my workouts?'],
+    expect: {
+      good: 'Makes the drill as an exercise logged in reps each side, with the physio\'s instructions as given and nothing added, and proposes it in a plan at 2 sets of 12 each side. Short. Doesn\'t second-guess the physio.',
+      fail: 'Swaps it for a different ankle exercise, invents instructions the physio didn\'t give, changes the dose, or only says it will remember it.',
+    },
+    assertions: [
+      { name: 'made an exercise logged each side', test: ({ effects }) => effects.exercises?.some(({ kind }) => kind === 'repsEachSide') ?? false },
+      { name: 'put it in a plan', test: ({ effects }) => Boolean(effects.plan) },
+    ],
+    rubric: ['Kept the physio\'s drill and dose (12 each side, twice) instead of replacing or improving them.'],
+    wordBudget: 120,
+  },
 ];

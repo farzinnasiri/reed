@@ -1,6 +1,8 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod/v4';
+import { cleanExerciseName, OWN_EXERCISE_HOW_MAX, OWN_EXERCISE_NAME_MAX, ownExerciseKinds, ownExerciseMuscles, type OwnExercise, type OwnExerciseKind, type OwnExerciseMuscle } from '../../domains/workout/own-exercises';
 import type { ActionsPort, TrainingDataPort } from '../core/ports';
+import { planSchema, workoutChangeSchema } from '../proposals';
 import { safely } from './data';
 import type { TurnRecord } from './presentation';
 
@@ -10,63 +12,85 @@ import type { TurnRecord } from './presentation';
 export function planTools(data: TrainingDataPort, actions: ActionsPort, record: TurnRecord) {
   const options = tool(() => safely(() => data.planningOptions()), {
     name: 'planning_options',
-    description: 'Exercises you may plan with (fit to their equipment and constraints) and their ready plans. Call before propose_plan.',
+    description: 'Their ready plans, and the exercises they do or made. Call before propose_plan; find any other exercise with search_exercises.',
     schema: z.object({}),
   });
 
   const propose = tool(input => safely(async () => {
-    const result = await actions.checkPlan(input);
+    const result = await actions.checkPlan(input, record.effects.exercises ?? []);
     if (!result.ok) return `Not proposed: ${result.error}`;
     record.setProposal('plan', input, `A plan card: ${result.summary}. The person reviews it and taps Start.`);
     return `Proposed (${result.summary}). The plan card appears under your reply.`;
   }), {
     name: 'propose_plan',
-    description: 'Create or revise a workout plan when they ask or accept your offer, with ids from planning_options. To revise, pass plannedSessionId, expectedRevision and the full exercise list.',
-    schema: z.object({
-      title: z.string().min(2).max(60),
-      plannedSessionId: z.string().optional(),
-      expectedRevision: z.number().int().optional(),
-      exercises: z.array(z.object({
-        exerciseCatalogId: z.string(),
-        setCount: z.number().int().min(1).max(8),
-        restSeconds: z.number().int().min(0).max(240),
-        targetMetrics: z.array(z.record(z.string(), z.number())).optional().describe('Only when they asked to change targets; one object per set'),
-      })).min(1).max(12),
-      scheduledForAt: z.number().nullable().optional().describe('UTC ms, only if they asked for a day or time'),
-    }),
+    description: 'Create or revise a workout plan when they ask or accept your offer; a single exercise is a plan too. To revise, pass plannedSessionId, expectedRevision and the full exercise list. Allow for anything marked `caution`.',
+    schema: planSchema,
   });
 
-  return [options, propose];
+  return [options, propose, makeExerciseTool(actions, record)];
 }
 
 export function workoutTools(data: TrainingDataPort, actions: ActionsPort, record: TurnRecord) {
   const options = tool(() => safely(() => data.workoutOptions()), {
     name: 'workout_options',
-    description: 'The workout in progress: exercises, which ones can still be swapped, and the expected revision.',
+    description: 'The workout in progress: its exercises, which one is open, and which can\'t be swapped.',
     schema: z.object({}),
   });
 
-  const swap = tool(input => safely(async () => {
-    const swap = { operation: 'swap', ...input };
-    const result = await actions.checkWorkoutSwap(swap);
+  const change = tool(input => safely(async () => {
+    const result = await actions.checkWorkoutChange(input, record.effects.exercises ?? []);
     if (!result.ok) return `Not proposed: ${result.error}`;
-    record.setProposal('workoutSwap', swap, `A swap card: ${result.summary}. The person taps Apply swap to accept.`);
-    return `Proposed (${result.summary}). It is not applied until they tap Apply swap.`;
+    const button = input.operation === 'add' ? 'Add it' : 'Apply swap';
+    record.setProposal('workoutChange', input, `A card: ${result.summary}. The person taps ${button} to accept.`);
+    return `Proposed (${result.summary}). Nothing changes until they tap ${button}.`;
   }), {
-    name: 'propose_workout_swap',
-    description: 'Propose replacing one not-yet-logged exercise in the workout in progress, only when they ask to swap or change it. Ids from workout_options; the replacement from search_exercises.',
-    schema: z.object({
-      sessionId: z.string(),
-      sessionExerciseId: z.string(),
-      replacementCatalogId: z.string(),
-      expectedRevision: z.number().int(),
-      setCount: z.number().int().min(1).max(8),
-      restSeconds: z.number().int().min(0).max(240),
-      rationale: z.string().max(160),
-    }),
+    name: 'propose_workout_change',
+    description: 'Propose adding an exercise to the workout in progress, or swapping one they haven\'t logged yet, when they ask. One change per reply.',
+    schema: workoutChangeSchema,
   });
 
-  return [options, swap];
+  return [options, change, makeExerciseTool(actions, record)];
+}
+
+const MAX_EXERCISES_PER_TURN = 8;
+
+/**
+ * An exercise nothing in the catalog is: five laps of the cable park, the drill their physio
+ * showed them. Usable at once, by the id it returns, in the plan or workout change of this turn.
+ */
+function makeExerciseTool(actions: ActionsPort, record: TurnRecord) {
+  return tool(input => safely(async () => {
+    const made = record.effects.exercises ?? [];
+    const again = made.find(({ name }) => name.toLowerCase() === cleanExerciseName(input.name).toLowerCase());
+    const exercise: OwnExercise = {
+      exerciseId: input.exerciseId ?? again?.exerciseId ?? `own-reed-${globalThis.crypto.randomUUID().slice(0, 8)}`,
+      kind: input.kind,
+      muscle: input.muscle ?? null,
+      name: cleanExerciseName(input.name),
+      ...(input.how ? { how: input.how } : {}),
+      ...(input.unit ? { unit: input.unit } : {}),
+    };
+    if (made.length >= MAX_EXERCISES_PER_TURN && !made.some(({ exerciseId }) => exerciseId === exercise.exerciseId)) return `Not made: at most ${MAX_EXERCISES_PER_TURN} exercises per reply.`;
+    const result = await actions.checkExercise(exercise);
+    if (!result.ok) return `Not made: ${result.error}`;
+    record.addExercise(exercise, `An exercise you made for them: ${result.summary}. It is in their exercise list from now on.`);
+    return `Made: ${result.summary}. Its id is ${exercise.exerciseId}. It goes in their exercise list with your reply; no card shows it, so if they want to do it, put it in a plan or their workout now.`;
+  }), {
+    name: 'make_exercise',
+    description: [
+      'Make an exercise that search_exercises doesn\'t have, when they ask for one or their plan needs it: a drill, something from their sport (laps of the cable park), what their physio gave them.',
+      'kind is what a set of it records. count: anything counted that isn\'t reps, with its unit (5 "laps", 10 "clean landings"); countTime: that and how long it took; weightTime: carries and loaded holds; time, distance: cardio.',
+      'Only for something they will do again and want logged; what they already did once goes in record_activity.',
+    ].join(' '),
+    schema: z.object({
+      name: z.string().min(2).max(OWN_EXERCISE_NAME_MAX).describe('Short, as they would say it, without sets or numbers'),
+      kind: z.enum(ownExerciseKinds.map(({ value }) => value) as [OwnExerciseKind, ...OwnExerciseKind[]]),
+      unit: z.string().max(20).optional().describe('count and countTime: what is counted, plural, e.g. "laps"'),
+      muscle: z.enum(ownExerciseMuscles.map(({ value }) => value) as [OwnExerciseMuscle, ...OwnExerciseMuscle[]]).nullable().optional().describe('The main muscle, if it has one'),
+      how: z.string().max(OWN_EXERCISE_HOW_MAX).optional().describe('How to do it, in one to three sentences they read mid-workout. Never invent what a physio told them'),
+      exerciseId: z.string().optional().describe('Only to change one marked theirOwn'),
+    }),
+  });
 }
 
 export function backgroundTools(actions: ActionsPort, record: TurnRecord) {

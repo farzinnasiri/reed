@@ -35,4 +35,4 @@ Before something important, the aim changes from building fitness to showing it.
 
 ## Keep it livable
 
-The best plan on paper loses to a good plan they can repeat for months without breaking. Use `propose_plan` for concrete sessions, and save the target, date and main focus with `remember`.
+The best plan on paper loses to a good plan they can repeat for months without breaking. Use `propose_plan` for concrete sessions (`make_exercise` for anything the catalogue lacks), and save the target, date and main focus with `remember`.

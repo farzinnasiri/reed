@@ -17,11 +17,11 @@ export type KitName = 'planning' | 'commitment' | 'cards' | 'background' | 'work
 type Kit = { tools: readonly string[]; about: string };
 
 export const KITS: Record<KitName, Kit> = {
-  planning: { tools: ['planning_options', 'propose_plan'], about: 'a workout plan card' },
+  planning: { tools: ['planning_options', 'propose_plan', 'make_exercise'], about: 'a workout plan card; an exercise the catalog lacks' },
   commitment: { tools: ['propose_commitment'], about: 'a commitment or challenge card' },
   cards: { tools: ['show_widget', 'record_bodyweight', 'suggest_coaching_change'], about: 'app cards, a bodyweight, a coaching-settings change' },
   background: { tools: ['start_background_job'], about: 'hand long work off, reply now' },
-  workout: { tools: ['workout_options', 'propose_workout_swap'], about: 'swap an exercise mid-workout' },
+  workout: { tools: ['workout_options', 'propose_workout_change'], about: 'add or swap an exercise mid-workout' },
 };
 
 /** Fixed order: kit tools follow the core, so a kit coming or going leaves the core's prefix alone. */
@@ -39,6 +39,7 @@ export function isKitName(name: string): name is KitName {
 
 /** Skills whose procedure ends in a kit's tool. Open skill, loaded kit. */
 const SKILL_KITS: Record<string, KitName> = {
+  'choosing-exercises': 'planning',
   'planning-a-block': 'planning',
   'hybrid-week': 'planning',
   'commitments-and-challenges': 'commitment',
@@ -52,7 +53,7 @@ export function kitForSkill(skill: string): KitName | null {
 // Plain cues in their message. Loose on purpose: a kit loaded for nothing costs its few hundred
 // tokens for one turn; a kit missing costs a load_tools round.
 const CUES: Array<{ kit: KitName; pattern: RegExp }> = [
-  { kit: 'planning', pattern: /\b(plan|planning|programme|program|routine|split|schedule|block|days? a week|what should i (?:do|train)|(?:today|tomorrow)'?s? (?:session|workout)|(?:build|design|write|give) me|session for|workout for)\b/i },
+  { kit: 'planning', pattern: /\b(plan|planning|programme|program|routine|split|schedule|block|days? a week|what should i (?:do|train)|(?:today|tomorrow)'?s? (?:session|workout)|(?:build|design|write|give) me|session for|workout for|exercises?|drills?|laps|physio\w*|pt|rehab)\b/i },
   { kit: 'commitment', pattern: /\b(challenge|commit(?:ment|ted)?|accountab\w*|hold me to|habit|every (?:day|morning|night|evening)|daily|\d+ days (?:straight|in a row)|streak)\b/i },
   { kit: 'cards', pattern: /\b(weigh(?:ed|ing|-in| in)?|weight is|bodyweight|body weight|scale|lost \d|gained \d|quick[- ]?log|my map|the map|journeys?|my focus|push me|be (?:harder|softer|gentler|nicer|blunter|more direct)|go easy on me|swear\w*|cursing|too (?:long|wordy|short)|shorter (?:answers|replies|messages)|more detail|less detail|check[- ]?ins?|stop checking)\b/i },
 ];
@@ -70,7 +71,7 @@ export type KitRoute = {
   sticky: Iterable<string>;
 };
 
-/** The kits each surface can use. Workout has no plans, commitments or background work; it always has its swap. */
+/** The kits each surface can use. Workout has no plans, commitments or background work; it always has its changes, and make_exercise. */
 export function surfaceKits(surface: KitRoute['surface']): { available: KitName[]; always: KitName[] } {
   if (surface === 'workout') return { available: ['workout', 'cards'], always: ['workout'] };
   // Intake takes in notes and photos (a scale, an old programme): it keeps its cards, and has no plans or commitments.

@@ -1,7 +1,6 @@
 import { canUseExercise } from './reedTrainingContext';
 import { closeChapterForSession } from './reedChapters';
 import { ConvexError, v } from 'convex/values';
-import { z } from 'zod';
 import {
   query,
   mutation,
@@ -15,52 +14,11 @@ import { internal } from './_generated/api';
 import { localDayNumber, normalizeTimeZone } from './localCalendar';
 import { loadProfileTimeZone } from './profileTimeZone';
 import { requireViewerProfile } from './profiles';
-import {
-  getRecipeInitialMetrics,
-  getRecipeFieldDefinitions,
-  resolveCatalogRecipeKey,
-  validateRecipeMetrics,
-} from '../domains/workout/recipes';
+import type { OwnExercise } from '../domains/workout/own-exercises';
+import { resolveCatalogRecipeKey } from '../domains/workout/recipes';
+import { planSchema } from '../reed-engine/proposals';
+import { checkedMetrics, describeExercises, prescribe, problemOf } from './reedExercises';
 import { plannedExerciseValidator, plannedStatusValidator } from './plannedSessionValues';
-
-const modelPlan = z.object({
-  title: z.string().trim().min(1).max(120),
-  scheduledForAt: z.number().finite().min(0).max(8.64e15).nullable().optional(),
-  plannedSessionId: z.string().optional(),
-  expectedRevision: z.number().int().positive().optional(),
-  exercises: z
-    .array(
-      z.object({
-        exerciseCatalogId: z.string(),
-        setCount: z.number().int().min(1).max(8),
-        restSeconds: z.number().int().min(0).max(240),
-        targetMetrics: z.array(z.record(z.string(), z.number().finite())).min(1).max(8).optional(),
-      }),
-    )
-    .min(1)
-    .max(12),
-});
-const requestPattern =
-  /\b(?:plan\s+(?:me|my|a|an)|(?:create|make|build|give|prepare|design|want|need|write|suggest|recommend)\b[\s\S]{0,100}\b(?:plan|workout|session)|(?:make|change|revise|swap|replace|shorten|lengthen)\b)/i;
-async function requestedPlan(ctx: MutationCtx, user: Doc<'reedMessages'>) {
-  if (requestPattern.test(user.content)) return true;
-  if (!/^(?:yes|sure|okay|ok|please do|go ahead)[.! ]*$/i.test(user.content.trim())) return false;
-  const prior = await ctx.db
-    .query('reedMessages')
-    .withIndex('by_thread_id_and_created_at', (q) =>
-      q.eq('threadId', user.threadId).lt('createdAt', user.createdAt),
-    )
-    .order('desc')
-    .take(4);
-  const last = prior.find((row) => row.role === 'assistant' && row.status === 'sent');
-  return (
-    !!last &&
-    /\b(?:create|make|build|prepare|plan)\b[\s\S]{0,100}\b(?:workout|session|plan)\b/i.test(
-      last.content,
-    ) &&
-    /[?？]/u.test(last.content)
-  );
-}
 
 export async function activeSession(ctx: QueryCtx | MutationCtx, profileId: Id<'profiles'>) {
   return ctx.db
@@ -71,208 +29,80 @@ export async function activeSession(ctx: QueryCtx | MutationCtx, profileId: Id<'
     .unique();
 }
 
-// Conservative catalog rules, not a medical interpretation of free-form notes.
-export async function supportedPlanningExercise(
-  ctx: QueryCtx | MutationCtx,
-  profileId: Id<'profiles'>,
-  id: Id<'exerciseCatalog'>,
-) {
-  const exercise = await ctx.db.get(id);
-  const recipeKey = exercise?.isSupportedInLiveSession ? resolveCatalogRecipeKey(exercise) : null;
-  if (!exercise || !recipeKey || !canUseExercise(exercise, profileId))
-    throw new ConvexError('An exercise is unavailable. Ask Reed to repair the plan.');
-  const training = await ctx.db
-    .query('trainingProfiles')
-    .withIndex('by_profile_id', (q) => q.eq('profileId', profileId))
-    .unique();
-  if (!training) throw new ConvexError('Complete your training profile first.');
-  const portable = new Set(['bodyweight', 'none', 'no equipment', 'mat']);
-  if (
-    exercise.equipment.some((value) => !portable.has(value.toLowerCase()))
-  ) {
-    throw new ConvexError(
-      'Equipment availability must be clarified before planning this exercise.',
-    );
-  }
-  const areas: Record<string, string[]> = {
-    lower_back: ['spine', 'back', 'lumbar'],
-    neck: ['neck', 'cervical'],
-    shoulder: ['shoulder'],
-    knee: ['knee'],
-    hip: ['hip'],
-    abdomen: ['abdom', 'core'], chest: ['chest', 'pectoral'], upper_back: ['back', 'trap', 'rhomboid'],
-    biceps: ['bicep', 'elbow'], triceps: ['tricep', 'elbow'], forearm: ['forearm', 'grip'],
-    wrist: ['wrist'], hand: ['hand', 'grip'], front_thigh: ['quad', 'knee'], back_thigh: ['hamstring', 'hip'],
-    shin: ['tibialis', 'ankle'], calf: ['calf', 'calves', 'gastrocnemius', 'soleus', 'ankle'],
-    ankle: ['ankle'], foot: ['foot', 'feet'], glute: ['glute', 'hip'], groin: ['adductor', 'hip'],
-    wrist_elbow: ['wrist', 'elbow'], back_knee: ['knee'], elbow: ['elbow'],
-    heel: ['ankle', 'foot', 'feet'], inner_thigh: ['adductor', 'hip'],
-  };
-  const tags = [
-    ...exercise.jointsEmphasized,
-    ...exercise.mainMuscleGroups,
-    ...exercise.movementPatterns,
-  ]
-    .join(' ')
-    .toLowerCase();
-  if (
-    (training.onboarding?.discomfort.map(p => p.regionId.replace(/^(left|right)_/, '')) ?? []).some(
-      (area) =>
-        ['heart', 'lungs', 'other'].includes(area) ||
-        (areas[area] ?? []).some((tag) => tags.includes(tag)),
-    )
-  ) {
-    throw new ConvexError(
-      'This exercise conflicts with a recorded constraint. Ask Reed for a different option.',
-    );
-  }
-  return { exercise, recipeKey };
-}
+const MAX_SETS = 10;
+const MAX_REST_SECONDS = 600;
 
-export async function validatePlannedExercises(
-  ctx: QueryCtx | MutationCtx,
-  profileId: Id<'profiles'>,
-  exercises: Doc<'plannedSessions'>['exercises'],
-) {
-  if (!exercises.length || exercises.length > 12)
-    throw new ConvexError('Plans require 1–12 exercises.');
-  const resolved = [];
-  for (const entry of exercises) {
-    const catalog = await supportedPlanningExercise(ctx, profileId, entry.exerciseCatalogId);
-    if (!entry.targets.length || entry.targets.length > 8)
-      throw new ConvexError('Exercises require 1–8 target sets.');
-    for (const target of entry.targets) {
-      validateRecipeMetrics(catalog.recipeKey, target.metrics);
-      if (
-        !Number.isInteger(target.restSeconds) ||
-        target.restSeconds < 0 ||
-        target.restSeconds > 240
-      )
-        throw new ConvexError('Invalid rest guidance.');
+/** The exercises of a plan, ready to do: each still exists and its targets still make sense. */
+export async function validatePlannedExercises(ctx: QueryCtx, profileId: Id<'profiles'>, exercises: Doc<'plannedSessions'>['exercises']) {
+  if (!exercises.length || exercises.length > 12) throw new ConvexError('Plans require 1–12 exercises.');
+  return await Promise.all(exercises.map(async ({ exerciseCatalogId, targets }) => {
+    const exercise = await ctx.db.get(exerciseCatalogId);
+    const recipeKey = exercise?.isSupportedInLiveSession && canUseExercise(exercise, profileId) ? resolveCatalogRecipeKey(exercise) : null;
+    if (!exercise || !recipeKey) throw new ConvexError('An exercise is unavailable. Ask Reed to repair the plan.');
+    if (!targets.length || targets.length > MAX_SETS) throw new ConvexError(`Exercises require 1–${MAX_SETS} target sets.`);
+    for (const target of targets) {
+      checkedMetrics(recipeKey, target.metrics, exercise);
+      if (!Number.isInteger(target.restSeconds) || target.restSeconds < 0 || target.restSeconds > MAX_REST_SECONDS) throw new ConvexError('Invalid rest guidance.');
     }
-    resolved.push(catalog);
-  }
-  return resolved;
+    return { exercise, recipeKey };
+  }));
 }
 
-export async function groundedTargets(
-  ctx: QueryCtx | MutationCtx,
-  profileId: Id<'profiles'>,
-  exerciseCatalogId: Id<'exerciseCatalog'>,
-  count: number,
-  restSeconds: number,
-) {
-  const { recipeKey } = await supportedPlanningExercise(ctx, profileId, exerciseCatalogId);
-  const recent = await ctx.db
-    .query('activityLogs')
-    .withIndex('by_profile_id_and_exercise_catalog_id_and_logged_at', (q) =>
-      q.eq('profileId', profileId).eq('exerciseCatalogId', exerciseCatalogId),
-    )
-    .order('desc')
-    .take(8);
-  const previous = recent.find((row) => row.recipeKey === recipeKey && !row.warmup);
-  // Same performance, never automatic load progression. No history uses visible recipe defaults.
-  const metrics = validateRecipeMetrics(
-    recipeKey,
-    getRecipeInitialMetrics(recipeKey, previous?.metrics),
-  );
-  return Array.from({ length: count }, () => ({ metrics, restSeconds }));
-}
-
+/** A plan Reed wants to propose in this reply, checked, or why it can't be. `drafts` are the exercises he made in the same turn. */
 export async function prepareChatPlan(
   ctx: MutationCtx,
   profileId: Id<'profiles'>,
   raw: unknown,
   user: Doc<'reedMessages'>,
   assistant: Doc<'reedMessages'>,
+  drafts: readonly OwnExercise[] = [],
 ) {
-  const parsed = modelPlan.safeParse(raw);
-  if (
-    !parsed.success ||
-    user.role !== 'user' ||
-    user.profileId !== profileId ||
-    user.threadId !== assistant.threadId ||
-    assistant.source === 'background_coach' ||
-    !(await requestedPlan(ctx, user))
-  )
-    return null;
+  const refuse = (error: string) => ({ ok: false as const, error });
+  if (!isReplyTo(user, assistant, profileId)) return refuse('Plans can only be proposed in reply to the person.');
+  const parsed = planSchema.safeParse(raw);
+  if (!parsed.success) return refuse(`The plan is not filled in right: ${parsed.error.issues.map(({ message, path }) => `${path.join('.')} ${message}`).join('; ')}.`);
   const input = parsed.data;
-  let existing: Doc<'plannedSessions'> | null = null;
+  const id = input.plannedSessionId ? ctx.db.normalizeId('plannedSessions', input.plannedSessionId) : null;
+  const existing = id ? await ctx.db.get(id) : null;
   if (input.plannedSessionId) {
-    const id = ctx.db.normalizeId('plannedSessions', input.plannedSessionId);
-    existing = id ? await ctx.db.get(id) : null;
-    if (
-      !existing ||
-      existing.profileId !== profileId ||
-      existing.status !== 'ready' ||
-      input.expectedRevision !== existing.revision
-    )
-      return null;
-  } else {
-    if (input.expectedRevision !== undefined) return null;
-    // A request to edit an existing suggestion must never fork a fresh plan.
-    if (/\b(shorter|longer|swap|replace|change|revise|shorten|lengthen)\b/i.test(user.content)) {
-      const ready = await ctx.db
-        .query('plannedSessions')
-        .withIndex('by_profile_status_time', (q) =>
-          q.eq('profileId', profileId).eq('status', 'ready'),
-        )
-        .first();
-      if (ready) return null;
-    }
+    if (!existing || existing.profileId !== profileId || existing.status !== 'ready') return refuse('That plan is no longer there to revise. Propose a new one without plannedSessionId.');
+    if (input.expectedRevision !== existing.revision) return refuse(`That plan has changed: it is at revision ${existing.revision} now. Look at it again in planning_options before revising it.`);
   }
-  const exercises: Doc<'plannedSessions'>['exercises'] = [];
   try {
-    for (const entry of input.exercises) {
-      const id = ctx.db.normalizeId('exerciseCatalog', entry.exerciseCatalogId);
-      if (!id) return null;
-      const targets = await groundedTargets(ctx, profileId, id, entry.setCount, entry.restSeconds);
-      if (entry.targetMetrics) {
-        if (
-          entry.targetMetrics.length !== entry.setCount ||
-          !/\b(lighter|easier|load|weight|reps|hold|duration|distance|intensity|seconds|minutes|longer|shorter)\b/i.test(
-            user.content,
-          )
-        )
-          return null;
-        const { recipeKey } = await supportedPlanningExercise(ctx, profileId, id);
-        for (const [index, metrics] of entry.targetMetrics.entries()) {
-          const normalized = validateRecipeMetrics(recipeKey, metrics);
-          // Requested target changes still cannot introduce automatic load progression.
-          for (const key of Object.keys(normalized).filter((key) => /load/i.test(key))) {
-            const baseline = targets[index].metrics[key];
-            if (key === 'assistLoad' ? normalized[key] < baseline : normalized[key] > baseline)
-              return null;
-          }
-          targets[index].metrics = normalized;
-        }
-      }
-      exercises.push({ exerciseCatalogId: id, targets });
-    }
-    await validatePlannedExercises(ctx, profileId, exercises);
-  } catch {
-    return null;
+    const exercises = [];
+    for (const entry of input.exercises) exercises.push(await prescribe(ctx, profileId, entry, drafts));
+    return {
+      ok: true as const,
+      existing,
+      title: input.title,
+      scheduledForAt: input.scheduledForAt === null ? undefined : (input.scheduledForAt ?? existing?.scheduledForAt),
+      exercises,
+    };
+  } catch (error) {
+    return refuse(problemOf(error));
   }
-  return {
-    existing,
-    title: input.title,
-    scheduledForAt:
-      input.scheduledForAt === null
-        ? undefined
-        : (input.scheduledForAt ?? existing?.scheduledForAt),
-    exercises,
-  };
+}
+
+/** Whether `assistant` is Reed's answer to this person's `user` message: the only place he proposes anything. */
+export function isReplyTo(user: Doc<'reedMessages'>, assistant: Doc<'reedMessages'>, profileId: Id<'profiles'>) {
+  return user.role === 'user' && user.profileId === profileId && user.threadId === assistant.threadId && assistant.source !== 'background_coach';
 }
 
 export async function saveChatPlan(
   ctx: MutationCtx,
   profileId: Id<'profiles'>,
   sourceMessageId: Id<'reedMessages'>,
-  prepared: NonNullable<Awaited<ReturnType<typeof prepareChatPlan>>>,
+  prepared: Extract<Awaited<ReturnType<typeof prepareChatPlan>>, { ok: true }>,
 ) {
-  const { existing, ...values } = prepared;
+  const { existing, scheduledForAt, title } = prepared;
+  const exercises = prepared.exercises.map(({ exerciseCatalogId, note, targets }) => {
+    if (!exerciseCatalogId) throw new ConvexError('An exercise in this plan was never saved.');
+    return { exerciseCatalogId, note, targets };
+  });
   const fields = {
-    ...values,
+    exercises,
+    scheduledForAt,
+    title,
     revision: (existing?.revision ?? 0) + 1,
     updatedAt: Date.now(),
     sourceMessageId,
@@ -309,6 +139,13 @@ const cardValidator = v.object({
     }),
   ),
 });
+/** About how long a set takes. */
+function secondsOfWork(metrics: Record<string, number>) {
+  const { duration, leftDuration, leftReps, reps, rightDuration, rightReps, time } = metrics;
+  if (leftDuration !== undefined) return leftDuration + (rightDuration ?? 0);
+  return duration ?? time ?? (leftReps !== undefined ? leftReps + (rightReps ?? 0) : reps ?? 8) * 4;
+}
+
 async function card(ctx: QueryCtx, plan: Doc<'plannedSessions'>) {
   let available = true;
   try {
@@ -332,7 +169,7 @@ async function card(ctx: QueryCtx, plan: Doc<'plannedSessions'>) {
       entry.targets.reduce(
         (n, target, index) =>
           n +
-          (target.metrics.duration ?? (target.metrics.reps ?? target.metrics.leftReps ?? 8) * 4) +
+          secondsOfWork(target.metrics) +
           (index < entry.targets.length - 1 ? target.restSeconds : 0),
         0,
       ),
@@ -435,8 +272,10 @@ export const startPlannedSession = mutation({
         exerciseName: exercise.name,
         exerciseClass: exercise.exerciseClass,
         recipeKey,
+        countUnit: exercise.countUnit,
         modifierCapabilities: exercise.modifierCapabilities,
         defaultSummaryFormat: exercise.defaultSummaryFormat,
+        note: entry.note,
         targetDefaults: entry.targets,
       });
       first ??= id;
@@ -447,60 +286,49 @@ export const startPlannedSession = mutation({
   },
 });
 
+const RECENT_LOGS = 400;
+const EXERCISES_SHOWN = 30;
+
+/** What Reed starts a plan from: the plans waiting, and the exercises they know. The rest he searches for. */
 export const loadPlanningContext = internalQuery({
   args: { profileId: v.id('profiles') },
-  returns: v.object({
-    choices: v.array(
-      v.object({
-        exerciseCatalogId: v.id('exerciseCatalog'),
-        name: v.string(),
-        recipeKey: v.string(),
-        fields: v.array(v.string()),
-      }),
-    ),
-    plans: v.array(
-      v.object({
-        plannedSessionId: v.id('plannedSessions'),
-        title: v.string(),
-        revision: v.number(),
-        exercises: v.array(plannedExerciseValidator),
-      }),
-    ),
-  }),
-  handler: async (ctx, args) => {
-    const catalog = await ctx.db
-      .query('exerciseCatalog')
-      .withIndex('by_supported_in_live_session', (q) => q.eq('isSupportedInLiveSession', true))
-      .take(120);
-    const choices = [];
-    for (const exercise of catalog) {
-      try {
-        const { recipeKey } = await supportedPlanningExercise(ctx, args.profileId, exercise._id);
-        choices.push({
-          exerciseCatalogId: exercise._id,
-          name: exercise.name,
-          recipeKey,
-          fields: getRecipeFieldDefinitions(recipeKey).map((field) => field.key),
-        });
-      } catch {
-        /* unavailable under the viewer's current constraints */
-      }
-    }
+  handler: async (ctx, { profileId }) => {
     const plans = await ctx.db
       .query('plannedSessions')
-      .withIndex('by_profile_status_time', (q) =>
-        q.eq('profileId', args.profileId).eq('status', 'ready'),
-      )
+      .withIndex('by_profile_status_time', (q) => q.eq('profileId', profileId).eq('status', 'ready'))
       .order('desc')
       .take(5);
+    const logs = await ctx.db
+      .query('activityLogs')
+      .withIndex('by_profile_id_and_logged_at', (q) => q.eq('profileId', profileId))
+      .order('desc')
+      .take(RECENT_LOGS);
+    const own = await ctx.db
+      .query('exerciseCatalog')
+      .withIndex('by_owner_id', (q) => q.eq('ownerId', profileId))
+      .order('desc')
+      .take(EXERCISES_SHOWN);
+    const known = [...new Set([...logs.map((log) => log.exerciseCatalogId), ...own.map((row) => row._id)])];
+    const rows = await Promise.all(known.slice(0, EXERCISES_SHOWN + own.length).map((id) => ctx.db.get(id)));
     return {
-      choices,
-      plans: plans.map((plan) => ({
-        plannedSessionId: plan._id,
-        title: plan.title,
-        revision: plan.revision,
-        exercises: plan.exercises,
-      })),
+      plans: await Promise.all(
+        plans.map(async (plan) => ({
+          plannedSessionId: plan._id,
+          title: plan.title,
+          revision: plan.revision,
+          exercises: await Promise.all(
+            plan.exercises.map(async ({ exerciseCatalogId, note, targets }) => ({
+              exerciseId: exerciseCatalogId,
+              name: (await ctx.db.get(exerciseCatalogId))?.name ?? 'Unavailable exercise',
+              sets: targets.length,
+              restSeconds: targets[0]?.restSeconds ?? 0,
+              targets: targets.map(({ metrics }) => metrics),
+              ...(note ? { note } : {}),
+            })),
+          ),
+        })),
+      ),
+      exercises: await describeExercises(ctx, profileId, rows.filter((row) => row !== null)),
     };
   },
 });

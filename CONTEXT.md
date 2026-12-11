@@ -71,6 +71,7 @@ The module where training happens. Contains session types and supporting surface
 | **Live Session** | The active training execution, either started empty or populated from a plan. It owns logged sets and running rest/cardio processes. |
 | **Planned Session** | A proposed workout with exercises and targets. Starting a plan creates a Live Session. |
 | **Plan Revision** | The version of a planned session. Starting requires the reviewed revision; the live session records its source plan and revision. |
+| **Own Exercise** | One someone made, or Reed made for them, that the catalog lacks. It can count anything (its *count unit*: "laps") and carry how to do it. Only they see it. |
 | **Routine** (future) | Reusable template. |
 
 > **Code debt:** "Workout" and "live session" are used inconsistently in file names and schema.
@@ -180,7 +181,7 @@ Cross-cutting service and persona. Read access to the user's training data, plus
 | Observer | Shipped. Reed reads Training Knowledge, the thread, and the journey snapshot. |
 | Commenter | Shipped. Session feedback and outreach write coaching notes. |
 | Planner | Planned sessions and revisions are shipped. Routines are not. |
-| Actor | An exercise swap inside the live session exists behind `REED_SESSION_ACTOR_PROFILE_IDS`. Chat does not write activity logs or profile fields. |
+| Actor | Reed makes exercises for someone (saved with his reply), and proposes adding or swapping one in the live session; the person's tap applies it. Chat does not write activity logs or profile fields. |
 
 ### Voice Input
 

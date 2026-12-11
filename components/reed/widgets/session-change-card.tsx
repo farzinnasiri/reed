@@ -49,8 +49,8 @@ function useHasExpired(expiresAt: number | null) {
 }
 
 /**
- * Reed's proposal to swap an exercise in the live session. Nothing changes until the person
- * presses Apply swap: the buttons only name the stored proposal, never an operation, and they
+ * Reed's proposal to add or swap an exercise in the workout in progress. Nothing changes until
+ * the person accepts it: the buttons only name the stored proposal, never an operation, and they
  * stop working at its expiry. Afterwards the card is a quiet record of what happened.
  */
 export function SessionChangeCard({ actionId, onApplied }: { actionId: Id<'reedSessionActions'>; onApplied?: (sessionId: string, exerciseId: string) => void }) {
@@ -65,11 +65,16 @@ export function SessionChangeCard({ actionId, onApplied }: { actionId: Id<'reedS
   if (!action) return null;
 
   const { previousExerciseName, replacementExerciseName } = action;
-  const swapLine = (
+  const isSwap = action.operation === 'swap';
+  const changeLine = isSwap ? (
     <View style={styles.swapLine}>
       <ReedText numberOfLines={1} style={[styles.swapName, styles.struck]} tone="muted">{previousExerciseName}</ReedText>
       <Ionicons color={String(theme.colors.inkMuted)} name="arrow-forward" size={17} />
       <ReedText numberOfLines={1} style={styles.swapName} variant="bodyStrong">{replacementExerciseName}</ReedText>
+    </View>
+  ) : (
+    <View style={styles.swapLine}>
+      <ReedText numberOfLines={2} style={styles.swapName} variant="bodyStrong">{replacementExerciseName}</ReedText>
     </View>
   );
 
@@ -91,19 +96,19 @@ export function SessionChangeCard({ actionId, onApplied }: { actionId: Id<'reedS
       <WidgetCard>
         <View style={styles.resolvedRow}>
           <Ionicons color={String(theme.colors.successInk)} name="checkmark-circle-outline" size={20} />
-          <ReedText style={styles.flex} variant="bodyStrong">Changed by Reed, confirmed by you</ReedText>
+          <ReedText style={styles.flex} variant="bodyStrong">{isSwap ? 'Swapped' : 'Added to your workout'}</ReedText>
         </View>
-        {swapLine}
+        {changeLine}
       </WidgetCard>
     );
   }
 
   if (action.status === 'rejected' || action.status === 'expired' || hasExpired) {
-    const text = action.status === 'rejected' && !action.invalidReason
-      ? `Kept ${previousExerciseName}.`
+    const text = action.invalidReason === 'user_rejected'
+      ? isSwap ? `Kept ${previousExerciseName}.` : `${replacementExerciseName} not added.`
       : action.status === 'rejected'
-        ? 'Not applied: the session changed. Ask Reed for a new swap.'
-        : 'This swap expired. Ask Reed again if you still want it.';
+        ? 'Your workout changed since. Ask Reed again.'
+        : 'This is out of date. Ask Reed again if you still want it.';
     return (
       <View style={[styles.mutedCard, { backgroundColor: theme.colors.surface, borderRadius: theme.radii.card }]}>
         <ReedText tone="muted" variant="caption">{text}</ReedText>
@@ -114,32 +119,35 @@ export function SessionChangeCard({ actionId, onApplied }: { actionId: Id<'reedS
   const isDisabled = isBusy || !action.canConfirm;
 
   return (
-    <WidgetCard origin="Changes your live session">
-      {swapLine}
+    <WidgetCard origin={isSwap ? 'Changes your workout' : 'Adds to your workout'}>
+      {changeLine}
       <View style={styles.targets}>
         <ReedText tone="muted">Targets</ReedText>
         <ReedText tone="muted">{formatTargets(action.targets)}</ReedText>
       </View>
+      {action.note ? <ReedText style={styles.rationale} tone="secondary" variant="caption">{action.note}</ReedText> : null}
       {action.rationale ? <ReedText style={styles.rationale} tone="muted" variant="caption">{action.rationale}</ReedText> : null}
       <View style={styles.buttons}>
         <ReedButton
           disabled={isDisabled}
-          label="Apply swap"
+          label={isSwap ? 'Apply swap' : 'Add it'}
           onPress={() => void resolve(async () => {
             const result = await confirmSessionAction({ actionId });
-            if (result.status === 'applied') { haptics.saved(); onApplied?.(result.sessionId, result.sessionExerciseId); }
+            if (result.status !== 'applied') return;
+            haptics.saved();
+            if (result.sessionExerciseId) onApplied?.(result.sessionId, result.sessionExerciseId);
           })}
           variant="soft"
         />
         <ReedButton
           disabled={isBusy}
-          label="Keep current exercise"
+          label={isSwap ? 'Keep current exercise' : 'Not now'}
           onPress={() => void resolve(() => rejectSessionAction({ actionId }))}
           variant="quiet"
         />
       </View>
       {!action.canConfirm && action.unavailableReason ? (
-        <ReedText style={styles.note} tone="muted" variant="caption">The session has changed since Reed proposed this. Ask for a new swap.</ReedText>
+        <ReedText style={styles.note} tone="muted" variant="caption">Your workout changed since Reed proposed this. Ask again.</ReedText>
       ) : null}
       {error ? <ReedText style={styles.note} tone="danger" variant="caption">{error}</ReedText> : null}
     </WidgetCard>

@@ -5,6 +5,7 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { internalAction, type ActionCtx } from './_generated/server';
 import type { DataRequest } from './reedEngineData';
+import type { OwnExercise } from '../domains/workout/own-exercises';
 import { JOB_BUDGET_MS, THINKING_REPLY_BUDGET_MS, replySurface } from './reedEngineBudget';
 import { toEvalMeta } from './reedEvalFlagValues';
 import {
@@ -51,7 +52,7 @@ export function buildPorts(ctx: ActionCtx, profileId: Id<'profiles'>, now: numbe
       goals: status => data({ tool: 'goals', status }),
       searchExercises: (query, limit) => data({ tool: 'searchExercises', query, limit }),
       planningOptions: () => ctx.runQuery(internal.plannedSessions.loadPlanningContext, { profileId }),
-      workoutOptions: async () => (await ctx.runQuery(internal.reedSessionActions.loadSessionActionContext, { profileId })) ?? { activeWorkout: null, note: 'No workout in progress, or swaps are not enabled for this person.' },
+      workoutOptions: async () => (await ctx.runQuery(internal.reedSessionActions.loadSessionActionContext, { profileId })) ?? { note: 'No workout in progress.' },
     },
     memory: {
       recall: args => ctx.runQuery(internal.reedEngineData.recall, { profileId, ...args }),
@@ -71,12 +72,13 @@ export function buildPorts(ctx: ActionCtx, profileId: Id<'profiles'>, now: numbe
       },
     },
     actions: {
-      checkPlan: async plan => turn
-        ? await ctx.runMutation(internal.reedEngineWrites.checkPlan, { profileId, assistantMessageId: turn.assistantMessageId, userMessageId: turn.userMessageId, plan })
+      checkExercise: exercise => ctx.runQuery(internal.reedExercises.checkExercise, { profileId, exercise: exerciseArg(exercise) }),
+      checkPlan: async (plan, exercises) => turn
+        ? await ctx.runMutation(internal.reedEngineWrites.checkPlan, { profileId, assistantMessageId: turn.assistantMessageId, userMessageId: turn.userMessageId, plan, exercises: exercises.map(exerciseArg) })
         : { ok: false, error: 'Plans can only be proposed in reply to the person.' },
-      checkWorkoutSwap: async swap => turn
-        ? await ctx.runMutation(internal.reedEngineWrites.checkWorkoutSwap, { profileId, assistantMessageId: turn.assistantMessageId, userMessageId: turn.userMessageId, swap })
-        : { ok: false, error: 'Swaps can only be proposed in reply to the person.' },
+      checkWorkoutChange: async (change, exercises) => turn
+        ? await ctx.runMutation(internal.reedEngineWrites.checkWorkoutChange, { profileId, assistantMessageId: turn.assistantMessageId, userMessageId: turn.userMessageId, change, exercises: exercises.map(exerciseArg) })
+        : { ok: false, error: 'A workout can only be changed in reply to the person.' },
       checkJob: async () => turn
         ? await ctx.runQuery(internal.reedEngineWrites.checkJob, { profileId })
         : { ok: false, error: 'Background jobs can only be started from a conversation.' },
@@ -285,6 +287,8 @@ function questionDraftArg(draft: QuestionDraft) {
   };
 }
 
+const exerciseArg = ({ exerciseId, how, kind, muscle, name, unit }: OwnExercise) => ({ exerciseId, kind, muscle, name, ...(how ? { how } : {}), ...(unit ? { unit } : {}) });
+
 /** Convex validators reject `undefined` inside arrays and objects; send only what is set. */
 export function toEffectsArg(effects: TurnEffects) {
   return {
@@ -293,7 +297,8 @@ export function toEffectsArg(effects: TurnEffects) {
     jobs: effects.jobs,
     ...(effects.questions?.length ? { questions: effects.questions.map(questionDraftArg) } : {}),
     ...(effects.plan ? { plan: effects.plan } : {}),
-    ...(effects.workoutSwap ? { workoutSwap: effects.workoutSwap } : {}),
+    ...(effects.workoutChange ? { workoutChange: effects.workoutChange } : {}),
+    ...(effects.exercises?.length ? { exercises: effects.exercises.map(exerciseArg) } : {}),
     ...(effects.bodyweight ? { bodyweight: effects.bodyweight } : {}),
     ...(effects.activities?.length ? { activities: effects.activities.map(({ durationMinutes, ...activity }) => ({ ...activity, ...(durationMinutes ? { durationMinutes } : {}) })) } : {}),
     ...(effects.activeContext ? { activeContext: effects.activeContext } : {}),

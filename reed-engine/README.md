@@ -32,7 +32,7 @@ voice (Gemini 4 Hydrogen; Gemini 4 Neon in a Thinking reply; OpenRouter)
    │
    ▼
 one mutation saves the reply (bubbles, card, generated interface, replies, reaction)
-together with everything the turn recorded: notes, a plan or swap, a bodyweight, activities, a job
+together with everything the turn recorded: notes, a plan or workout change, exercises Reed made, a bodyweight, activities, a job
 ```
 
 ## The person in the loop
@@ -129,11 +129,11 @@ three tools. So each model call carries a **core** and only the **kits** the mom
 | Kit | Tools | Loaded on the first call when |
 |:--|:--|:--|
 | core (always) | data lookups, `calculate`, `remember`, `forget`, `recall`, `update_context`, `read_skill`, `ask_probe`, `suggest_replies`, `react`, `record_activity`, `look_again` (photos only), `think_harder` (Fast only), `task`, `load_tools` | |
-| `planning` | `planning_options`, `propose_plan` | their words or Reed's last message ask for a plan ("plan", "programme", "what should I train today"), or `planning-a-block` / `hybrid-week` is open |
+| `planning` | `planning_options`, `propose_plan`, `make_exercise` | their words or Reed's last message ask for a plan or an exercise ("plan", "programme", "what should I train today", "drill", "laps", "physio"), or `planning-a-block` / `hybrid-week` / `choosing-exercises` is open |
 | `commitment` | `propose_commitment` | "challenge", "commit", "habit", "every day", "N days straight", or `commitments-and-challenges` / `getting-back-on-track` is open |
 | `cards` | `show_widget`, `record_bodyweight`, `suggest_coaching_change` | a photo is attached, or "weigh", "scale", "my map", "push me", "too long"...; always on intake |
 | `background` | `start_background_job` | never by cue: only once loaded or used |
-| `workout` | `workout_options`, `propose_workout_swap` | always on the workout surface (the only surface that has it) |
+| `workout` | `workout_options`, `propose_workout_change` | always on the workout surface (the only surface that has it), with `make_exercise` beside it |
 
 - **Chosen in code, before the first call** (`routeKits`): from the surface, whether photos are
   attached, the open skills, plain cues in their message and Reed's last one, and stickiness. No
@@ -162,7 +162,7 @@ carries.
 
 Chat, workout, intake, post-workout review, check-ins and background jobs all use the same
 character, memory, data tools and models. They differ in situation, budget and which tools they
-get: the workout surface has a tight budget, swaps and no specialists; outreach turns get a
+get: the workout surface has a tight budget, workout changes and no specialists; outreach turns get a
 `decide` tool and no proposals; background jobs get research but can't start more jobs.
 
 **Intake** is the person handing Reed something to take in rather than a message to answer:

@@ -7,7 +7,10 @@ import type { Doc, Id } from './_generated/dataModel';
 import { requireViewerProfile } from './profiles';
 import { insertBackgroundMessage } from './reed';
 import { prepareChatPlan, saveChatPlan } from './plannedSessions';
+import { problemOf } from './reedExercises';
 import { prepareSessionAction, saveSessionAction } from './reedSessionActions';
+import { writeOwnExercise } from './workout/ownExercises';
+import { ownExerciseValidator } from './workout/validators';
 import { saveReconciliation } from './reedCoachingMemory';
 import { beliefAsNote, beliefKey, confirmOrEditByPerson, expireShortLivedBeliefs, mergeBeliefs, removeByPerson, retireBeliefByKey, writeBelief } from './beliefs';
 import { insertActivityEvidence } from './evidence';
@@ -24,12 +27,13 @@ import { evalMetaValidator } from './reedEvalFlagValues';
 
 // Everything the engine may change. A turn records what it wants (notes, a proposal, a job, a
 // bodyweight reading); those effects are applied here, in the same mutation that saves the
-// message, so a turn that fails or is replaced changes nothing. Proposals (plans, swaps) still
+// message, so a turn that fails or is replaced changes nothing. Proposals (plans, workout changes) still
 // need the person's tap before anything real happens.
 
 const MAX_ACTIVE_NOTES = 150;
 const MAX_OPEN_JOBS = 3;
 const MAX_ACTIVITIES_PER_TURN = 5;
+const MAX_EXERCISES_PER_TURN = 8;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 type TurnRefs = { profileId: Id<'profiles'>; threadId: Id<'reedThreads'>; user: Doc<'reedMessages'> | null; assistant: Doc<'reedMessages'> | null };
@@ -55,15 +59,23 @@ export async function applyTurnEffects(ctx: MutationCtx, refs: TurnRefs, effects
 
   let widget: { kind: 'plan'; plannedSessionId: string } | { kind: 'session_change'; actionId: string } | undefined;
   let proposalError: string | undefined = effects.commitment && refs.assistant && !commitmentId ? 'The commitment could not be saved.' : undefined;
-  if ((effects.plan || effects.workoutSwap) && (!refs.user || !refs.assistant)) proposalError = 'Proposals need a message to answer.';
+  // What Reed made comes first: the plan or change after it may use it.
+  for (const exercise of (effects.exercises ?? []).slice(0, MAX_EXERCISES_PER_TURN)) {
+    try {
+      await writeOwnExercise(ctx, refs.profileId, exercise);
+    } catch (error) {
+      proposalError = problemOf(error);
+    }
+  }
+  if ((effects.plan || effects.workoutChange) && (!refs.user || !refs.assistant)) proposalError = 'Proposals need a message to answer.';
   else if (effects.plan) {
     const prepared = await prepareChatPlan(ctx, refs.profileId, effects.plan, refs.user!, refs.assistant!);
-    if (prepared) widget = { kind: 'plan', plannedSessionId: await saveChatPlan(ctx, refs.profileId, refs.assistant!._id, prepared) };
+    if (prepared.ok) widget = { kind: 'plan', plannedSessionId: await saveChatPlan(ctx, refs.profileId, refs.assistant!._id, prepared) };
     else proposalError = 'The plan stopped being valid before it could be saved.';
-  } else if (effects.workoutSwap) {
-    const prepared = await prepareSessionAction(ctx, refs.profileId, effects.workoutSwap, refs.user!, refs.assistant!);
-    if (prepared) widget = { kind: 'session_change', actionId: await saveSessionAction(ctx, refs.profileId, refs.assistant!._id, prepared) };
-    else proposalError = 'The swap stopped being valid before it could be saved.';
+  } else if (effects.workoutChange) {
+    const prepared = await prepareSessionAction(ctx, refs.profileId, effects.workoutChange, refs.user!, refs.assistant!);
+    if (prepared.ok) widget = { kind: 'session_change', actionId: await saveSessionAction(ctx, refs.profileId, refs.assistant!._id, prepared) };
+    else proposalError = 'The workout changed before that could be saved.';
   }
 
   for (const job of effects.jobs.slice(0, 1)) await startJob(ctx, refs.profileId, refs.threadId, job);
@@ -101,35 +113,30 @@ async function startJob(ctx: MutationCtx, profileId: Id<'profiles'>, threadId: I
 
 const checkResult = v.union(v.object({ ok: v.literal(true), summary: v.string() }), v.object({ ok: v.literal(false), error: v.string() }));
 
-/** Validates a plan for the reply being written, without saving it. */
+const checkArgs = { profileId: v.id('profiles'), assistantMessageId: v.id('reedMessages'), userMessageId: v.id('reedMessages'), exercises: v.array(ownExerciseValidator) };
+
+/** Validates a plan for the reply being written, without saving it. `exercises` are the ones Reed made in it. */
 export const checkPlan = internalMutation({
-  args: { profileId: v.id('profiles'), assistantMessageId: v.id('reedMessages'), userMessageId: v.id('reedMessages'), plan: v.any() },
+  args: { ...checkArgs, plan: v.any() },
   returns: checkResult,
   handler: async (ctx, args) => {
     const [assistant, user] = await Promise.all([ctx.db.get(args.assistantMessageId), ctx.db.get(args.userMessageId)]);
     if (!assistant || !user || assistant.profileId !== args.profileId) return { ok: false as const, error: 'This conversation turn is gone.' };
-    const prepared = await prepareChatPlan(ctx, args.profileId, args.plan, user, assistant);
-    if (!prepared) {
-      return {
-        ok: false as const,
-        error: 'The plan did not validate. Check that they asked for a plan, every exerciseCatalogId comes from planning_options, set counts are 1-8, and a revision passes the existing plannedSessionId with its current expectedRevision. Target changes need them to have asked for different targets, and loads cannot go up.',
-      };
-    }
-    return { ok: true as const, summary: `"${prepared.title}", ${prepared.exercises.length} exercises${prepared.existing ? ', revised' : ''}` };
+    const prepared = await prepareChatPlan(ctx, args.profileId, args.plan, user, assistant, args.exercises);
+    if (!prepared.ok) return prepared;
+    return { ok: true as const, summary: `"${prepared.title}", ${prepared.exercises.map(({ name }) => name).join(', ')}${prepared.existing ? ', revised' : ''}` };
   },
 });
 
-export const checkWorkoutSwap = internalMutation({
-  args: { profileId: v.id('profiles'), assistantMessageId: v.id('reedMessages'), userMessageId: v.id('reedMessages'), swap: v.any() },
+export const checkWorkoutChange = internalMutation({
+  args: { ...checkArgs, change: v.any() },
   returns: checkResult,
   handler: async (ctx, args) => {
     const [assistant, user] = await Promise.all([ctx.db.get(args.assistantMessageId), ctx.db.get(args.userMessageId)]);
     if (!assistant || !user || assistant.profileId !== args.profileId) return { ok: false as const, error: 'This conversation turn is gone.' };
-    const prepared = await prepareSessionAction(ctx, args.profileId, args.swap, user, assistant);
-    if (!prepared) {
-      return { ok: false as const, error: 'The swap did not validate. Swaps are only available when enabled for this person, when they asked to swap, for an exercise not yet logged in the active workout, using ids and the revision from workout_options.' };
-    }
-    return { ok: true as const, summary: `${prepared.exercise.exerciseName} swap` };
+    const prepared = await prepareSessionAction(ctx, args.profileId, args.change, user, assistant, args.exercises);
+    if (!prepared.ok) return prepared;
+    return { ok: true as const, summary: prepared.exercise ? `${prepared.exercise.exerciseName} for ${prepared.added.name}` : `${prepared.added.name} added` };
   },
 });
 
@@ -172,7 +179,7 @@ export const completeJob = internalMutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job || job.status !== 'running') return null;
-    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutSwap: undefined, jobs: [], activities: undefined, probe: undefined, commitment: undefined });
+    await applyTurnEffects(ctx, { profileId: job.profileId, threadId: job.threadId, user: null, assistant: null }, { ...args.effects, plan: undefined, workoutChange: undefined, exercises: undefined, jobs: [], activities: undefined, probe: undefined, commitment: undefined });
     const message = await insertBackgroundMessage(ctx, {
       profileId: job.profileId,
       content: args.content,

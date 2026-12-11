@@ -122,7 +122,10 @@ export function PlanCard({ onOpenSession, onOpenWorkout, plannedSessionId }: Pla
             <View style={[styles.index, { backgroundColor: theme.colors.surfaceRaised }]}>
               <ReedText tone="muted" variant="micro">{index + 1}</ReedText>
             </View>
-            <ReedText numberOfLines={2} style={styles.name} tone={exercise.available ? 'default' : 'muted'}>{exercise.exerciseName}</ReedText>
+            <View style={styles.name}>
+              <ReedText numberOfLines={2} tone={exercise.available ? 'default' : 'muted'}>{exercise.exerciseName}</ReedText>
+              {exercise.note ? <ReedText tone="muted" variant="caption">{exercise.note}</ReedText> : null}
+            </View>
             <ReedText tone="muted" variant="caption">{exercise.available ? formatTargets(exercise.targets) : 'Unavailable'}</ReedText>
           </View>
         ))}

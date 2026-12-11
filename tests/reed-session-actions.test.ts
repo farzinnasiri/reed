@@ -28,7 +28,6 @@ import { sanitizeReedWidget } from '../convex/reedWidgets';
 
 const actionId = 'action' as Id<'reedSessionActions'>;
 function swapFixture() {
-  process.env.REED_SESSION_ACTOR_PROFILE_IDS = 'profile';
   return fixture({
     trainingProfiles: [
       {
@@ -118,18 +117,16 @@ test('a proposal changes nothing; explicit confirmation applies one position-pre
     'profile' as Id<'profiles'>,
     {
       operation: 'swap',
-      sessionId: 'session',
       sessionExerciseId: 'entry',
-      replacementCatalogId: 'new',
-      expectedRevision: 3,
-      setCount: 2,
+      exerciseId: 'new',
+      sets: 2,
       restSeconds: 60,
       rationale: 'Use dumbbells',
     },
     user,
     assistant,
   );
-  assert.ok(prepared);
+  assert.ok(prepared.ok);
   const id = await saveSessionAction(f.ctx, 'profile' as Id<'profiles'>, assistant._id, prepared);
   assert.equal(f.tables.liveSessionExercises[0].exerciseCatalogId, 'old');
   assert.equal(f.tables.liveSessions[0].structureRevision, 3);
@@ -187,12 +184,8 @@ test('stale, logged, timed, ended, unavailable and expired proposals preserve ex
     assert.deepEqual(await handler(confirmSessionAction)(f.ctx, { actionId }), result);
   }
 });
-test('auth, ownership and server Actor permission are enforced; rejection and read expiry never change sessions', async () => {
+test('auth and ownership are enforced; rejection and read expiry never change sessions', async () => {
   const f = swapFixture();
-  process.env.REED_SESSION_ACTOR_PROFILE_IDS = '';
-  await assert.rejects(() => handler(confirmSessionAction)(f.ctx, { actionId }), /not enabled/);
-  assert.equal((await handler(getSessionAction)(f.ctx, { actionId }))?.canConfirm, false);
-  process.env.REED_SESSION_ACTOR_PROFILE_IDS = 'profile';
   f.tables.reedSessionActions[0].profileId = 'foreign';
   await assert.rejects(() => handler(confirmSessionAction)(f.ctx, { actionId }), /not found/);
   assert.equal(await handler(getSessionAction)(f.ctx, { actionId }), null);
@@ -208,7 +201,7 @@ test('auth, ownership and server Actor permission are enforced; rejection and re
   assert.equal((await handler(getSessionAction)(e.ctx, { actionId }))?.status, 'expired');
   assert.equal(e.writes.length, 0);
 });
-test('session_change references are owned, and generic yes/background messages cannot propose or apply swaps', async () => {
+test('session_change references are owned, and only a reply to them, about what is in their workout, can propose a change', async () => {
   const f = swapFixture();
   const facts = {
     profileId: 'profile',
@@ -239,31 +232,45 @@ test('session_change references are owned, and generic yes/background messages c
     threadId: 'thread',
     source: 'typed',
   } as Doc<'reedMessages'>;
-  const raw = {
-    operation: 'swap',
-    sessionId: 'session',
-    sessionExerciseId: 'entry',
-    replacementCatalogId: 'new',
-    expectedRevision: 3,
-    setCount: 1,
-    restSeconds: 60,
-    rationale: 'test',
+  const swap = { operation: 'swap', sessionExerciseId: 'entry', exerciseId: 'new', sets: 1, restSeconds: 60, rationale: 'test' };
+  const refusal = async (raw: object, from = assistant) => {
+    const prepared = await prepareSessionAction(f.ctx, 'profile' as Id<'profiles'>, raw, user, from);
+    return prepared.ok ? 'accepted' : prepared.error;
   };
-  assert.equal(
-    await prepareSessionAction(f.ctx, 'profile' as Id<'profiles'>, raw, user, assistant),
-    null,
-  );
-  assert.equal(
-    await prepareSessionAction(
-      f.ctx,
-      'profile' as Id<'profiles'>,
-      raw,
-      { ...user, content: 'swap bench' },
-      { ...assistant, source: 'background_coach' },
-    ),
-    null,
-  );
+  assert.equal(await refusal(swap), 'accepted');
+  assert.match(await refusal(swap, { ...assistant, source: 'background_coach' }), /in reply/);
+  assert.match(await refusal({ ...swap, sessionExerciseId: 'elsewhere' }), /workout_options/);
+  assert.match(await refusal({ ...swap, exerciseId: 'old' }), /already have/);
+  assert.match(await refusal({ ...swap, exerciseId: 'nowhere' }), /make_exercise/);
+  f.tables.activityLogs = [{ _id: 'performed', sessionExerciseId: 'entry', metrics: { load: 20 }, setNumber: 1 }];
+  assert.match(await refusal(swap), /sets logged/);
+  assert.equal(await refusal({ ...swap, operation: 'add', sessionExerciseId: undefined }), 'accepted');
+  f.tables.liveSessions[0].status = 'ended';
+  assert.match(await refusal(swap), /no workout/);
   assert.equal(f.writes.length, 0);
+});
+test('an added exercise lands at the end with its targets and note, once, however much was logged meanwhile', async () => {
+  const f = swapFixture();
+  f.tables.reedSessionActions[0] = {
+    ...f.tables.reedSessionActions[0],
+    operation: 'add',
+    sessionExerciseId: undefined,
+    previousCatalogId: undefined,
+    note: 'Easy',
+  };
+  await handler(logSet)(f.ctx, { sessionExerciseId: 'entry' as Id<'liveSessionExercises'>, metrics: { load: 20, reps: 8, rpe: 8 }, warmup: false });
+  assert.equal((await handler(getSessionAction)(f.ctx, { actionId }))?.canConfirm, true);
+  const first = await handler(confirmSessionAction)(f.ctx, { actionId });
+  assert.equal(first.status, 'applied');
+  assert.deepEqual(await handler(confirmSessionAction)(f.ctx, { actionId }), first);
+  assert.deepEqual(
+    f.tables.liveSessionExercises.map(({ exerciseCatalogId, note, targetDefaults }) => ({ exerciseCatalogId, note, targets: targetDefaults })),
+    [
+      { exerciseCatalogId: 'old', note: undefined, targets: undefined },
+      { exerciseCatalogId: 'new', note: 'Easy', targets: f.tables.reedSessionActions[0].targets },
+    ],
+  );
+  assert.equal(f.tables.liveSessionExercises[1]._id, first.sessionExerciseId);
 });
 test('direct selection, reorder, add and timer controls increment the revision and invalidate old proposals', async () => {
   const selected = swapFixture();

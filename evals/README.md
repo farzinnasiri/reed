@@ -35,4 +35,4 @@ Each run writes `evals/runs/<time>-<label>/` (gitignored): `summary.json` (total
 - Full-text search is convex-test's, patched (`patches/convex-test@0.0.76.patch`) to rank by BM25 like Convex. The ranking is an approximation and hasn't been compared against a deployment.
 - The exercise catalogue is the snapshot in `exports/exercise_catalog_live_raw.json`.
 - Between turns of one case, the active context and question changes (`track_question`, with the skills the turn attached) are carried as the app would save them (`continueContext` in `ports.ts`); other effects (notes, plans, jobs) are not written back. Each transcript turn has a **Skills** line: what was open and why (hot, routed, question, commitment), what the thinker read, what stays mounted and what left.
-- Plan and swap checks (`checkPlan`, `checkWorkoutSwap`, `checkJob`) are simplified stand-ins for the real actions.
+- Plan, workout-change and job checks (`checkPlan`, `checkWorkoutChange`, `checkJob`) are simplified stand-ins for the real actions; `checkExercise` is the real one.

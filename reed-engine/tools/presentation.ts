@@ -1,6 +1,7 @@
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod/v4';
 import { MESSAGE_REACTIONS, parseMessageReaction } from '../../domains/reed/reactions';
+import type { OwnExercise } from '../../domains/workout/own-exercises';
 import { checkCommitmentDraft, COMMITMENT_LEVERS, COMMITMENT_TEXT_LIMITS, MAX_ACTIVE_COMMITMENTS, MAX_COMMITMENT_DAYS, MAX_RESERVE_SKIPS, MAX_TARGET_COUNT, type CommitmentLever } from '../commitments';
 import type { CommitmentDraft, Presentation, ProbeDraft, ReedWidget, TurnContext, TurnEffects } from '../core/types';
 import { experimentProblem, questionsAfter } from '../questions';
@@ -30,7 +31,7 @@ export class TurnRecord {
   /** A commitment card. The commitment is saved as `proposed` with the reply; they tap Start. */
   setCommitment(commitment: CommitmentDraft, note: string) {
     delete this.effects.plan;
-    delete this.effects.workoutSwap;
+    delete this.effects.workoutChange;
     this.setWidget({ kind: 'commitment' }, note);
     this.effects.commitment = commitment;
   }
@@ -43,14 +44,20 @@ export class TurnRecord {
     this.state.reaction = reaction;
   }
 
-  /** A plan or swap card. The card itself is created when the proposal is saved with the reply. */
-  setProposal(kind: 'plan' | 'workoutSwap', value: unknown, note: string) {
+  /** A plan or workout-change card. The card itself is created when the proposal is saved with the reply. */
+  setProposal(kind: 'plan' | 'workoutChange', value: unknown, note: string) {
     delete this.state.widget;
     delete this.effects.plan;
-    delete this.effects.workoutSwap;
+    delete this.effects.workoutChange;
     delete this.effects.probe;
     delete this.effects.commitment;
     this.effects[kind] = value;
+    this.notes.push(note);
+  }
+
+  /** An exercise Reed made. Making it again, by id, replaces it. */
+  addExercise(exercise: OwnExercise, note: string) {
+    this.effects.exercises = [...(this.effects.exercises ?? []).filter(({ exerciseId }) => exerciseId !== exercise.exerciseId), exercise];
     this.notes.push(note);
   }
 
@@ -63,12 +70,13 @@ export class TurnRecord {
     return this.notes;
   }
 
-  /** What survives a turn that ran out of time: notes and question changes, but no half-made cards, proposals, probes, commitments, activity records or scratchpad edits. */
+  /** What survives a turn that ran out of time: notes and question changes, but no half-made cards, proposals, exercises, probes, commitments, activity records or scratchpad edits. */
   abandon() {
     this.state = {};
     this.notes = [];
     delete this.effects.plan;
-    delete this.effects.workoutSwap;
+    delete this.effects.workoutChange;
+    delete this.effects.exercises;
     delete this.effects.activities;
     delete this.effects.activeContextUpdate;
     delete this.effects.probe;

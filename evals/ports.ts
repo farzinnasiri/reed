@@ -1,8 +1,10 @@
 import { internal } from '../convex/_generated/api';
 import { classifyReentry } from '../convex/reed';
+import { prescribe, problemOf } from '../convex/reedExercises';
 import type { DataRequest } from '../convex/reedEngineData';
 import type { ConversationMessage, EnginePorts, OpenQuestion, QuestionDraft, TurnContext, TurnEffects, TurnPort } from '../reed-engine';
 import { isActiveContextEmpty } from '../reed-engine/active-context';
+import { planSchema } from '../reed-engine/proposals';
 import { mergeQuestionSkills, openQuestionOf, reviseQuestion, stateOfOpenQuestion } from '../reed-engine/questions';
 import type { PersonaBackend } from './backend';
 import type { EvalCase } from './types';
@@ -27,22 +29,25 @@ export function evalPorts(backend: PersonaBackend, now: number): EnginePorts {
       goals: status => data({ tool: 'goals', status }),
       searchExercises: (query, limit) => data({ tool: 'searchExercises', query, limit }),
       planningOptions: () => t.query(internal.plannedSessions.loadPlanningContext, { profileId }),
-      workoutOptions: async () => (await t.query(internal.reedSessionActions.loadSessionActionContext, { profileId })) ?? { activeWorkout: null, note: 'No workout in progress, or swaps are not enabled for this person.' },
+      workoutOptions: async () => (await t.query(internal.reedSessionActions.loadSessionActionContext, { profileId })) ?? { note: 'No workout in progress.' },
     },
     memory: {
       recall: args => t.query(internal.reedEngineData.recall, { profileId, ...args }),
     },
     actions: {
-      checkPlan: async plan => {
-        const { choices } = await t.query(internal.plannedSessions.loadPlanningContext, { profileId });
-        const proposal = plan as { title?: string; exercises?: Array<{ exerciseCatalogId?: string }> };
-        const allowed = new Set(choices.map(choice => String(choice.exerciseCatalogId)));
-        if (!proposal.exercises?.length || proposal.exercises.some(exercise => !allowed.has(String(exercise.exerciseCatalogId)))) {
-          return { ok: false, error: 'The plan did not validate. Check that every exerciseCatalogId comes from planning_options and set counts are 1-8.' };
+      checkExercise: exercise => t.query(internal.reedExercises.checkExercise, { profileId, exercise }),
+      // Prescribed like the real thing, without the conversation turn it would answer.
+      checkPlan: async (plan, exercises) => {
+        const proposal = planSchema.safeParse(plan);
+        if (!proposal.success) return { ok: false, error: 'The plan is not filled in right.' };
+        try {
+          const prescribed = await t.run(async ctx => await Promise.all(proposal.data.exercises.map(entry => prescribe(ctx, profileId, entry, exercises))));
+          return { ok: true, summary: `"${proposal.data.title}", ${prescribed.map(({ name }) => name).join(', ')}` };
+        } catch (error) {
+          return { ok: false, error: problemOf(error) };
         }
-        return { ok: true, summary: `"${proposal.title ?? 'Plan'}", ${proposal.exercises.length} exercises` };
       },
-      checkWorkoutSwap: async () => ({ ok: false, error: 'The swap did not validate. Swaps are only available for an exercise not yet logged in the active workout, using ids and the revision from workout_options.' }),
+      checkWorkoutChange: async () => ({ ok: false, error: 'They have no workout in progress.' }),
       checkJob: async () => ({ ok: true, summary: 'room for a job' }),
     },
   };

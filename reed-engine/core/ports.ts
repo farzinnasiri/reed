@@ -3,6 +3,8 @@
 // `convex/reedEngine.ts`; scripts and tests can implement them with fixtures. Every method is
 // scoped to one person by whoever builds the ports, so tools can never reach another profile.
 
+import type { OwnExercise } from '../../domains/workout/own-exercises';
+
 /** A date range in the person's local calendar. `from`/`to` are YYYY-MM-DD and inclusive. */
 type DateRange = { from: string; to: string };
 
@@ -22,9 +24,9 @@ export interface TrainingDataPort {
   bodyweight(range: DateRange): Promise<unknown>;
   goals(status: 'all' | 'active' | 'completed' | 'missed' | 'archived'): Promise<unknown>;
   searchExercises(query: string, limit: number): Promise<unknown>;
-  /** Exercises Reed may put in a plan, and the person's current plans. */
+  /** The plans waiting for them, and the exercises they know. */
   planningOptions(): Promise<unknown>;
-  /** The active workout and which exercises could be swapped, or null. */
+  /** The workout in progress and which of its exercises could be swapped. */
   workoutOptions(): Promise<unknown>;
 }
 
@@ -43,8 +45,11 @@ type ActionResult = { ok: true; summary: string } | { ok: false; error: string }
  * the turn's effects and saved with the reply, and the person still taps to accept it.
  */
 export interface ActionsPort {
-  checkPlan(plan: unknown): Promise<ActionResult>;
-  checkWorkoutSwap(swap: unknown): Promise<ActionResult>;
+  /** Whether Reed may make this exercise for them, or change it. */
+  checkExercise(exercise: OwnExercise): Promise<ActionResult>;
+  /** `exercises` are the ones made in this turn, which the plan may use before they are saved. */
+  checkPlan(plan: unknown, exercises: readonly OwnExercise[]): Promise<ActionResult>;
+  checkWorkoutChange(change: unknown, exercises: readonly OwnExercise[]): Promise<ActionResult>;
   /** Whether another background job may start for this person now. */
   checkJob(): Promise<ActionResult>;
 }

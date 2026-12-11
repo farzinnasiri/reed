@@ -324,11 +324,11 @@ A skill the thinker reads with `read_skill` is mounted as most recently relevant
 
 Mounted skills saved before 2026-12-10 carry `turnsLeft`; it is no longer written or read, and each thread loses it at its next reply.
 
-## 12. Session swap proposal
+## 12. Workout change proposal
 
 `reedSessionActions.status`: `pending | applied | rejected | expired`.
 
-Created only when the actor flag is on, the person asked to swap, the exercise is unlogged, and `expectedRevision` matches `structureRevision`. Confirm re-checks inside the same mutation, then swaps and bumps the revision. A second confirm sees a non-pending row and returns it.
+`operation` is `swap` or `add`. Created only in reply to the person, with a workout in progress; a swap needs its exercise unlogged and without a timer. Nothing changes until they confirm, which re-checks inside the same mutation. A swap lasts 5 minutes and is refused once anything in the workout changed (`expectedRevision`); an add lasts two hours and only needs the same workout still in progress. An applied add keeps its new row as `sessionExerciseId`. A second confirm sees a non-pending row and returns it.
 
 `getSessionAction` reports `expired` when `expiresAt` has passed but leaves the stored status `pending` until confirm or reject. That is a display lie, not a second writer. There is no sweeper; an unopened proposal stays `pending`.
 
