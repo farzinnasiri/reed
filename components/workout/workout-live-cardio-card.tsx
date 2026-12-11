@@ -1,5 +1,5 @@
-import { Pressable, View , AppState } from 'react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { useCallback, useState } from 'react';
 import { ReedButton } from '@/components/ui/reed-button';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
@@ -222,13 +222,7 @@ function useLiveCardioElapsed(card: LiveCardioCard | null) {
   const synchronize = useCallback(() => {
     setNow(Date.now());
   }, []);
-  useRunningTicker({ isRunning: Boolean(card?.isRunning), onTick: synchronize });
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') synchronize();
-    });
-    return () => subscription.remove();
-  }, [synchronize]);
+  useRunningTicker({ anchor: card?.lastResumedAt, isRunning: Boolean(card?.isRunning), onTick: synchronize });
 
   return card ? getLiveCardioElapsedSeconds(card, now) : 0;
 }

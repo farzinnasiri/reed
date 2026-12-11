@@ -3,7 +3,7 @@ import { type EffortKind } from '@/domains/workout/effort';
 import * as haptics from '@/design/haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, TextInput, View, useWindowDimensions, type TextInputInstance } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View, useWindowDimensions, type TextInputInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -182,20 +182,6 @@ export function WorkoutMetricPicker({
     isRunning: isDurationMetric && isDurationRunning,
     onTick: () => applyDurationRunProgress(Date.now()),
   });
-
-  useEffect(() => {
-    if (!isDurationMetric || !isDurationRunning) {
-      return;
-    }
-
-    const subscription = AppState.addEventListener('change', nextState => {
-      if (nextState === 'active') {
-        applyDurationRunProgress(Date.now());
-      }
-    });
-
-    return () => subscription.remove();
-  }, [applyDurationRunProgress, isDurationMetric, isDurationRunning]);
 
   function toggleDurationRun() {
     if (!isDurationMetric) {

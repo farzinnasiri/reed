@@ -27,8 +27,10 @@ export function WorkoutRestRing({
   const { theme } = useReedTheme();
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
+  // A running ring moves toward the second being counted, so it is empty just as the rest ends.
+  const shownSeconds = isRunning ? remainingSeconds - 1 : remainingSeconds;
   const progress =
-    durationSeconds > 0 ? Math.max(0, Math.min(1, remainingSeconds / durationSeconds)) : 0;
+    durationSeconds > 0 ? Math.max(0, Math.min(1, shownSeconds / durationSeconds)) : 0;
   const strokeDashoffset = circumference * (1 - progress);
   const reducedMotion = useReedReducedMotion();
   const offset = useSharedValue(strokeDashoffset);

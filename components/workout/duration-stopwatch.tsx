@@ -1,8 +1,8 @@
 import * as haptics from '@/design/haptics';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { HapticPressable } from '@/components/ui/haptic-pressable';
-import { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import {
   stopwatchSeconds,
   type StopwatchState,
@@ -37,13 +37,7 @@ export function DurationStopwatch({
   const running = state.startedAt !== null;
   const seconds = stopwatchSeconds(state, now);
   const tick = useCallback(() => setNow(Date.now()), []);
-  useRunningTicker({ isRunning: running, onTick: tick });
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (value) => {
-      if (value === 'active') tick();
-    });
-    return () => subscription.remove();
-  }, [tick]);
+  useRunningTicker({ anchor: state.startedAt, isRunning: running, onTick: tick });
   function toggle() {
     haptics.toggle(!running && !preparing);
     if (preparing) { countdown.cancel(); return; }
