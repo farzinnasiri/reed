@@ -542,7 +542,7 @@ Scroll-based pickers settle after 120ms without another changed value. Imperativ
 
 ### Sound
 
-`design/sounds.ts` owns sound events; `design/sound-policy.ts` owns gain, timing and cancellation. Every cue is the same soft mallet instrument in D major pentatonic, made by `scripts/build-sounds.py`, where its notes and loudness live; see `assets/sounds/README.md`. Cues play at full volume. Native playback uses the installed `expo-audio`. Web plays the same files through Web Audio after a trusted gesture unlocks it.
+`design/sounds.ts` owns sound events; `design/sound-policy.ts` owns gain, timing and cancellation. Every cue is the same low, soft mallet instrument in D major pentatonic (no note above D5, so nothing stings on a phone speaker), made by `scripts/build-sounds.py`, where its notes and loudness live; see `assets/sounds/README.md`. Cues play at full volume. Native playback uses the installed `expo-audio`. Web plays the same files through Web Audio after a trusted gesture unlocks it.
 
 | Moment | Cue |
 |:--|:--|

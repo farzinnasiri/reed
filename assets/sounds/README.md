@@ -1,16 +1,18 @@
 # Reed sounds
 
-One soft mallet instrument, every cue in D major pentatonic, made by [`scripts/build-sounds.py`](../../scripts/build-sounds.py) (`uv run scripts/build-sounds.py`). The notes and the loudness of each cue are at the end of that file. Nothing is licensed from anyone.
+One low, soft mallet instrument, every cue in D major pentatonic, made by [`scripts/build-sounds.py`](../../scripts/build-sounds.py) (`uv run scripts/build-sounds.py`). The notes and the loudness of each cue are at the end of that file. Nothing is licensed from anyone.
+
+The highest note is D5 (587 Hz) and nothing sounds above 1.8 kHz: the set before this one sat an octave and a half higher, and hurt.
 
 | File | Where | Loudness |
 |:--|:--|:--|
 | `reed_reply.mp3` | A fresh visible reply from Reed | -27 LUFS |
-| `saved.mp3` | Profile, goal, weight and quick-log saves | -26 |
-| `workout_start.mp3` | A session starts | -20 |
-| `workout_complete.mp3` | A workout with logged sets is saved | -19 |
-| `onboarding_complete.mp3` | Onboarding finishes | -20 |
-| `rest_complete.wav` | Rest ends with Reed open | -16 |
-| `rest_alarm.wav` | Rest ends on a locked or backgrounded phone (notification) | -15 |
+| `saved.mp3` | Profile, goal, weight and quick-log saves | -27 |
+| `workout_start.mp3` | A session starts | -21 |
+| `workout_complete.mp3` | A workout with logged sets is saved | -20 |
+| `onboarding_complete.mp3` | Onboarding finishes | -21 |
+| `rest_complete.wav` | Rest ends with Reed open | -17 |
+| `rest_alarm.wav` | Rest ends on a locked or backgrounded phone (notification) | -16 |
 
 Earlier sets were retired for being too quiet (Google's Material sounds, played back at -27 to -42 LUFS) and too dull (UI SFX, pitched down and low-passed).
 
