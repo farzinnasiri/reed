@@ -21,7 +21,7 @@ The first user is the owner: bursty, multi-sport (wakeboarding, salsa, snowboard
 7. **Active context, not compaction**: skills and history slices are loaded when relevant, kept for a few turns, and dropped.
 8. **Voice model: Gemini 4 Neon at low thinking**, told never to use em dashes. Done on 2026-12-07.
 9. **Consent and coaching-control edge cases are not a priority** while the owner is the only user.
-10. **The UI design is good enough.** What feels bad is implementation: edge cases, bugs, jank. Fix those at the root. Add or remove UI only when a feature needs it, within the current design system.
+10. **Keep the design system and rethink home** (updated 2026-12-12). Today and Chat are two views of one conversation, with the same composer and workout entry. Reed leads as a coach, then as a friend and teacher. Progress can bring the selected view into a question by explicit request. Preserve the workout logger, swipe card and timer. See [the home study](../prototypes/coach/DIRECTION.md) and [the interaction spec](../DESIGN.md#the-home-screen).
 11. **Breaking changes are fine.** Re-architect, delete, change schemas. Migrate the owner's data and the test accounts.
 
 ## Where Reed is today (measured 2026-12-07)
