@@ -40,7 +40,7 @@ EAS_ENV := $(if $(filter prod production,$(ENV)),production,development)
 .PHONY: help install dev expo-go expo-dev expo-dev-clean expo-dev-tunnel expo expo-clean \
  control-panel run convex-dev convex-codegen convex-deploy convex-env-push \
  env-check env-show eas-env-sync android-dev-client android-arm-dev android-arm-prod \
- ios-device-register ios-dev-client ios-metro ios-testflight ios-testflight-status
+ ios-device-register ios-dev-client ios-metro ios-testflight ios-testflight-status ios-update
 
 help:
 	@echo 'Agents: make agent-status, make agent-plan PLATFORM=ios|android, make agent-start'
@@ -57,6 +57,7 @@ help:
 	@echo "  make android-dev-client   # build the Android development client in EAS"
 	@echo "  make ios-testflight       # build standalone Reed + upload to TestFlight"
 	@echo "  make ios-testflight-status # check Apple processing and beta availability"
+	@echo "  make ios-update MESSAGE=\"...\" # send JavaScript to TestFlight builds over the air"
 	@echo "  make android-arm-dev      # standalone Reed Dev APK, development backend, no Metro"
 	@echo "  make android-arm-prod     # standalone Reed APK, production backend; explicit release work"
 	@echo ""
@@ -181,6 +182,10 @@ ios-testflight:
 
 ios-testflight-status:
 	pnpm run ios:testflight:status
+
+ios-update:
+	@test -n "$(MESSAGE)" || (echo 'Usage: make ios-update MESSAGE="what changed"' && exit 1)
+	pnpm run ios:update "$(MESSAGE)"
 
 .PHONY: typecheck
 typecheck:

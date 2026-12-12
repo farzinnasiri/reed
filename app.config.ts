@@ -13,6 +13,7 @@ if (!process.env.EXPO_NO_DOTENV && !process.env.CI && !process.env.VERCEL && exi
 // Reed is dark only; this is `canvas` from design/system.ts, which Expo config cannot import.
 const canvasColor = '#121110';
 const slug = 'reed';
+const projectId = 'c18d73a3-d9b8-405e-a082-2bdcd9069f45';
 const microphonePermission = 'Reed records your voice to turn spoken notes into editable text.';
 const appVariant = getAppVariant();
 const appName = appVariant === 'development' ? 'Reed Development' : appVariant === 'dev' ? 'Reed Dev' : 'Reed';
@@ -30,6 +31,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug,
   version: '1.0.0',
   orientation: 'portrait',
+  // Over-the-air updates (docs/ota-updates.md). An update reaches only builds whose native code
+  // is identical to the one it was made from.
+  runtimeVersion: { policy: 'fingerprint' },
+  updates: {
+    url: `https://u.expo.dev/${projectId}`,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
   icon: './assets/images/icon.png',
   scheme,
   userInterfaceStyle: 'dark',
@@ -116,6 +125,27 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         frequentUpdates: false,
       },
     ],
+    // Native modules in every build so later features can ship over the air (docs/ota-updates.md).
+    'expo-image',
+    'expo-video',
+    'expo-sharing',
+    'expo-background-task',
+    [
+      'expo-camera',
+      {
+        cameraPermission: 'Reed uses the camera to take training photos you choose to attach.',
+        microphonePermission,
+        recordAudioAndroid: true,
+      },
+    ],
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: 'Reed uses your location while you train outdoors to measure distance and pace.',
+        isIosBackgroundLocationEnabled: false,
+        isAndroidBackgroundLocationEnabled: false,
+      },
+    ],
     [
       'expo-notifications',
       {
@@ -131,7 +161,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   extra: {
     eas: {
-      projectId: 'c18d73a3-d9b8-405e-a082-2bdcd9069f45',
+      projectId,
     },
     convexUrl: process.env.EXPO_PUBLIC_CONVEX_URL ?? '',
     convexSiteUrl: process.env.EXPO_PUBLIC_CONVEX_SITE_URL ?? '',

@@ -34,6 +34,7 @@
       "distribution": "store",
       "environment": "development",
       "developmentClient": false,
+      "channel": "testflight",
       "env": {
         "REED_APP_VARIANT": "production"
       },
@@ -49,6 +50,7 @@
     },
     "arm64Dev": {
       "environment": "development",
+      "channel": "android-dev",
       "android": {
         "buildType": "apk"
       },

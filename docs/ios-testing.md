@@ -103,7 +103,7 @@ make ios-testflight-status
 
 Apple must finish processing before installation. The intended internal tester must have access through a TestFlight internal group. Install Apple's TestFlight app on the iPhone and accept the internal testing invitation. A successful EAS upload alone does not establish tester access. Internal testers are App Store Connect users; external testing is a separate flow.
 
-TestFlight builds contain the JavaScript bundle and run without Metro. They do not hot reload. Run `make ios-testflight` again for a replacement beta. EAS Update is not configured by this setup.
+TestFlight builds contain the JavaScript bundle and run without Metro. They do not hot reload. Run `make ios-testflight` again for a replacement beta after a native change; JavaScript-only changes go over the air with `make ios-update MESSAGE="..."` ([ota-updates.md](ota-updates.md)).
 
 If a cloud build succeeds but its upload fails, fix the upload issue and reuse the successful build rather than compiling again:
 

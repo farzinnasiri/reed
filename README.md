@@ -71,7 +71,7 @@ make android-arm-dev       # cloud-built standalone dev-backend APK
 
 Build type, installation channel, app identity and backend environment are separate choices. Reed's `testflight` profile uses store signing and Release compilation with the **EAS development environment**. `REED_APP_VARIANT=production` selects its permanent identity, not its backend. EAS `distribution: internal` means direct installation, including ad hoc signing on iOS; it is different from TestFlight internal testing.
 
-The App Store Connect listing is **Reed: Your Training Coach**; the installed app is **Reed**. Keep the registered identifiers stable. TestFlight upload does not publish an App Store release. EAS Update is not configured, so standalone app-code changes use a new binary.
+The App Store Connect listing is **Reed: Your Training Coach**; the installed app is **Reed**. Keep the registered identifiers stable. TestFlight upload does not publish an App Store release. JavaScript-only changes ship over the air with `make ios-update MESSAGE="..."`; native changes need a new binary ([docs/ota-updates.md](docs/ota-updates.md)).
 
 For another Expo project, use the [copyable workflow template](docs/expo-development-template.md). It separates the command/profile conventions from Reed's IDs, credentials and backend setup. `make help` lists the current commands by purpose.
 
