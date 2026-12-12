@@ -55,7 +55,8 @@ export const receive = internalMutation({
     // Signing out or turning updates off ends this too.
     const device = await ctx.db.query('notificationDevices').withIndex('by_profile_id_and_enabled', q => q.eq('profileId', profile._id).eq('enabled', true)).first();
     if (!device) return false;
-    await startTurn(ctx, profile, { clientNonce: `${REPLY_NONCE}${intent._id}`, clientTimeZone: await loadProfileTimeZone(ctx, profile._id), content: text, source: 'typed' });
+    const quoteId = intent.data.reedMessageId ? ctx.db.normalizeId('reedMessages', intent.data.reedMessageId) ?? undefined : undefined;
+    await startTurn(ctx, profile, { clientNonce: `${REPLY_NONCE}${intent._id}`, quoteId, clientTimeZone: await loadProfileTimeZone(ctx, profile._id), content: text, source: 'typed' });
     return true;
   },
 });

@@ -32,6 +32,7 @@ import {
 } from "../presence/use-presence-activity";
 import type { MascotController } from "../mascot";
 import { analytics } from "@/lib/analytics";
+import { useQuoteChooser, useQuoteTarget } from "../quote-target";
 
 export type SessionAskContext = {
   message: ReedMessageContext;
@@ -117,6 +118,8 @@ function SessionConversation({
   const [headerHeight, setHeaderHeight] = useState(0);
   const [presenceHeight, setPresenceHeight] = useState(0);
   const draftLevel = getReedDraftLevel(owner.seed.text);
+  const quoteTarget = useQuoteTarget();
+  const quoteChooser = useQuoteChooser();
   const [reading, setReading] = useState(false);
   const [menu, setMenu] = useState<ComposerMenuAnchor | null>(null);
   const [quickLog, setQuickLog] = useState<{ preset: string | null } | null>(
@@ -205,6 +208,7 @@ function SessionConversation({
       source,
       attachments.readyAttachmentIds,
       context?.message,
+      source === "quick-action" ? undefined : (quoteTarget ?? undefined),
     );
     if (!id) return false;
     analytics.reedMessageSent({
@@ -217,6 +221,7 @@ function SessionConversation({
     voice.reset();
     owner.replace("", "typed");
     attachments.clearAttachments();
+    quoteChooser?.clear();
     return true;
   }
   const { attachFromCamera, attachFromLibrary } = attachments;

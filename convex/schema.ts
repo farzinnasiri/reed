@@ -294,6 +294,13 @@ export default defineSchema({
   reedMessages: defineTable({
     reaction: v.optional(messageReactionValidator),
     reactionUpdatedAt: v.optional(v.number()),
+    // The message the person answered directly (swipe to reply), as it read then
+    // (domains/reed/quote.ts).
+    quote: v.optional(v.object({
+      messageId: v.id('reedMessages'),
+      role: v.union(v.literal('user'), v.literal('assistant')),
+      excerpt: v.string(),
+    })),
     context: v.optional(reedMessageContextValidator),
     threadId: v.id('reedThreads'),
     profileId: v.id('profiles'),

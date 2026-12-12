@@ -1,5 +1,8 @@
 import { sessionDurationSeconds } from '@/domains/workout/session-duration';
 import { MessageActions } from './message-actions';
+import { useQuoteChooser } from './quote-target';
+import { QuoteView } from './thread/quote-view';
+import { SwipeToReply } from './thread/swipe-to-reply';
 import { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SCREEN_CONTENT_HORIZONTAL_MARGIN, reedThreadMetrics } from '@/design/system';
@@ -299,21 +302,25 @@ function MessageRow({ fresh, inSheet, message, onOpenSession, onRetryAssistantMe
   onRetryUserMessage: (message: ReedMessage) => void;
   isOffline: boolean;
 }) {
+  const chooser = useQuoteChooser();
+  const onReply = chooser && message.serverId && message.status === 'sent' && (message.replyText ?? message.text).trim()
+    ? () => chooser.choose(message)
+    : null;
   if (message.role === 'user') {
-    return <UserMessage fresh={fresh} message={message} offline={isOffline} onRetry={() => onRetryUserMessage(message)} />;
+    return <SwipeToReply onReply={onReply}><UserMessage fresh={fresh} message={message} offline={isOffline} onRetry={() => onRetryUserMessage(message)} /></SwipeToReply>;
   }
 
   return (
-    <AssistantMessage
-      fresh={fresh}
-      inSheet={inSheet}
-      message={message}
-      onOpenSession={onOpenSession}
-      onRetry={() => {
-        onRetryAssistantMessage(message);
-
-      }}
-    />
+    <SwipeToReply onReply={onReply}>
+      <AssistantMessage
+        fresh={fresh}
+        inSheet={inSheet}
+        message={message}
+        onOpenSession={onOpenSession}
+        onReply={onReply}
+        onRetry={() => onRetryAssistantMessage(message)}
+      />
+    </SwipeToReply>
   );
 }
 
@@ -325,6 +332,7 @@ function UserMessage({ fresh, message, offline, onRetry }: { fresh: boolean; mes
       <View style={styles.userMessageGroup}>
         <Pressable accessibilityRole={message.status === 'failed' ? 'button' : undefined} accessibilityLabel={message.status === 'failed' ? 'Retry unsent message' : undefined} disabled={message.status !== 'failed'} onPress={() => {  onRetry(); }}>
           <View style={[styles.messageBubble, { backgroundColor: theme.colors.surfaceRaised, opacity: message.status === 'failed' ? 0.6 : 1 }]}>
+            {message.quote ? <View style={{ marginBottom: 6 }}><QuoteView quote={message.quote} /></View> : null}
             <MessageAttachments attachments={message.attachments} />
             {message.isShared ? <SharedText text={message.text} /> : message.text.trim().length > 0 ? <ReedText variant="body">{message.text}</ReedText> : null}
           </View>
@@ -354,9 +362,11 @@ function AssistantMessage({
   inSheet,
   message,
   onOpenSession,
+  onReply,
   onRetry,
 }: {
   fresh: boolean;
+  onReply: (() => void) | null;
   /** In the workout sheet a note field must be the sheet's own input to stay above the keyboard. */
   inSheet: boolean;
   message: ReedMessage;
@@ -417,7 +427,7 @@ function AssistantMessage({
   );
 
   return <Animated.View style={[styles.messageRowLeft, styles.assistantMessage, entry]}>
-    {showActionBar ? <MessageActions text={message.replyText ?? messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction} offFlag={message.offFlag} inSheet={inSheet}>{content}</MessageActions> : content}
+    {showActionBar ? <MessageActions text={message.replyText ?? messageText} messageId={message.status === 'sent' ? message.serverId : undefined} reaction={message.reaction} offFlag={message.offFlag} inSheet={inSheet} onReply={onReply ?? undefined}>{content}</MessageActions> : content}
   </Animated.View>;
 }
 

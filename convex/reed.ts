@@ -1,5 +1,6 @@
 import { sessionDurationSeconds } from '../domains/workout/session-duration';
 import { canReedReact } from '../domains/reed/reactions';
+import { quoteExcerpt, withQuote } from '../domains/reed/quote';
 import { messageReactionValidator } from './reedReactionValues';
 import { reedMessageContextValidator, validateReedMessageContext, reedMessageContextLine } from './reedSessionContext';
 export { getSessionWhisper } from './reedSessionWhispers';
@@ -275,6 +276,8 @@ export const sendMessage = mutation({
     source: composerSourceValidator,
     /** Fast (default) or Thinking. Only a message that starts a reply sets its mode; one that joins a running reply leaves it as it is. */
     replyMode: v.optional(replyModeValidator),
+    /** The message this one answers directly. One that can't be quoted (gone, someone else's) is dropped, not the message. */
+    quoteId: v.optional(v.id('reedMessages')),
   },
   returns: v.object({ threadId: v.id('reedThreads'), userMessageId: v.id('reedMessages'), assistantMessageId: v.union(v.id('reedMessages'), v.null()) }),
   handler: async (ctx, args) => {
@@ -311,6 +314,7 @@ export async function startTurn(ctx: MutationCtx, profile: Doc<'profiles'>, args
   content: string;
   source: 'quick-action' | 'typed' | 'voice' | 'shared';
   replyMode?: 'fast' | 'thinking';
+  quoteId?: Id<'reedMessages'>;
 }) {
   const content = args.content.trim();
   const attachments = args.attachments ?? [];
@@ -335,6 +339,10 @@ export async function startTurn(ctx: MutationCtx, profile: Doc<'profiles'>, args
   const priorLastMessageAt = thread.lastMessageAt ?? null;
   const chapterId = await assignMessageChapter(ctx, thread, now);
   const { state, recentTurnCount } = classifyReentry(priorLastMessageAt, now);
+  const quoted = args.quoteId ? await ctx.db.get(args.quoteId) : null;
+  const quote = quoted && quoted.profileId === profile._id && quoted.status === 'sent' && quoted.content.trim()
+    ? { messageId: quoted._id, role: quoted.role, excerpt: quoteExcerpt(quoted.content) }
+    : null;
   const userMessageContent = content || `Attached ${attachments.length} image${attachments.length === 1 ? '' : 's'}`;
 
   const userMessageId = await ctx.db.insert('reedMessages', {
@@ -349,6 +357,7 @@ export async function startTurn(ctx: MutationCtx, profile: Doc<'profiles'>, args
     createdAt: now,
     completedAt: now,
     clientNonce: args.clientNonce,
+    ...(quote ? { quote } : {}),
   });
   for (let index = 0; index < attachments.length; index += 1) {
     await ctx.db.insert('reedMessageAttachments', {
@@ -1225,7 +1234,7 @@ export function toEngineMessage(message: Doc<'reedMessages'>, photos: string[] =
   ].filter(Boolean).join('; ');
   return {
     role: message.role,
-    content: message.content,
+    content: withQuote(message.content, message.quote),
     at: message.createdAt,
     ...(message.reaction ? { reaction: message.reaction } : {}),
     ...(attached ? { attached } : {}),

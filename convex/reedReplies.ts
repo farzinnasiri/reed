@@ -3,6 +3,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { ReplyMode } from '../reed-engine/core/types';
+import { withQuote } from '../domains/reed/quote';
 import { answerByNotification } from './notificationAnswers';
 import { EXPIRY_GRACE_MS, THINKING_REPLY_BUDGET_MS, replyBudgetMs, replySurface, type ReplySurface } from './reedEngineBudget';
 
@@ -154,7 +155,8 @@ async function hasAttachments(ctx: QueryCtx, messageId: Id<'reedMessages'>) {
 }
 
 const batchMessage = v.object({ _id: v.id('reedMessages'), content: v.string(), createdAt: v.number() });
-const toBatch = (row: Doc<'reedMessages'>) => ({ _id: row._id, content: row.content, createdAt: row.createdAt });
+// Reed reads a quoted reply with the message it answers (domains/reed/quote.ts).
+const toBatch = (row: Doc<'reedMessages'>) => ({ _id: row._id, content: withQuote(row.content, row.quote), createdAt: row.createdAt });
 
 /**
  * received → reading. Takes in the messages this reply answers and fixes the history window.

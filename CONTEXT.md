@@ -183,6 +183,10 @@ Cross-cutting service and persona. Read access to the user's training data, plus
 | Planner | Planned sessions and revisions are shipped. Routines are not. |
 | Actor | Reed makes exercises for someone (saved with his reply), and proposes adding or swapping one in the live session; the person's tap applies it. Chat does not write activity logs or profile fields. |
 
+### Reactions and quotes
+
+The person can react to Reed's messages (one emoji each) and answer any message directly: swipe it right, or tap Reply under Reed's, and it is quoted above theirs (a **quote**, stored on their message as `quote`). Reed reads both: a reaction sits on its message in his history, fresh reactions on older messages come as their own lines, and a quote comes before the words that answer it. "Reply" in code means Reed's answer (`replyOf`, `replyMode`), so the person's answer to one message is a quote. Reed reacts to theirs (`react`), at most once every few turns. A reply sent from a notification quotes the message it answered.
+
 ### Voice Input
 
 First-class modality. User speaks natural language from any surface.

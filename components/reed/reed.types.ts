@@ -1,5 +1,6 @@
 import type { ReedUi } from '@/reed-engine/ui/types';
 import type { MessageReaction } from '@/domains/reed/reactions';
+import type { Quote } from '@/domains/reed/quote';
 import type { Doc } from '@/convex/_generated/dataModel';
 
 export type ComposerSource = 'quick-action' | 'typed' | 'voice';
@@ -52,6 +53,8 @@ export type ReedWidget = Doc<'reedMessages'>['widget'];
 
 export type ReedMessage = {
   reaction?: MessageReaction;
+  /** The message this one answers directly (swipe to reply). */
+  quote?: Pick<Quote, 'role' | 'excerpt'>;
   /** The owner marked this reply as off (an eval case), with their correction if they wrote one. */
   offFlag?: { note: string | null };
   attachments?: Array<{

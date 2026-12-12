@@ -18,6 +18,8 @@ import type { ReedDraftAttachment, VoiceComposerState } from './reed.types';
 import { ComposerHalo } from './presence/composer-halo';
 import { ActionGlyph, FOLD_TIMER_WIDTH, FoldStrokes, KeyboardGlyph, PendingRing, useFoldGeometry } from './voice-fold';
 import { useReplyMode } from './use-reply-mode';
+import { useQuoteChooser, useQuoteTarget } from './quote-target';
+import { QuoteView } from './thread/quote-view';
 
 import { composerTextHeight } from './composer-layout';
 import type { ComposerLayout } from './use-composer-layout';
@@ -57,6 +59,13 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
   useComposerFocusRetention(cardRef);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [extrasHeight, setExtrasHeight] = useState(0);
+  const quoteTarget = useQuoteTarget();
+  const quoteChooser = useQuoteChooser();
+  // Choosing a message to answer opens the keyboard, as in any messenger.
+  const quoting = quoteTarget?.messageId;
+  useEffect(() => {
+    if (quoting) inputRef.current?.focus();
+  }, [inputRef, quoting]);
   const rim = useSharedValue(0);
   const focusLight = useSharedValue(0);
   const collapseScheduled = useRef(false);
@@ -85,11 +94,12 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
   // Keep this same TextInput mounted through every layout so native selection survives.
   const expanded = mode === 'editing';
   const restingDraft = mode === 'draft';
+  const hasExtras = Boolean(quoteTarget) || (!restingDraft && attachments.items.length > 0) || Boolean(attachments.error);
   const previewHeight = Math.max(metrics.control, lineHeight);
   const inset = expanded ? metrics.inputInset : 0;
   // Budget the card chrome separately: it must not feed the current text height back into its cap.
   const cardChrome = styles.composerCard.paddingTop + styles.composerCard.paddingBottom + styles.composerCard.borderWidth * 2;
-  const textBudget = maxCardHeight - (attachments.items.length || attachments.error ? extrasHeight + 6 : 0) - cardChrome - (expanded ? metrics.control + theme.spacing.xs : 0);
+  const textBudget = maxCardHeight - (hasExtras ? extrasHeight + 6 : 0) - cardChrome - (expanded ? metrics.control + theme.spacing.xs : 0);
   const { height: inputHeight, maximum: maxHeight } = composerTextHeight({
     text: fullWave ? '' : text, measuredHeight: contentHeight, lineHeight, inset,
     maxLines: fullWave ? 1 : metrics.inputMaxLines, budget: textBudget,
@@ -239,7 +249,21 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
       style={[styles.composerCard, { backgroundColor: glass ? 'transparent' : theme.colors.surface, borderRadius: radius }, cardStyle]}
     >
       {glass ? <FloatingGlassBackdrop radius={radius} /> : null}
-      <View onLayout={e => setExtrasHeight(e.nativeEvent.layout.height)} style={{ gap: 6, display: (!restingDraft && attachments.items.length) || attachments.error ? 'flex' : 'none', marginBottom: (!restingDraft && attachments.items.length) || attachments.error ? 6 : 0 }}>
+      <View onLayout={e => setExtrasHeight(e.nativeEvent.layout.height)} style={{ gap: 6, display: hasExtras ? 'flex' : 'none', marginBottom: hasExtras ? 6 : 0 }}>
+      {quoteTarget ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, paddingLeft: theme.spacing.xs }}>
+          <View style={{ flex: 1, minWidth: 0 }}><QuoteView quote={quoteTarget} lines={1} /></View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop replying to this message"
+            hitSlop={8}
+            onPress={() => quoteChooser?.clear()}
+            style={({ pressed }) => [{ width: metrics.control, height: metrics.control, alignItems: 'center', justifyContent: 'center' }, getTapScaleStyle(pressed)]}
+          >
+            <Ionicons name="close" size={18} color={String(theme.colors.inkMuted)} />
+          </Pressable>
+        </View>
+      ) : null}
       {!restingDraft && attachments.items.length ? <AttachmentTray attachments={attachments.items} onRemoveAttachment={attachments.remove} /> : null}
       {attachments.error ? <ReedText tone="danger" variant="caption">{attachments.error}</ReedText> : null}
       </View>

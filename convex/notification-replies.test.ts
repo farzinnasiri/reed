@@ -74,7 +74,7 @@ test('a message from Reed can be answered from its notification, once', async ()
   // The phone did not hear back and sends it again.
   expect((await f.reply({ key: data.replyKey, text: ' Better today. ' })).status).toBe(204);
 
-  expect(await f.written()).toMatchObject([{ clientNonce: `notification:${data.replyId}`, content: 'Better today.', status: 'sent' }]);
+  expect(await f.written()).toMatchObject([{ clientNonce: `notification:${data.replyId}`, content: 'Better today.', status: 'sent', quote: { messageId: f.reedMessageId, role: 'assistant' } }]);
   expect(await f.pending()).toBeDefined();
   // The key itself is not kept.
   const intent = await f.t.run(ctx => ctx.db.get(data.replyId as Id<'notificationIntents'>));

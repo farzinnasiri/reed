@@ -55,8 +55,11 @@ export function MessageActions({
   reaction,
   offFlag,
   inSheet = false,
+  onReply,
 }: {
   children: ReactNode;
+  /** Answer this message directly; absent where it can't be. */
+  onReply?: () => void;
   text: string;
   messageId?: string;
   reaction?: MessageReaction;
@@ -375,6 +378,20 @@ export function MessageActions({
             )}
           />
         </Pressable>
+        {onReply ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Reply to this message"
+            accessibilityHint="Quotes it above your next message."
+            onPress={() => { haptics.selection(); onReply(); }}
+            style={({ pressed }) => [
+              { width: metrics.targetSize, minHeight: metrics.targetSize, alignItems: 'center', justifyContent: 'center' },
+              getTapScaleStyle(pressed),
+            ]}
+          >
+            <Ionicons name="arrow-undo-outline" size={17} color={String(theme.colors.inkMuted)} />
+          </Pressable>
+        ) : null}
         {off.available ? <OffFlagButton state={off} /> : null}
       </View>
       {off.available && off.editing ? (

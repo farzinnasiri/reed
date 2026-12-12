@@ -44,6 +44,9 @@ export const reedMotion = {
   suggestions: { pressMs: 90, asideMs: 160, asideY: 6, enterX: 8, enterScale: 0.94, returnScale: 0.96, chatStaggerMs: 60, todayStaggerMs: 40 },
   history: { threshold: 64, resistance: 0.55, activationY: 8, failX: 24, skeletonDelayMs: 300 },
   messageActions: { holdMs: 300, slideActivation: 8, enterScale: 0.96, copyFeedbackMs: 1200 },
+  // Swipe a message right to reply: it starts after `activation` px sideways, and answers once
+  // dragged past `threshold` (the message moves at 0.6 of the finger, up to `max`).
+  swipeReply: { activation: 14, threshold: 48, max: 64 },
   messageEntry: { durationMs: 260, userDelayMs: 80, userY: 44, userX: 8, userScale: 0.97, replyY: 14 },
   reply: {
     sentenceMs: 180, sentenceStaggerMs: 90, sentenceY: 4, widgetY: 12, widgetScale: 0.96, widgetSettleMs: 420, reducedMs: 200,

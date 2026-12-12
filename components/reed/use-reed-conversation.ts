@@ -15,6 +15,7 @@ import { replyModeStore } from './use-reply-mode';
 import type { ReplyMode } from '@/domains/reed/reply-mode';
 
 import { useReedHistory, type ServerReedMessage } from './use-reed-history';
+import type { Quote } from '@/domains/reed/quote';
 
 /** A sent message keeps the identity its optimistic row had, so it never remounts. */
 function getRenderMessageId(message: ServerReedMessage) {
@@ -36,7 +37,7 @@ export function useReedConversation() {
   const retryReedAssistantMessage = useMutation(api.reed.retryAssistantMessage);
   const [optimisticMessages, setOptimisticMessages] = useState<ReedMessage[]>([]);
   const connection = useConvexConnectionState();
-  const attempts = useRef(new Map<string, { text: string; source: ComposerSource; attachments: Array<{ storageId: Id<'_storage'> }>; createdAt: number; context?: ReedMessageContext; replyMode: ReplyMode }>());
+  const attempts = useRef(new Map<string, { text: string; source: ComposerSource; attachments: Array<{ storageId: Id<'_storage'> }>; createdAt: number; context?: ReedMessageContext; replyMode: ReplyMode; quote?: Quote }>());
 
 
   const persistedMessages = useMemo<ReedMessage[]>(() => {
@@ -72,6 +73,7 @@ export function useReedConversation() {
         replyOf: message.replyOf,
         role: message.role,
         reaction: message.reaction,
+        quote: message.quote,
         offFlag: message.role === 'assistant' ? offFlagByMessage.get(message._id) : undefined,
         serverId: message._id,
         source: rawSource === 'system' || rawSource === 'background_coach' || rawSource === 'shared' ? 'typed' : (rawSource as ComposerSource),
@@ -137,6 +139,7 @@ export function useReedConversation() {
     void sendReedMessage({
       clientNonce: nonce, clientNow: Date.now(), clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       content: attempt.text, attachments: attempt.attachments, source: attempt.source, replyMode: attempt.replyMode, ...(attempt.context ? { context: attempt.context } : {}),
+      ...(attempt.quote ? { quoteId: attempt.quote.messageId as Id<'reedMessages'> } : {}),
     }).then(() => {
       event.end({ 'send.step': 'saved' });
       attempts.current.delete(nonce);
@@ -153,15 +156,15 @@ export function useReedConversation() {
   }, [connection.isWebSocketConnected, history.isLoadingInitialMessages, paced.visible, observeFeedback]);
 
   // Sending never waits for Reed: a reply in progress takes the message in, or a follow-up answers it.
-  const sendPrompt = useCallback((prompt: string, source: ComposerSource, attachments: Array<{ storageId: Id<'_storage'> }> = [], context?: ReedMessageContext) => {
+  const sendPrompt = useCallback((prompt: string, source: ComposerSource, attachments: Array<{ storageId: Id<'_storage'> }> = [], context?: ReedMessageContext, quote?: Quote) => {
     const text = prompt.trim();
     if (!text && attachments.length === 0) return false;
     const now = Date.now();
     const nonce = `${now}-${Math.random().toString(36).slice(2)}`;
     // The mode is read as the message goes out; a resend of this message keeps it.
-    attempts.current.set(nonce, { text, source, attachments, createdAt: now, context, replyMode: replyModeStore.snapshot() });
+    attempts.current.set(nonce, { text, source, attachments, createdAt: now, context, replyMode: replyModeStore.snapshot(), quote });
     setOptimisticMessages(current => current.concat({
-      createdAt: now, id: `optimistic-user-${nonce}`, role: 'user', source, status: 'pending',
+      createdAt: now, id: `optimistic-user-${nonce}`, role: 'user', source, status: 'pending', ...(quote ? { quote } : {}),
       text: text || `Attached ${attachments.length} image${attachments.length === 1 ? '' : 's'}`,
     }));
     submitAttempt(nonce);

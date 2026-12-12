@@ -47,6 +47,7 @@ import { useSharedComposerDraft } from './reed-composer-context';
 import { useSharedReedConversation } from './reed-conversation-context';
 import { getReedDraftLevel } from './presence/presence-state';
 import { useReedPresence } from './presence/use-reed-presence';
+import { useQuoteChooser, useQuoteTarget } from './quote-target';
 
 const ANDROID_KEYBOARD_COMPOSER_CLEARANCE = 12;
 // The Pulse has lg breathing room below the real safe area; chat dissolves beneath it over 46px.
@@ -90,6 +91,8 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const todayScrollY = useSharedValue(0);
   const scrollRef = useRef<ReedThreadScroll | null>(null);
   const sharedDraft = useSharedComposerDraft();
+  const quoteTarget = useQuoteTarget();
+  const quoteChooser = useQuoteChooser();
   const composerInputRef = useRef<TextInputInstance>(null);
   const composerDraftSeed = sharedDraft.seed;
   const [composerDockHeight, setComposerDockHeight] = useState(0);
@@ -274,6 +277,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     resetVoice();
     sharedDraft.replace('', 'typed');
     clearAttachments();
+    quoteChooser?.clear();
   }
 
   function handleComposerDraftChange(text: string) {
@@ -288,7 +292,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   function sendTyped(text: string) {
     if (!sharedDraft.voice.canSend()) return false;
     if (sharedDraft.getSnapshot().source === 'voice') return sendVoiceDraft(text);
-    const sentId = sendPrompt(text, 'typed', readyAttachmentIds);
+    const sentId = sendPrompt(text, 'typed', readyAttachmentIds, undefined, quoteTarget ?? undefined);
     if (sentId) {
       presence.receive();
       analytics.reedMessageSent({
@@ -306,7 +310,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
 
   function sendVoiceDraft(text: string) {
     if (!sharedDraft.voice.canSend()) return false;
-    const sentId = sendPrompt(text, 'voice', readyAttachmentIds);
+    const sentId = sendPrompt(text, 'voice', readyAttachmentIds, undefined, quoteTarget ?? undefined);
     if (sentId) {
       presence.receive();
       analytics.reedMessageSent({

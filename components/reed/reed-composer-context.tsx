@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, 
 import { useAuth } from '@clerk/expo';
 import { createComposerDraft } from '@/lib/composer-draft';
 import { useSpeechDraft } from '@/lib/speech/use-speech-draft';
+import { QuoteTargetProvider } from './quote-target';
 import { useReedAttachments } from './use-reed-attachments';
 
 function useComposerOwner() {
@@ -43,7 +44,7 @@ export function useComposerVoiceLevel() { return useContext(VoiceLevelContext); 
 const Context = createContext<ReturnType<typeof useComposerOwner>['owner'] | null>(null);
 export function ReedComposerDraftProvider({ children }: { children: ReactNode }) {
   const { owner, voiceLevel } = useComposerOwner();
-  return <Context.Provider value={owner}><VoiceLevelContext.Provider value={voiceLevel}>{children}</VoiceLevelContext.Provider></Context.Provider>;
+  return <Context.Provider value={owner}><VoiceLevelContext.Provider value={voiceLevel}><QuoteTargetProvider>{children}</QuoteTargetProvider></VoiceLevelContext.Provider></Context.Provider>;
 }
 /** All editors subscribe to the same authoritative draft. */
 export function useSharedComposerDraft() {
