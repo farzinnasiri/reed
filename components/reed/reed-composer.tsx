@@ -28,6 +28,7 @@ export type ComposerMenuAnchor = { x: number; y: number; width: number; height: 
 
 type ReedComposerProps = {
   layout: ComposerLayout;
+  reference?: { label: string; remove: () => void };
   maxCardHeight?: number;
   attachments: { items: ReedDraftAttachment[]; preparing: boolean; error: string | null; remove: (id: string) => void };
   draft: { seed: { revision: number; text: string }; change: (text: string) => void; send: (text: string) => boolean };
@@ -41,7 +42,7 @@ export function retainComposerFocus(event: GestureResponderEvent) {
   if (Platform.OS === 'web') event.preventDefault();
 }
 
-export function ReedComposer({ attachments, draft, interaction, inputRef, voice, layout, maxCardHeight = Infinity }: ReedComposerProps) {
+export function ReedComposer({ reference, attachments, draft, interaction, inputRef, voice, layout, maxCardHeight = Infinity }: ReedComposerProps) {
   const { theme } = useReedTheme();
   const Input = interaction.sheet ? ReedSheetTextInput : TextInput;
   const reduced = useReedReducedMotion();
@@ -71,7 +72,6 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
   const collapseScheduled = useRef(false);
   const voiceRim = useSharedValue(0);
   const plus = useSharedValue(0);
-  const fieldFade = useSharedValue(1);
   const geometry = useFoldGeometry();
   const [row, setRow] = useState({ width: 0, height: 0 });
   const clearAccent = withColorAlpha(String(theme.colors.accent), 0);
@@ -94,7 +94,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
   // Keep this same TextInput mounted through every layout so native selection survives.
   const expanded = mode === 'editing';
   const restingDraft = mode === 'draft';
-  const hasExtras = Boolean(quoteTarget) || (!restingDraft && attachments.items.length > 0) || Boolean(attachments.error);
+  const hasExtras = Boolean(reference || quoteTarget) || (!restingDraft && attachments.items.length > 0) || Boolean(attachments.error);
   const previewHeight = Math.max(metrics.control, lineHeight);
   const inset = expanded ? metrics.inputInset : 0;
   // Budget the card chrome separately: it must not feed the current text height back into its cap.
@@ -135,7 +135,6 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
     plus.set(reduced ? (interaction.menuOpen ? 1 : 0) : withSpring(interaction.menuOpen ? 1 : 0, reedSprings.pop));
   }, [hasPayload, interaction.focused, interaction.menuOpen, plus, reduced, rim]);
   useEffect(() => { voiceRim.set(withTiming(capturing || unresolved ? 1 : 0, { duration: reedMotion.durations.standard })); }, [capturing, unresolved, voiceRim]);
-  useEffect(() => { fieldFade.set(withTiming(fullWave ? 0 : 1, { duration: reedMotion.durations.standard, easing: reedReanimatedEasing.easeOut })); }, [fieldFade, fullWave]);
   useEffect(() => { if (fullWave) inputRef.current?.blur(); }, [fullWave, inputRef]);
   useEffect(() => {
     if (Platform.OS !== 'ios' || !interaction.focused) return;
@@ -236,8 +235,6 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
   });
   const haloStyle = useAnimatedStyle(() => ({ opacity: focusLight.get() * rim.get() / (hasPayload ? metrics.draftRingAlpha : metrics.focusRingAlpha) * (hasPayload ? metrics.draftHaloAlpha : metrics.focusHaloAlpha) * (1 - voiceRim.get()) }));
   const plusStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${plus.get() * 45}deg` }] }));
-  const fieldStyle = useAnimatedStyle(() => ({ opacity: fieldFade.get() }));
-  const timerStyle = useAnimatedStyle(() => ({ opacity: 1 - fieldFade.get() }));
   const utility = fullWave ? 'type' : unresolved && !capturing ? 'recover' : 'menu';
 
   return (
@@ -250,6 +247,14 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
     >
       {glass ? <FloatingGlassBackdrop radius={radius} /> : null}
       <View onLayout={e => setExtrasHeight(e.nativeEvent.layout.height)} style={{ gap: 6, display: hasExtras ? 'flex' : 'none', marginBottom: hasExtras ? 6 : 0 }}>
+      {reference ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: theme.spacing.xs }}>
+          <ReedText variant="caption" tone="accent" numberOfLines={1} style={{ flex: 1 }}>{reference.label}</ReedText>
+          <Pressable accessibilityRole="button" accessibilityLabel="Remove progress reference" hitSlop={6} onPress={reference.remove} style={styles.composerControl}>
+            <Ionicons name="close" size={18} color={String(theme.colors.inkMuted)} />
+          </Pressable>
+        </View>
+      ) : null}
       {quoteTarget ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, paddingLeft: theme.spacing.xs }}>
           <View style={{ flex: 1, minWidth: 0 }}><QuoteView quote={quoteTarget} lines={1} /></View>
@@ -328,19 +333,20 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
         <Animated.View
           style={[styles.composerInputFrame, { minHeight: expanded ? 0 : metrics.control, height: restingDraft ? previewHeight : Platform.OS === 'web' ? (expanded ? inputHeight : Math.max(metrics.control, inputHeight)) : undefined }, expanded && { paddingHorizontal: theme.spacing.xs }]}
         >
-          <Animated.View
+          {/* One visibility owner. An animated opacity of 1 overrides a resting preview's static 0. */}
+          <View
             aria-hidden={fullWave || restingDraft}
-            accessibilityElementsHidden={restingDraft}
-            importantForAccessibility={restingDraft ? 'no-hide-descendants' : 'auto'}
-            style={[{ width: '100%', minWidth: 0, pointerEvents: fullWave || restingDraft ? 'none' : 'auto' }, fieldStyle, restingDraft && { position: 'absolute', opacity: 0 }]}
+            accessibilityElementsHidden={restingDraft || fullWave}
+            importantForAccessibility={restingDraft || fullWave ? 'no-hide-descendants' : 'auto'}
+            style={[{ width: '100%', minWidth: 0, pointerEvents: fullWave || restingDraft ? 'none' : 'auto' }, (restingDraft || fullWave) && { position: 'absolute', opacity: 0 }]}
           >
             <Input
               accessibilityHint="Type a question about training, recovery, or your next session."
               accessibilityLabel="Message Reed"
               accessibilityState={{ disabled: voice.state.loaded === false }}
               editable={voice.state.loaded !== false}
-              tabIndex={restingDraft ? -1 : undefined}
-              accessible={!restingDraft}
+              tabIndex={restingDraft || fullWave ? -1 : undefined}
+              accessible={!restingDraft && !fullWave}
               multiline
               submitBehavior="newline"
               blurOnSubmit={false}
@@ -365,7 +371,7 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
               style={[styles.composerInput, { color: String(theme.colors.ink), fontFamily: theme.typography.body.fontFamily, fontSize: metrics.inputFontSize, height: Platform.OS === 'web' ? inputHeight : undefined, minHeight: nativeMinimum, paddingVertical: inset, lineHeight: metrics.inputLineHeight, maxHeight }]}
               value={text}
             />
-          </Animated.View>
+          </View>
           {restingDraft ? (
             <Pressable
               accessibilityRole="button"
@@ -379,9 +385,9 @@ export function ReedComposer({ attachments, draft, interaction, inputRef, voice,
               </ReedText>
             </Pressable>
           ) : null}
-          <Animated.View style={[{ position: 'absolute', left: 2, top: 0, bottom: 0, justifyContent: 'center', pointerEvents: 'none' }, timerStyle]}>
+          {fullWave ? <View style={{ position: 'absolute', left: 2, top: 0, bottom: 0, justifyContent: 'center', pointerEvents: 'none' }}>
             <CaptureTime elapsedMs={voice.state.elapsedMs ?? 0} quiet={!!voice.state.quiet} remainingMs={voice.state.remainingMs ?? 0} warning={capturing ? voice.state.warning ?? null : null} />
-          </Animated.View>
+          </View> : null}
         </Animated.View>
         {dictation ? <MicControl
           capturing={capturing}
@@ -450,14 +456,10 @@ function CaptureTime({ elapsedMs, quiet, remainingMs, warning }: { elapsedMs: nu
   }, [pulse, reduced, warning]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: pulse.get() }] }));
   const ending = warning === 'ending';
-  if (quiet && !ending) {
-    // Not hearing anything: say so with the mic itself rather than a sentence.
-    return <View style={{ width: FOLD_TIMER_WIDTH }}><Ionicons color={String(theme.colors.inkMuted)} name="mic-off-outline" size={17} /></View>;
-  }
   return (
     <Animated.View style={[{ width: FOLD_TIMER_WIDTH, transformOrigin: 'left center' }, style]}>
       <ReedText
-        style={{ color: String(ending ? theme.colors.dataWarm : warning === 'gentle' ? theme.colors.ink : theme.colors.inkSecondary), fontVariant: ['tabular-nums'] }}
+        style={{ color: String(ending || quiet ? theme.colors.dataWarm : warning === 'gentle' ? theme.colors.ink : theme.colors.inkSecondary), fontVariant: ['tabular-nums'] }}
         variant="caption"
       >
         {formatClock(ending ? remainingMs : elapsedMs)}

@@ -382,3 +382,29 @@ test('a whitespace-only resting draft does not invent photo attachments', async 
     assert.equal(h.editor().value, '\n  \n');
   } finally { await h.dispose(); }
 });
+
+test('dictation, preview and editing share one multiline editor and one visibility owner', async () => {
+  const h = setup(); await h.mount();
+  try {
+    const editor = h.editor();
+    const frame = () => h.host(editor.parentElement!);
+    const text = 'First line\n\nAfter a blank line\n';
+    assert.equal(h.input().submitBehavior, 'newline');
+    assert.equal(h.input().blurOnSubmit, false);
+    assert.equal(h.input().lineBreakModeIOS, 'wordWrapping');
+    await h.voice({ ...h.idle, status: 'listening', capture: 'recording' });
+    assert.equal(flatten(frame().style).opacity, 0);
+    await h.voice(h.idle);
+    await h.focus(true);
+    await h.edit(text);
+    await h.focus(false);
+    assert.equal(flatten(frame().style).opacity, 0);
+    assert.equal(frame().style.some((part: HostProps) => part?.animated), false,
+      'Reanimated would override the static opacity hiding the editor behind its preview');
+    await act(async () => h.button('Continue editing draft').click());
+    assert.equal(h.editor(), editor);
+    assert.equal(editor.value, text);
+    assert.notEqual(flatten(frame().style).opacity, 0);
+    assert.deepEqual(h.sends, []);
+  } finally { await h.dispose(); }
+});

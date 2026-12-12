@@ -70,11 +70,11 @@ function destination(mode: number, micX: number, fieldX: number, rightX: number,
     spread = Math.min(12, Math.max(3, (right - left - 12) / 6));
     max = 25;
   }
-  // Level is the microphone meter. The slow sines keep silence from looking frozen.
-  const presence = reduced ? 0.7 : 0.38 + 0.62 * level;
+  // Silence is a quiet baseline, never a simulated conversation.
+  const presence = reduced ? 0.7 : 0.12 + 0.88 * level;
   for (let i = 0; i < STROKES; i++) {
     const j = ORDER[i];
-    const gain = reduced ? 1 : 0.8 + 0.16 * Math.sin(now / 142 + j * 0.62) + 0.12 * Math.sin(now / 263 - j * 0.9);
+    const gain = reduced || level === 0 ? 1 : 0.8 + 0.16 * Math.sin(now / 142 + j * 0.62) + 0.12 * Math.sin(now / 263 - j * 0.9);
     const height = Math.max(2.5, max * ENVELOPE[j] * gain * presence);
     const x = center + (j - 3) * spread;
     const bar = line(x, cy - height / 2, cy + height / 2);
