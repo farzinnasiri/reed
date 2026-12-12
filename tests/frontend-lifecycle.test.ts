@@ -385,12 +385,23 @@ test('home mode waits for storage, latches initial history, and returns to today
   });
   let home!: ReturnType<typeof useHomeMode>;
   const messages = [{ id: 'old-note', createdAt: 10, isCoachNote: true, role: 'assistant', status: 'sent', text: 'Old note', source: 'typed' }] as import('../components/reed/reed.types').ReedMessage[];
-  function Home() { home = useHomeMode({ isLoadingMessages: false, messages }); return null; }
+  let keepPlace = false;
+  function Home() { home = useHomeMode({ isLoadingMessages: false, messages, keepPlace }); return null; }
   const root = createRoot(document.getElementById('root')!);
   await act(async () => root.render(createElement(Home)));
   assert.equal(home.mode, 'chat');
   assert.ok(writes.includes('10'));
   cold = true;
+  keepPlace = true;
+  await act(async () => root.render(createElement(Home)));
+  await act(async () => foreground('active'));
+  assert.equal(home.mode, 'chat', 'a keyboard, draft, pending reply or history reader protects the current exchange');
+  focused = false;
+  await act(async () => root.render(createElement(Home)));
+  focused = true;
+  await act(async () => root.render(createElement(Home)));
+  assert.equal(home.mode, 'chat');
+  keepPlace = false;
   await act(async () => root.render(createElement(Home)));
   await act(async () => foreground('active'));
   assert.equal(home.mode, 'today');
@@ -401,5 +412,10 @@ test('home mode waits for storage, latches initial history, and returns to today
   focused = true;
   await act(async () => root.render(createElement(Home)));
   assert.equal(home.mode, 'today');
+  assert.equal(home.note?.id, 'old-note');
+  messages.push({ ...messages[0], id: 'answered', role: 'user', isCoachNote: false, createdAt: 12 });
+  await act(async () => root.render(createElement(Home)));
+  assert.equal(home.note, null, 'do not keep offering answers once the user has replied');
+  assert.equal(home.followUp, null);
   await act(async () => root.unmount());
 });

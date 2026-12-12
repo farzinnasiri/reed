@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
+import { getLocalDayBounds } from '@/lib/local-day';
 import type { ReedMessage } from './reed.types';
 import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 
@@ -15,7 +16,7 @@ type HomeMode = 'chat' | 'today';
  * Which middle home opens in (plan decision 2.4). Today mode when Reed has a coach note you have
  * not seen, or when the conversation has gone cold (more than an hour since the last message,
  * using the server chapter rule); otherwise chat, resumed at the bottom. The mode is decided once
- * the data is in; sending or opening Chat history enters chat, and Back to Today returns. A new
+ * the data is in. The switch can always change it. A new
  * coach note or cold conversation on returning home or foregrounding starts Today (a newer note
  * replaces the one Today already shows). The "seen" marker is the creation time of the newest
  * coach note shown while the app is in front, kept on this device.
@@ -23,7 +24,9 @@ type HomeMode = 'chat' | 'today';
 export function useHomeMode({
   isLoadingMessages,
   messages,
+  keepPlace = false,
 }: {
+  keepPlace?: boolean;
   isLoadingMessages: boolean;
   messages: ReedMessage[];
 }) {
@@ -32,7 +35,7 @@ export function useHomeMode({
   const isFocused = useIsFocused();
   // undefined until storage has answered; null when nothing was ever stored.
   const [seenAt, setSeenAt] = useState<number | null | undefined>(undefined);
-  const [state, setState] = useState<{ mode: HomeMode; note: ReedMessage | null } | null>(null);
+  const [mode, setMode] = useState<HomeMode | null>(null);
   const [wasFocused, setWasFocused] = useState(isFocused);
   // A note that arrives while the app is in the background has not been seen; Android keeps the
   // subscription alive there, so only mark notes seen while the app is in front.
@@ -54,9 +57,9 @@ export function useHomeMode({
     };
   }, []);
 
-  if (!state && presence !== undefined && !isLoadingMessages && seenAt !== undefined) {
+  if (!mode && presence !== undefined && !isLoadingMessages && seenAt !== undefined) {
     const unseenNote = seenAt !== null && latestNote && latestNote.createdAt > seenAt ? latestNote : null;
-    setState({ mode: unseenNote || presence.wouldStartNewChapter ? 'today' : 'chat', note: unseenNote });
+    setMode(!keepPlace && (unseenNote || presence.wouldStartNewChapter) ? 'today' : 'chat');
     if (seenAt === null) setSeenAt(latestNote?.createdAt ?? 0);
   }
   // Persist the baseline or newly seen note; foreground callbacks read committed inputs.
@@ -68,40 +71,45 @@ export function useHomeMode({
   useEffect(() => {
     const subscription = AppState.addEventListener('change', status => {
       setIsAppActive(status !== 'background');
-      if (status !== 'active' || !state || presence === undefined || seenAt === undefined) return;
+      if (keepPlace || status !== 'active' || !mode || presence === undefined || seenAt === undefined) return;
       const unseenNote = seenAt !== null && latestNote && latestNote.createdAt > seenAt ? latestNote : null;
       // A newer note replaces the one Today already shows; a cold chat returns to Today.
-      if (unseenNote) setState({ mode: 'today', note: unseenNote });
-      else if (state.mode === 'chat' && presence.wouldStartNewChapter) setState({ mode: 'today', note: null });
+      if (unseenNote) setMode('today');
+      else if (mode === 'chat' && presence.wouldStartNewChapter) setMode('today');
     });
     return () => subscription.remove();
-  }, [latestNote, presence, seenAt, state]);
+  }, [keepPlace, latestNote, presence, seenAt, mode]);
   if (wasFocused !== isFocused) {
     setWasFocused(isFocused);
-    if (isFocused && state) {
+    if (isFocused && mode && !keepPlace) {
       const unseenNote = seenAt !== undefined && seenAt !== null && latestNote && latestNote.createdAt > seenAt ? latestNote : null;
-      if (unseenNote) setState({ mode: 'today', note: unseenNote });
-      else if (state.mode === 'chat' && presence?.wouldStartNewChapter) setState({ mode: 'today', note: null });
+      if (unseenNote) setMode('today');
+      else if (mode === 'chat' && presence?.wouldStartNewChapter) setMode('today');
       if (unseenNote) setSeenAt(unseenNote.createdAt);
     }
   }
-  if (isFocused && isAppActive && state && seenAt !== undefined && seenAt !== null && latestNote && latestNote.createdAt > seenAt) {
+  if (isFocused && isAppActive && mode && !keepPlace && seenAt !== undefined && seenAt !== null && latestNote && latestNote.createdAt > seenAt) {
     setSeenAt(latestNote.createdAt);
   }
 
-  const enterChat = useCallback(() => {
-    setState(current => (current && current.mode === 'today' ? { mode: 'chat', note: current.note } : current));
-  }, []);
-  const enterToday = useCallback(() => {
-    setState(current => current ? { mode: 'today', note: current.note } : current);
-  }, []);
+  const enterChat = useCallback(() => setMode('chat'), []);
+  const enterToday = useCallback(() => setMode('today'), []);
 
+  // Only surface a still-unanswered note. Yesterday's wording (e.g. “today”) is stale,
+  // but a session that just ended is still a good reason to ask how it felt.
+  const dayStart = getLocalDayBounds(now).startAt;
+  const last = messages.at(-1);
+  const current = last && last === latestNote ? last : null;
+  const note = current && current.createdAt >= dayStart ? current : null;
+  const followUp = !note && current?.relatedSession && current.relatedSession.endedAt >= getLocalDayBounds(dayStart - 1).startAt
+    ? current : null;
   return {
+    dayStart,
+    followUp,
     enterChat,
     enterToday,
-    mode: state?.mode ?? null,
-    /** The unseen coach note today mode opened with, if that is why it opened. */
-    note: state?.note ?? null,
+    mode,
+    note,
   };
 }
 

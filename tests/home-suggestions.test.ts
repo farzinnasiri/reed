@@ -5,14 +5,14 @@ import { selectHomeSuggestions, type SuggestionContext } from '../components/ree
 const morning: SuggestionContext = { hour: 9, weekday: 3, activeSession: false, trainedToday: false, activeDays: 0, targetDays: 4, hasTrainingHistory: false, hasGoal: false };
 const ids = (context: SuggestionContext, seed: number) => selectHomeSuggestions(context, seed).map(item => item.id);
 
-test('four distinct, varied starters stay stable with the same context and seed', () => {
+test('two distinct, varied starters stay stable with the same context and seed', () => {
   for (let seed = 0; seed < 150; seed++) {
     const picks = selectHomeSuggestions(morning, seed);
-    assert.equal(picks.length, 4);
-    assert.equal(new Set(picks.map(item => item.id)).size, 4);
-    assert.ok(new Set(picks.map(item => item.intent)).size >= 3);
+    assert.equal(picks.length, 2);
+    assert.equal(new Set(picks.map(item => item.id)).size, 2);
+    assert.ok(new Set(picks.map(item => item.intent)).size === 2);
     assert.deepEqual(ids(morning, seed), picks.map(item => item.id));
-    assert.ok(picks.every(item => item.label && item.icon && item.prompt));
+    assert.ok(picks.every(item => item.label && item.icon && !('prompt' in item)));
   }
   assert.ok(new Set(Array.from({ length: 20 }, (_, seed) => ids(morning, seed).join(','))).size > 1);
 });

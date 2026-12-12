@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { reedTheme } from '../design/system';
 import { platformModule } from './helpers/platform-module';
 
-test('Today anchors use local layout and update when an ancestor moves without resizing the slot', async () => {
+test('Today stays centered when a late session card shrinks the hero area without resizing its contents', async () => {
   const dom = new JSDOM('<div id="root"></div>');
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const hosts = new WeakMap<Element, any>();
@@ -32,7 +32,7 @@ test('Today anchors use local layout and update when an ancestor moves without r
     '@/components/home/use-five-minute-now': { useFiveMinuteNow: () => 1800000000000 },
     '@/components/home/pulse/use-pulse': { usePulse: () => null },
     '../mascot': { mascotSizes: { hero: 150, heroSmall: 112 } },
-    '../reply-chip': { REPLY_CHIP_STAGGER_MS: 0, ReplyChip: () => null },
+    '../reply-chip': { ReplyChip: () => null },
     '../widgets/registry': { ReedWidgetView: () => null },
     '../reed.styles': { styles: { column: {} } },
     '../markdown-text': { MarkdownText: () => null },
@@ -48,19 +48,19 @@ test('Today anchors use local layout and update when an ancestor moves without r
     await act(async () => root.render(createElement(TodayView, {
       layout: { topInset: 140, bottomInset: 110, scrollY: { value: 0, get: () => 0 } as any,
         onHeroLayout(y) { anchors.push(y); } },
-      displayName: 'Test', note: null, onAsk() {}, quickActions: [],
-      history: { available: true, open() {} }, activity: { activeSession: false, hasTrainingHistory: false, timeZone: 'UTC' },
+      displayName: 'Test', note: null, onAsk() {}, activity: { activeSession: false, hasTrainingHistory: false, timeZone: 'UTC' },
     })));
     const scroll = document.getElementById('root')!.firstElementChild!;
     const stack = scroll.firstElementChild!;
-    const area = stack.children[1];
+    const area = stack.children[0];
     const content = area.firstElementChild!;
     const slot = content.firstElementChild!;
     const place = (node: Element, y: number, height = 0) => hosts.get(node).onLayout({ nativeEvent: { layout: { y, height, x: 0, width: 150 } } });
-    await act(async () => { place(stack, 140); place(area, 52); place(content, 30); place(slot, 0, 150); });
-    assert.equal(anchors.at(-1), 297);
-    await act(async () => place(area, 80));
-    assert.equal(anchors.at(-1), 325);
+    await act(async () => { place(area, 0, 540); place(content, 140, 260); place(slot, 0, 150); });
+    assert.equal(anchors.at(-1), 355);
+    // ResizeObserver reports only the area. The unchanged content has moved up 70px.
+    await act(async () => place(area, 0, 400));
+    assert.equal(anchors.at(-1), 285);
   } finally {
     await act(async () => root.unmount()); dom.window.close();
   }

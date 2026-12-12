@@ -79,7 +79,7 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - Slots release only the placement they made (`owner`); a new slot lays out before the old one's cleanup.
 - Gate a route's mascot by route activity and clear its anchor on unmount, or a second mascot stays on screen.
 - The portal does not inherit the stage recede; `SessionMascotProvider` passes it in.
-- Today's anchor is the sum of local `onLayout` offsets, not `measureInWindow` (which reads animated positions back in and shakes). Dock slots also re-measure on viewport change.
+- Today's hero is centered inside a flexible area. RN Web only reports resizes, so opening a card can move the hero without firing its own layout event. Derive the offset from the area and content heights plus the top inset. Avoid `measureInWindow` here because it reads animated positions back in and shakes.
 - Decorative portal hosts use `style.pointerEvents: "none"` (RN Web drops `box-none` as a style value). Keep dock bounds narrow; an empty full-width row blocks taps on web.
 - Breathing integrates frame deltas into `breathPhase`; never compute it from wall-clock time times a period (`tests/mascot-breath-continuity.test.ts`).
 - The workout bridge maps drafting's `focused` to `watching` only when `presence.state !== 'thinking'`.
@@ -102,6 +102,7 @@ Reed is drawn once in a portal and placed by whichever "slot" claimed him.
 - `FlatList.scrollToEnd()` uses the last item and footer: put mascot/composer clearance in `ListFooterComponent`. Only real drag/wheel/touch/keyboard intent stops following new rows; use the thread's `scrollToEnd` handle for Latest.
 - History is one paginated subscription; chapters are visual, not separate lists. All loaded pages get reaction updates.
 - iOS Fabric `TextInput` grows by intrinsic height with min/max bounds; Return is `submitBehavior="newline"`, `blurOnSubmit=false`. Don't restore an empty `InputAccessoryView`.
+- Give the editor wrapper one owner for opacity. A Reanimated opacity of 1 overrides a static 0 even when the static style is last, exposing the editor behind the resting draft preview.
 - Keyboard progress owns the composer's dismissal; extinguish the halo on blur before the frame changes. Drafts rest as a one-line preview.
 - `fontVariant: ['tabular-nums']` does nothing on Android with Figtree: live numbers also need a fixed-width container.
 - A reply's row moves: a sent or failed reply's `createdAt` jumps to where it ended (after its holding line and anything sent meanwhile), so key assistant rows by server id, never by position. At most one reply is pending per thread; `sendMessage` returns `assistantMessageId: null` when the message joined a running reply. Never block sending on a pending reply.

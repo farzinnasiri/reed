@@ -2,7 +2,7 @@ import type Ionicons from '@expo/vector-icons/Ionicons';
 import { createSeededRandom } from './seeded-random';
 
 type Intent = 'planning' | 'reflection' | 'recovery' | 'checkin' | 'technique';
-type HomeSuggestion = { id: string; label: string; prompt: string; icon: keyof typeof Ionicons.glyphMap; intent: Intent };
+type HomeSuggestion = { id: string; label: string; icon: keyof typeof Ionicons.glyphMap; intent: Intent };
 export type SuggestionContext = {
   hour: number;
   weekday: number;
@@ -15,19 +15,19 @@ export type SuggestionContext = {
 };
 
 const HOME_SUGGESTIONS: HomeSuggestion[] = [
-  { id: 'plan-today', label: 'Plan today', icon: 'calendar-outline', intent: 'planning', prompt: 'Help me choose what to train today, based on my recent activity, recovery and available time. Ask if anything important is missing.' },
-  { id: 'next-focus', label: 'Next focus', icon: 'compass-outline', intent: 'planning', prompt: 'What should I focus on next?' },
-  { id: 'week-review', label: 'Review my week', icon: 'calendar-number-outline', intent: 'reflection', prompt: 'How did this week go?' },
-  { id: 'check-progress', label: 'My progress', icon: 'trending-up-outline', intent: 'reflection', prompt: 'Am I improving on my recent training?' },
-  { id: 'check-in', label: 'Check in', icon: 'chatbubble-ellipses-outline', intent: 'checkin', prompt: 'Help me check in with my energy, mood and how my body feels before deciding what to do.' },
-  { id: 'recovery', label: 'Recover well', icon: 'battery-charging-outline', intent: 'recovery', prompt: 'Given my recent activity, what would help my recovery today? Ask how I feel before assuming I need rest.' },
-  { id: 'wind-down', label: 'Wind down', icon: 'moon-outline', intent: 'recovery', prompt: 'Help me wind down this evening and get ready for tomorrow. Keep it simple and suited to my recent activity.' },
-  { id: 'short-session', label: 'Short session', icon: 'timer-outline', intent: 'planning', prompt: 'I have limited time. Help me find a short, useful session for today. Ask how much time and what equipment I have.' },
-  { id: 'technique', label: 'Technique help', icon: 'body-outline', intent: 'technique', prompt: 'Help me improve technique in one of my practices. Ask which movement or skill I want to work on.' },
-  { id: 'balance-week', label: 'Balance my week', icon: 'grid-outline', intent: 'planning', prompt: 'Help me balance the rest of my week across my practices, recent training and recovery.' },
-  { id: 'restart', label: 'Get going', icon: 'refresh-outline', intent: 'checkin', prompt: 'Help me get going with a manageable first session this week, based on what I enjoy and how I feel.' },
-  { id: 'goal-check', label: 'Check my goal', icon: 'flag-outline', intent: 'reflection', prompt: 'Review my active goal and help me choose a useful next step from my actual progress.' },
-  { id: 'workout-focus', label: 'Workout focus', icon: 'barbell-outline', intent: 'planning', prompt: 'Help me focus on the workout I have open. Use its current state and ask what I need help with.' },
+  { id: 'plan-today', label: 'Plan my day', icon: 'calendar-outline', intent: 'planning' },
+  { id: 'next-focus', label: 'What’s next?', icon: 'compass-outline', intent: 'planning' },
+  { id: 'week-review', label: 'Review my week', icon: 'calendar-number-outline', intent: 'reflection' },
+  { id: 'check-progress', label: 'Am I improving?', icon: 'trending-up-outline', intent: 'reflection' },
+  { id: 'check-in', label: 'Let’s check in', icon: 'chatbubble-ellipses-outline', intent: 'checkin' },
+  { id: 'recovery', label: 'How do I recover?', icon: 'battery-charging-outline', intent: 'recovery' },
+  { id: 'wind-down', label: 'Help me wind down', icon: 'moon-outline', intent: 'recovery' },
+  { id: 'short-session', label: 'I’m short on time', icon: 'timer-outline', intent: 'planning' },
+  { id: 'technique', label: 'Check my form', icon: 'body-outline', intent: 'technique' },
+  { id: 'balance-week', label: 'Balance my week', icon: 'grid-outline', intent: 'planning' },
+  { id: 'restart', label: 'Help me restart', icon: 'refresh-outline', intent: 'checkin' },
+  { id: 'goal-check', label: 'Check my goal', icon: 'flag-outline', intent: 'reflection' },
+  { id: 'workout-focus', label: 'What’s my focus?', icon: 'barbell-outline', intent: 'planning' },
 ];
 
 function weight(item: HomeSuggestion, context: SuggestionContext) {
@@ -51,7 +51,7 @@ function weight(item: HomeSuggestion, context: SuggestionContext) {
 }
 
 // A seeded weighted draw: relevance wins over variety, and unrelated renders never reshuffle it.
-// Keep at least three different intents among the four choices.
+// The two visible questions should offer different directions.
 export function selectHomeSuggestions(context: SuggestionContext, seed: number): HomeSuggestion[] {
   const random = createSeededRandom(seed);
   const ranked = HOME_SUGGESTIONS.map(item => {
@@ -59,13 +59,10 @@ export function selectHomeSuggestions(context: SuggestionContext, seed: number):
     return { item, relevance, rank: -Math.log(Math.max(Number.EPSILON, random())) / Math.max(relevance, Number.EPSILON) };
   }).filter(item => item.relevance > 0).sort((a, b) => a.rank - b.rank);
   const result: HomeSuggestion[] = [];
-  const intents = new Map<Intent, number>();
   for (const { item } of ranked) {
-    const count = intents.get(item.intent) ?? 0;
-    if (count >= 2 || result.length === 3 && intents.size < 3 && count > 0) continue;
+    if (item.intent === result[0]?.intent) continue;
     result.push(item);
-    intents.set(item.intent, count + 1);
-    if (result.length === 4) break;
+    if (result.length === 2) break;
   }
   return result;
 }

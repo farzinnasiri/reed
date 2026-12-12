@@ -40,6 +40,7 @@ export function PresenceRow({
   reading,
   onLatest,
   placement = "home",
+  onReturn,
 }: {
   suggestions: Pick<ReedQuickAction, "id" | "label" | "prompt">[];
   onReply: (reply: string) => void;
@@ -47,12 +48,13 @@ export function PresenceRow({
   aside: boolean;
   reading: boolean;
   onLatest: () => void;
+  onReturn?: () => void;
   placement?: "home" | "sheet";
 }) {
   const { theme } = useReedTheme();
   const reduced = useReedReducedMotion();
   const glass = useFloatingGlass();
-  const visible = !aside && !reading && !hint;
+  const visible = !aside && !reading && !hint && !onReturn;
   const progress = useSharedValue(visible ? 1 : 0);
   const [fadeAtEdge, setFadeAtEdge] = useState(false);
   const [sizes, setSizes] = useState({ content: 0, viewport: 0 });
@@ -103,6 +105,7 @@ export function PresenceRow({
       ]}
     >
       <Animated.View
+        aria-hidden={!visible}
         accessibilityElementsHidden={!visible}
         importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
         style={[
@@ -140,10 +143,11 @@ export function PresenceRow({
         >
           {suggestions.slice(0, 3).map((item, index) => (
             <ReplyChip
+              preview={placement === "home"}
               delay={index * reedMotion.suggestions.chatStaggerMs}
               key={item.id}
               label={item.label}
-              onPress={() => onReply(item.prompt)}
+              onPress={() => onReply(placement === "home" ? item.label : item.prompt)}
             />
           ))}
         </ScrollView>
@@ -199,6 +203,11 @@ export function PresenceRow({
         <View style={styles.status}>
           <PendingStatus text={hint} />
         </View>
+      ) : onReturn ? (
+        <Pressable accessibilityRole="button" onPress={onReturn} style={[styles.latest, { gap: theme.spacing.xxs, minHeight: 44 }]}>
+          <Ionicons name="chevron-back" size={16} color={String(theme.colors.accentInk)} />
+          <ReedText variant="bodyStrong" tone="accent">Back to Progress</ReedText>
+        </Pressable>
       ) : null}
     </View>
   );

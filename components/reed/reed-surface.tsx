@@ -1,21 +1,17 @@
-import { router } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useIsFocused } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analytics } from '@/lib/analytics';
-import { Dimensions, Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type ViewInstance } from 'react-native';
+import { Dimensions, Keyboard, Platform, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type TextInputInstance, type ViewInstance } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, withDelay } from 'react-native-reanimated';
 import { useReedReducedMotion as useReducedMotion } from '@/design/use-reed-reduced-motion';
-import { scheduleOnRN } from 'react-native-worklets';
-import { useQuery } from 'convex/react';
-import { api } from '@/convex/_generated/api';
 import { KeyboardEvents, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as haptics from '@/design/haptics';
-import { getTapScaleStyle, reedMotion } from '@/design/motion';
+import { reedMotion } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
 import { StageRecedeProvider, useStageRecedeStyle } from '@/design/stage-recede';
-import { withColorAlpha } from '@/design/system';
+import { reedHomeUtilityMetrics, withColorAlpha } from '@/design/system';
 import { useAppShell } from '@/components/home/app-shell-context';
 import { appViewRoutes, workoutRouteForIntent } from '@/components/home/app-routes';
 import { Pulse } from '@/components/home/pulse/pulse';
@@ -23,7 +19,6 @@ import { PULSE_STRIP_HEIGHT } from '@/components/home/pulse/pulse-strip';
 import { QuickLogSheet } from '@/components/home/quick-log-sheet';
 import { YouSheet } from '@/components/home/you-sheet';
 import { ReedText } from '@/components/ui/reed-text';
-import { FloatingGlassBackdrop, useFloatingGlass } from '@/components/ui/floating-glass';
 import { ComposerMenu } from './composer-menu';
 import { WorkoutMenu } from './workout-menu';
 import { ReedComposer, type ComposerMenuAnchor } from './reed-composer';
@@ -38,6 +33,8 @@ import { ThreadMask } from './thread/thread-mask';
 import { ReedGlowField } from './presence/reed-glow-field';
 import { mascotSizes, type MascotExpression } from './mascot';
 import { greetingFaceStep } from './today/greeting';
+import { canStartHomeDraft } from './home-draft';
+import { HomeSwitch } from './home-switch';
 import { useHomeMode } from './use-home-mode';
 import { styles } from './reed.styles';
 import { ReedThread, type ReedThreadScroll } from './reed-thread';
@@ -53,7 +50,7 @@ const ANDROID_KEYBOARD_COMPOSER_CLEARANCE = 12;
 // The Pulse has lg breathing room below the real safe area; chat dissolves beneath it over 46px.
 const TOP_CHROME_FADE_HEIGHT = 46;
 const COLUMN_MAX_WIDTH = 720;
-const BACK_TO_TODAY_HEIGHT = 44;
+
 
 export function ReedSurface(props: ReedSurfaceProps) {
   return (
@@ -69,7 +66,11 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   const insets = useSafeAreaInsets();
   const { activeWorkout } = useAppShell();
   const stageStyle = useStageRecedeStyle();
-  const glass = useFloatingGlass();
+  const focused = useIsFocused();
+  const [progressRef, setProgressRef] = useState<string | null>(null);
+  const [returnToProgress, setReturnToProgress] = useState(false);
+  const [reopenProgress, setReopenProgress] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   // Set when a widget tile opened the sheet, so it starts on that preset.
   const [quickLogPresetKey, setQuickLogPresetKey] = useState<string | null>(null);
@@ -118,7 +119,6 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     uploadEditedImage,
   } = sharedDraft.attachments;
 
-  const quickActions = useQuery(api.reed.listQuickActions, {});
   const {
     hasMoreMessages,
     presence: conversationPresence,
@@ -134,6 +134,17 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     sendPrompt,
   } = useSharedReedConversation();
   const { reset: resetVoice, retry: retryVoice, start: startVoice, state: speechState, stop: stopVoice } = sharedDraft.voice;
+  const reviewRecording = useRef(false);
+  useEffect(() => {
+    if (!reviewRecording.current) return;
+    if (!focused || speechState.status === 'failed' || speechState.storageError) {
+      reviewRecording.current = false;
+      return;
+    }
+    if (speechState.status !== 'idle') return;
+    reviewRecording.current = false;
+    if (composerDraftSeed.source === 'voice' && composerDraftSeed.text) composerInputRef.current?.focus();
+  }, [composerDraftSeed, focused, speechState.status, speechState.storageError]);
   const [previousVoiceError, setPreviousVoiceError] = useState(speechState.error);
   // Failed clips and storage show as the composer's warm retry/discard marks; only a failed start needs words.
   const visibleVoiceRecovery = Boolean(speechState.storageError) || speechState.jobs.some(job => job.status === 'failed' || job.status === 'overflow');
@@ -158,12 +169,23 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     setHeroSlot(current => current?.centerY === centerY && current.size === size ? current : { centerY, size });
   }, []);
 
-  const topChromeHeight = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
+  const switchTop = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
+  const topChromeHeight = switchTop + reedHomeUtilityMetrics.target;
+  const hasReference = Boolean(quoteTarget || progressRef);
+  const busyDraft = !canStartHomeDraft(composerDraftSeed.text, attachments.length, hasReference, speechState);
+  const canStartDraft = () => canStartHomeDraft(sharedDraft.getSnapshot().text, attachments.length, hasReference, speechState);
+  const keepPlace = busyDraft || isComposerFocused || isReadingHistory || !!reply || returnToProgress;
+  // A dashboard reference is local to home. Never leak it into the shared workout editor.
+  if (progressRef && (!focused || quoteTarget)) setProgressRef(null);
+  if (returnToProgress && (!focused || activeWorkout)) setReturnToProgress(false);
   const contentTopPadding = topChromeHeight + TOP_CHROME_FADE_HEIGHT;
-  const { enterChat, enterToday, mode, note: todayNote } = useHomeMode({
-    isLoadingMessages: isLoadingInitialMessages,
+  const { enterChat, enterToday, mode, note: todayNote, followUp, dayStart } = useHomeMode({
+    isLoadingMessages: isLoadingInitialMessages || (!speechState.loaded && !speechState.storageError),
     messages: threadMessages,
+    keepPlace,
   });
+  const checkIn = activeWorkout ? null : followUp;
+  useLayoutEffect(() => { todayScrollY.set(0); }, [dayStart, todayScrollY]);
   const presence = useReedPresence({
     attachmentCount: attachments.length,
     draftLevel,
@@ -175,19 +197,25 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     reply,
     messages: threadMessages,
     voiceStatus: voiceState.status,
+    home: { today: mode === 'today', note: todayNote, checkIn: !!checkIn, reading: isReadingHistory },
   });
   const touchPresence = presence.touch;
   const lookAt = presence.mascot.lookAt;
   const playMascot = presence.mascot.play;
   const showGreetingFace = useCallback((expression: MascotExpression) => playMascot([greetingFaceStep(expression)]), [playMascot]);
   const handlePulseChanged = useCallback((open: boolean) => {
-    if (open) touchPresence();
+    setProgressOpen(open);
+    if (open) {
+      Keyboard.dismiss();
+      setReturnToProgress(false);
+      touchPresence();
+    }
     lookAt(open ? 'pulse' : 'center');
   }, [lookAt, touchPresence]);
   const screenHeight = Dimensions.get('screen').height;
   const stageBottom = stageOriginY + (stageSize.height || windowSize.height);
   const settledKeyboardLift = Platform.OS === 'web' ? 0 : composerKeyboardLift(keyboardHeight, screenHeight, stageBottom, insets.bottom, Platform.OS === 'android' ? ANDROID_KEYBOARD_COMPOSER_CLEARANCE : 0);
-  const todayKeyboardLift = Platform.OS === 'android' && keyboardHeight > 0
+  const todayKeyboardLift = keyboardHeight > 0
     ? settledKeyboardLift
     : 0;
   const keyboardLift = useDerivedValue(() => {
@@ -248,17 +276,17 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     if (mode === 'chat') {
       if (!isThreadReady) return;
       todayExit.value = withTiming(1, { duration: reduceMotion ? reedMotion.reply.reducedMs : reedMotion.today.exitMs, reduceMotion: ReduceMotion.Never });
-      chatProgress.value = withDelay(reduceMotion ? 0 : reedMotion.today.threadDelayMs, withTiming(1, { duration: reduceMotion ? reedMotion.reply.reducedMs : reedMotion.today.threadMs, reduceMotion: ReduceMotion.Never }, finished => {
-        if (finished) scheduleOnRN(setIsTodayMounted, false);
-      }));
+      chatProgress.value = withDelay(reduceMotion ? 0 : reedMotion.today.threadDelayMs, withTiming(1, { duration: reduceMotion ? reedMotion.reply.reducedMs : reedMotion.today.threadMs, reduceMotion: ReduceMotion.Never }));
     } else {
       chatProgress.value = withTiming(0, { duration: reduceMotion ? reedMotion.reply.reducedMs : reedMotion.today.threadMs, reduceMotion: ReduceMotion.Never });
       todayExit.value = withTiming(0, { duration: reduceMotion ? reedMotion.reply.reducedMs : reedMotion.today.exitMs, reduceMotion: ReduceMotion.Never });
     }
   }, [chatProgress, isThreadReady, mode, reduceMotion, todayExit]);
 
-  const [previousMode, setPreviousMode] = useState(mode);
-  if (previousMode !== mode) { setPreviousMode(mode); if (mode === 'today') setIsTodayMounted(true); }
+  // Keep the measured hero, greeting and scroll offset together after the first visit.
+  if (mode === 'today' && !isTodayMounted) setIsTodayMounted(true);
+  const stopGesture = presence.mascot.stop;
+  useEffect(() => { if (mode === 'chat' || isComposerFocused || busyDraft) stopGesture(); }, [mode, stopGesture, isComposerFocused, busyDraft]);
 
   // Act once per request: on web the param can outlive `onYouOpened`.
   const hasHandledYouRequestRef = useRef(false);
@@ -274,6 +302,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   }, [onYouOpened, openYou]);
 
   function clearComposerState() {
+    setProgressRef(null);
     resetVoice();
     sharedDraft.replace('', 'typed');
     clearAttachments();
@@ -291,6 +320,8 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
 
   function sendTyped(text: string) {
     if (!sharedDraft.voice.canSend()) return false;
+    // Keep the same visible reference in optimistic, persisted and retried messages.
+    if (progressRef && !quoteTarget) text = progressRef + '\n' + text;
     if (sharedDraft.getSnapshot().source === 'voice') return sendVoiceDraft(text);
     const sentId = sendPrompt(text, 'typed', readyAttachmentIds, undefined, quoteTarget ?? undefined);
     if (sentId) {
@@ -326,16 +357,26 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     return false;
   }
 
-  function sendSuggestion(prompt: string) {
-    const sentId = sendPrompt(prompt, 'quick-action', readyAttachmentIds);
+  function reviewSuggestion(label: string) {
+    if (canStartDraft()) sharedDraft.replace(label, 'typed');
+    enterChat();
+    composerInputRef.current?.focus();
+  }
+
+  function askProgress(reference: string) {
+    setReturnToProgress(true);
+    if (canStartDraft()) setProgressRef(reference);
+    enterChat();
+    composerInputRef.current?.focus();
+  }
+
+  // Probe and generated-UI answers are explicit submissions. They have their own payload.
+  function sendWidgetAnswer(prompt: string) {
+    const sentId = sendPrompt(prompt, 'quick-action');
     if (sentId) {
       presence.receive();
-      analytics.reedMessageSent({
-        source: 'quick-action',
-        hasAttachments: readyAttachmentIds.length > 0,
-      });
+      analytics.reedMessageSent({ source: 'quick-action', hasAttachments: false });
       haptics.light();
-      clearComposerState();
       enterChat();
     }
     return Boolean(sentId);
@@ -363,17 +404,16 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     setQuickLogPresetKey(presetKey);
     setIsQuickLogOpen(true);
   }, []);
-  // Generated UI answers go through the same path as a tapped reply chip.
-  const sendSuggestionRef = useRef(sendSuggestion);
+  const widgetAnswerRef = useRef(sendWidgetAnswer);
   useLayoutEffect(() => {
-    sendSuggestionRef.current = sendSuggestion;
+    widgetAnswerRef.current = sendWidgetAnswer;
   });
   const widgetActions = useMemo<ReedWidgetActions>(
     () => ({
       openQuickLog,
       openSession: openLinkedSession,
       openWorkout,
-      sendReply: text => sendSuggestionRef.current(text),
+      sendReply: text => widgetAnswerRef.current(text),
       openCoaching: (setting, value) => { setYouRequest({ section: 'coaching', highlight: { setting: setting as 'push', value } }); setIsYouOpen(true); },
       openMap: () => router.push(appViewRoutes.map),
       // Probes open the same photo markup flow as the composer; the photo goes with their next message.
@@ -415,12 +455,13 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   return (
     <ReedWidgetActionsProvider value={widgetActions}>
       <View style={styles.root} onTouchStart={presence.touch}>
-        <Animated.View ref={stageRef} onLayout={handleStageLayout} style={[styles.stage, stageStyle]}>
+        <Animated.View aria-hidden={progressOpen} accessibilityElementsHidden={progressOpen} importantForAccessibility={progressOpen ? 'no-hide-descendants' : 'auto'} ref={stageRef} onLayout={handleStageLayout} style={[styles.stage, stageStyle]}>
           <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }]}>
             <ReedGlowField sleeping={presence.sleeping} semanticState={presence.state} scrollY={todayScrollY} state={presence.sharedState} wordAt={presence.wordAt} receivedAt={presence.receivedAt} width={stageWidth} height={stageHeight} heroY={isTodayMode ? heroAnchor?.cy ?? stageHeight * 0.35 : null} />
           </View>
 
           <Animated.View
+            aria-hidden={isTodayMode}
             accessibilityElementsHidden={isTodayMode}
             importantForAccessibility={isTodayMode ? 'no-hide-descendants' : 'auto'}
             style={[styles.threadViewport, threadStyle, threadViewportStyle, { pointerEvents: isTodayMode ? 'none' : 'auto' }]}
@@ -435,30 +476,38 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
           </Animated.View>
 
           {isTodayMode || isTodayMounted ? (
-            <Animated.View style={[StyleSheet.absoluteFill, styles.todayLayer, todayStyle, { pointerEvents: isTodayMode ? 'auto' : 'none' }]}>
+            <Animated.View
+              aria-hidden={!isTodayMode}
+              accessibilityElementsHidden={!isTodayMode}
+              importantForAccessibility={isTodayMode ? 'auto' : 'no-hide-descendants'}
+              style={[StyleSheet.absoluteFill, styles.todayLayer, todayStyle, { pointerEvents: isTodayMode ? 'auto' : 'none' }]}>
               <TodayView
+                key={dayStart}
+                followUp={checkIn}
+                quietRecording={speechState.quiet}
+                onDiscuss={() => {
+                  const target = todayNote ?? checkIn;
+                  if (target && canStartDraft()) quoteChooser?.choose(target);
+                  enterChat();
+                  composerInputRef.current?.focus();
+                }}
                 layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight + theme.spacing.xs, scrollY: todayScrollY, onHeroLayout: handleHeroLayout }}
                 displayName={displayName}
                 note={todayNote}
-                onGreetingFace={showGreetingFace}
-                onAsk={sendSuggestion}
-                quickActions={quickActions ?? []}
-                history={{ available: threadMessages.length > 0, open: () => { presence.touch(); enterChat(); } }}
+                onGreetingFace={isTodayMode && !busyDraft && !isComposerFocused && !reply ? showGreetingFace : undefined}
+                onAsk={reviewSuggestion}
+                canSuggest={!busyDraft && !reply}
                 onReadNote={() => { presence.touch(); enterChat(); }}
                 activity={{ activeSession: activeWorkout !== null, hasTrainingHistory: threadMessages.some(message => !!message.relatedSession), timeZone: conversationPresence?.timeZone }}
               />
             </Animated.View>
           ) : null}
 
-          {/* Shown with the thread it belongs to: before the thread is ready its opacity is still 0,
-              and an invisible pill must not take taps. Its edge lines up with the Pulse above. */}
-          {!isTodayMode && mode && isThreadReady ? <Animated.View style={[threadStyle, { position: 'absolute', top: topChromeHeight, left: columnLeft + theme.spacing.chromeGutter, zIndex: 2 }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to Today" onPress={() => { presence.touch(); enterToday(); }} style={({ pressed }) => [styles.backToToday, { height: BACK_TO_TODAY_HEIGHT, paddingLeft: theme.spacing.xs, paddingRight: theme.spacing.sm, borderRadius: theme.radii.pill, backgroundColor: glass ? 'transparent' : theme.colors.canvas, gap: theme.spacing.xxs }, getTapScaleStyle(pressed)]}>
-              {glass ? <FloatingGlassBackdrop radius={BACK_TO_TODAY_HEIGHT / 2} /> : null}
-              <Ionicons name="chevron-back" size={16} color={String(theme.colors.inkSecondary)} /><ReedText variant="caption" tone="secondary">Today</ReedText>
-            </Pressable>
-          </Animated.View> : null}
-
+          {mode ? <HomeSwitch top={switchTop} value={mode} onChange={next => {
+            presence.touch();
+            if (next === 'chat') enterChat();
+            else enterToday();
+          }} /> : null}
 
           <Animated.View style={[styles.threadBottomFade, threadStyle, presenceRowStyle]}>
             <LinearGradient
@@ -472,11 +521,12 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             {isTodayMode ? null : (
               <PresenceRow
                 suggestions={suggestions}
-                onReply={sendSuggestion}
-                hint={presence.hint}
-                aside={draftLevel !== 'none' || voiceState.status !== 'idle' || Boolean(reply) || presence.state === 'speaking'}
+                onReply={reviewSuggestion}
+                onReturn={returnToProgress && !activeWorkout ? () => { Keyboard.dismiss(); setReopenProgress(true); } : undefined}
+                hint={speechState.quiet ? 'No sound detected' : presence.hint}
+                aside={busyDraft || Boolean(reply) || presence.state === 'speaking'}
                 reading={isReadingHistory}
-                onLatest={() => {  setIsReadingHistory(false); scrollRef.current?.scrollToEnd({ animated: !reduceMotion }); }}
+                onLatest={() => { setIsReadingHistory(false); scrollRef.current?.scrollToEnd({ animated: !reduceMotion }); }}
               />
             )}
           </Animated.View>
@@ -515,6 +565,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             }}
           >
             <ReedComposer
+              reference={progressRef && !quoteTarget ? { label: progressRef, remove: () => setProgressRef(null) } : undefined}
               layout={composerLayout}
               maxCardHeight={Math.max(0, stageHeight - settledKeyboardLift - composerBottomPadding - 6 - topChromeHeight - 24)}
               attachments={{ items: attachments, preparing: isPreparingAttachments, error: lastAttachmentError, remove: removeAttachment }}
@@ -524,12 +575,20 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
               voice={{ state: voiceState, retry: () => void retryVoice(),
                 discard: id => void sharedDraft.voice.discard(id),
                 retryClip: id => void sharedDraft.voice.retry(id),
-                retryStorage: () => void sharedDraft.voice.retryStorage(), retryUnresolved: () => void sharedDraft.voice.retryUnresolved(), start: () => void startVoice(), stop: () => void stopVoice() }}
+                retryStorage: () => void sharedDraft.voice.retryStorage(), retryUnresolved: () => void sharedDraft.voice.retryUnresolved(), start: () => void startVoice(), stop: () => { reviewRecording.current = true; void stopVoice(); } }}
             />
           </ReedDock>
         </Animated.View>
 
-        <Pulse onOpenChanged={handlePulseChanged} onOpenRequestHandled={onPulseOpened} onOpenYou={() => setIsYouOpen(true)} openRequested={openPulse} />
+        <Pulse
+          onOpenChanged={handlePulseChanged}
+          onOpenRequestHandled={() => { if (openPulse) onPulseOpened(); setReopenProgress(false); }}
+          onOpenYou={() => setIsYouOpen(true)}
+          openRequested={openPulse || reopenProgress}
+          onAsk={askProgress}
+          continueDraft={busyDraft}
+          parked={returnToProgress}
+        />
 
         {voiceToastMessage ? (
           <VoiceToast

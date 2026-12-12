@@ -3,7 +3,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { BodyWeightProgress } from './profile/body-weight-progress';
 import { ProgressSkeleton, formatDate } from './profile/progress-presentation';
 import { styles } from './profile/profile.styles';
-import { getCurrentWeekBounds, type ProfilePeriod } from '@/domains/trainingKnowledge/progress-periods';
+import type { ProfilePeriod } from '@/domains/trainingKnowledge/progress-periods';
 import { useProgressPeriod } from './profile/use-progress-period';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
@@ -11,7 +11,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { ReedMascot } from '@/components/reed/mascot';
 import { AnalyticsDonut } from '@/components/ui/analytics-donut';
 import { ReedText } from '@/components/ui/reed-text';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -33,7 +32,20 @@ type TrainingWindowSummary = FunctionReturnType<typeof api.trainingKnowledge.sum
 type TrainingWindowGroup = TrainingWindowSummary['work']['groups'][number];
 type ProfileConsistencyResult = FunctionReturnType<typeof api.trainingKnowledge.getConsistency>;
 
-export function ProfileDashboardCards({ afterCoachNote }: { afterCoachNote?: ReactNode }) {
+export function useTrainingChart() {
+  const [period, setPeriod] = useState<ProfilePeriod>('week');
+  const [metric, setMetric] = useState<ProgressMetric>('sets');
+  const range = useProgressPeriod(period);
+  return { period, setPeriod, metric, setMetric, range };
+}
+
+type TrainingChart = ReturnType<typeof useTrainingChart>;
+
+export function ProfileDashboardCards({ afterCoachNote, chart, visible }: {
+  afterCoachNote?: ReactNode;
+  chart: TrainingChart;
+  visible: boolean;
+}) {
   const viewerTrainingProfile = useQuery(api.profiles.viewerTrainingProfile, {});
   const periodRange = useProgressPeriod('week');
   const progressSummary = useQuery(api.trainingKnowledge.summarizeWindow, {
@@ -61,23 +73,23 @@ export function ProfileDashboardCards({ afterCoachNote }: { afterCoachNote?: Rea
 
   // Progress shows the note in full, so opening it is reading it.
   useEffect(() => {
-    if (hasUnreadCoachMessage) {
+    if (visible && hasUnreadCoachMessage) {
       markCoachMessageRead();
     }
-  }, [hasUnreadCoachMessage, markCoachMessageRead]);
+  }, [hasUnreadCoachMessage, markCoachMessageRead, visible]);
 
   return (
     <>
       <CoachNote note={coachNote} />
       {afterCoachNote}
-      <TrainingProgressExpansion />
+      <TrainingProgressExpansion chart={chart} />
       <ConsistencySurface consistency={consistency} />
       <BodyWeightProgress latestWeight={bodyWeight} />
     </>
   );
 }
 
-// Reed reading the numbers: its mascot and one note, with no card around it.
+// The single mascot lives beside the question action in the Pulse footer.
 function CoachNote({ note }: { note: { body: string; lead: string } }) {
   const { theme } = useReedTheme();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -89,7 +101,6 @@ function CoachNote({ note }: { note: { body: string; lead: string } }) {
 
   return (
     <View style={styles.coachNote}>
-      <ReedMascot expression="idle" size="sm" />
       <View style={styles.coachNoteBody}>
         {/* Measure the same text at full length. RN Web does not implement onTextLayout. */}
         <ReedText
@@ -208,10 +219,8 @@ function ConsistencyGrid({ weekGrid }: { weekGrid: ProfileConsistencyResult['wee
   );
 }
 
-function TrainingProgressExpansion() {
-  const [period, setPeriod] = useState<ProfilePeriod>('week');
-  const [progressMetric, setProgressMetric] = useState<ProgressMetric>('sets');
-  const periodRange = useProgressPeriod(period);
+function TrainingProgressExpansion({ chart }: { chart: TrainingChart }) {
+  const { period, setPeriod, metric: progressMetric, setMetric: setProgressMetric, range: periodRange } = chart;
   const progressSummary = useQuery(api.trainingKnowledge.summarizeWindow, {
     windowEndAt: periodRange.current.endAt,
     windowStartAt: periodRange.current.startAt,
@@ -395,11 +404,6 @@ function ProgressMetricTile({ label, value }: { label: string; value: string }) 
   );
 }
 
-export function formatCurrentWeekRange() {
-  const week = getCurrentWeekBounds(Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
-  return formatWeekRange(week.startAt, week.endAt);
-}
-
 function formatConsistencyDayLabel(day: ProfileConsistencyResult['weekGrid'][number]['days'][number]) {
   const count = day.activityCountIsCapped
     ? 'at least 128 activities'
@@ -412,7 +416,7 @@ function formatOnTargetRun(run: number) {
   return `${run} ${run === 1 ? 'week' : 'weeks'} on target in a row`;
 }
 
-function formatWeekRange(weekStartAt: number, weekEndAt: number) {
+export function formatWeekRange(weekStartAt: number, weekEndAt: number) {
   const formatter = new Intl.DateTimeFormat('en', {
     day: 'numeric',
     month: 'short',

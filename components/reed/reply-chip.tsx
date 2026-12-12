@@ -9,8 +9,6 @@ import { reedSuggestionMetrics, reedTodaySuggestionMetrics } from "@/design/syst
 import { useEntryAnimation } from "@/design/use-entry-animation";
 import { usePressAnimation } from "@/design/use-press-animation";
 
-export const REPLY_CHIP_STAGGER_MS = reedMotion.suggestions.todayStaggerMs;
-
 export function ReplyChip({
   delay = 0,
   disabled = false,
@@ -19,6 +17,7 @@ export function ReplyChip({
   maxWidth = '100%',
   icon,
   grid = false,
+  preview = false,
 }: {
   delay?: number;
   disabled?: boolean;
@@ -27,10 +26,12 @@ export function ReplyChip({
   maxWidth?: DimensionValue;
   icon?: keyof typeof Ionicons.glyphMap;
   grid?: boolean;
+  preview?: boolean;
 }) {
   const { theme } = useReedTheme();
   const metrics = grid ? reedTodaySuggestionMetrics : reedSuggestionMetrics;
   const entry = useEntryAnimation({
+    enabled: !preview,
     delay,
     spring: "pop",
     translateY: 0,
@@ -41,16 +42,13 @@ export function ReplyChip({
   return (
     <Animated.View style={[{ maxWidth, ...(grid ? { width: '100%' } : {}) }, entry, press.animatedStyle]}>
       <HapticPressable feedback="direct"
-        accessibilityHint="Sends this to Reed."
+        accessibilityHint={preview ? "Puts this in your draft for review." : "Sends this to Reed."}
         accessibilityLabel={label}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         hitSlop={6}
-        onPressIn={() => {
-
-          press.onPressIn();
-        }}
+        onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
         onPress={onPress}
         style={{

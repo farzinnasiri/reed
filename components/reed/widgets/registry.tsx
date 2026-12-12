@@ -59,12 +59,12 @@ export function useReedWidgetActions() {
  * holds references only, so every card reads live data. Kinds this build does not know render
  * nothing, which keeps newer messages harmless on older clients.
  */
-export function ReedWidgetView({ related = null, widget, disclosure }: { related?: ReedRelatedSession | null; widget: NonNullable<ReedWidget>; disclosure?: WidgetDisclosure }) {
+export function ReedWidgetView({ related = null, widget, disclosure, compactSession }: { compactSession?: boolean; related?: ReedRelatedSession | null; widget: NonNullable<ReedWidget>; disclosure?: WidgetDisclosure }) {
   const actions = useReedWidgetActions();
 
   switch (widget.kind) {
     case 'session_summary':
-      return wrap(<SessionSummaryCard onOpen={actions.openSession} related={related} sessionId={widget.sessionId} />, 'Workout summary', 'barbell-outline');
+      return wrap(<SessionSummaryCard compact={compactSession} onOpen={actions.openSession} related={related} sessionId={widget.sessionId} />, 'Workout summary', 'barbell-outline');
     case 'weigh_in':
       return <WeighInWidget disclosure={disclosure} />;
     case 'quick_log':

@@ -9,9 +9,11 @@ import type { ReedMessage, ReplyStatus, VoiceComposerStatus } from '../reed.type
 import { deriveReedPresence, presenceExpressions, type PresenceBeat, type ReedDraftLevel } from './presence-state';
 import { usePresenceActivity } from './use-presence-activity';
 import { replyRevealDuration } from '../thread/reply-reveal';
+import { homeExpression, type HomeMoment } from './home-expression';
 import { usePendingPresence } from './use-pending-presence';
 
 type PresenceInput = {
+  home?: HomeMoment;
   attachmentCount: number;
   draftLevel: ReedDraftLevel;
   hasActiveSession: boolean;
@@ -44,8 +46,13 @@ export function useReedPresence(input: PresenceInput) {
   const wordAt = useSharedValue(0);
   const receivedAt = useSharedValue(0);
   const pendingPresence = usePendingPresence({ active, pending: isReplyPending, stage: input.reply?.stage ?? 'received', activity: input.reply?.activity, thinking: input.reply?.thinking, recovering: Boolean(input.reply?.recovery), transcribing: input.voiceStatus === 'transcribing' });
-  const mascot = useMascot(state === 'thinking' ? pendingPresence.expression : presenceExpressions[state], { enabled: active });
-  const { act, lookAt, play, react } = mascot;
+  const home = input.home;
+  const faceState = state === 'listening' && input.voiceStatus === 'idle' ? 'resting' : state;
+  const expression = home ? homeExpression(faceState, home, input.messages, input.reply?.stage === 'looking')
+    : state === 'thinking' ? pendingPresence.expression : presenceExpressions[state];
+  const mascot = useMascot(expression, { enabled: active, transition: home ? 'quick' : 'smooth' });
+  const isHome = !!home;
+  const { act, lookAt, play, react, stop } = mascot;
 
   const clearBeat = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -56,17 +63,17 @@ export function useReedPresence(input: PresenceInput) {
     if (timer.current) clearTimeout(timer.current);
     receivedAt.set(Date.now());
     setBeat('received');
-    act('hop');
+    act(isHome ? 'tick' : 'hop');
     timer.current = setTimeout(clearBeat, reedMotion.presence.receivedMs);
-  }, [act, clearBeat, receivedAt]);
+  }, [act, clearBeat, isHome, receivedAt]);
 
   useEffect(() => { sharedState.set(state); }, [sharedState, state]);
   useEffect(() => {
-    const target = state === 'speaking' ? 'message'
+    const target = state === 'speaking' || (isHome && state === 'thinking') ? 'message'
       : state === 'waitingOnYou' ? 'suggestions'
         : state === 'following' ? 'composer' : 'center';
     lookAt(target);
-  }, [lookAt, state]);
+  }, [isHome, lookAt, state]);
 
   // Baseline the initial history, then acknowledge only a newer completed reply.
   const lastReply = input.messages.findLast(message => message.role === 'assistant'
@@ -90,9 +97,9 @@ export function useReedPresence(input: PresenceInput) {
 
   const previousAttachments = useRef(input.attachmentCount);
   useEffect(() => {
-    if (active && input.attachmentCount > previousAttachments.current && !isReplyPending) play([{ expression: 'surprised', ms: 700 }, { expression: 'curious', ms: 1400 }]);
+    if (active && input.attachmentCount > previousAttachments.current && !isReplyPending) play(isHome ? ['curious'] : [{ expression: 'surprised', ms: 700 }, { expression: 'curious', ms: 1400 }]);
     previousAttachments.current = input.attachmentCount;
-  }, [active, input.attachmentCount, isReplyPending, play]);
+  }, [active, input.attachmentCount, isHome, isReplyPending, play]);
 
   const previousDraft = useRef('');
   const lastWordAt = useRef(0);
@@ -104,9 +111,9 @@ export function useReedPresence(input: PresenceInput) {
       && text.trim().length > 0 && now - lastWordAt.current >= reedMotion.presence.wordThrottleMs) {
       lastWordAt.current = now;
       wordAt.set(now);
-      act('tick');
+      if (!isHome) act('tick');
     }
-  }, [act, active, isReplyPending, wordAt]);
+  }, [act, active, isHome, isReplyPending, wordAt]);
 
   useEffect(() => {
     if (!active && timer.current) clearTimeout(timer.current);
@@ -120,8 +127,8 @@ export function useReedPresence(input: PresenceInput) {
   const [sleeping, setSleeping] = useState(false);
   const wake = useCallback(() => {
     activityAt.current = Date.now();
-    if (asleep.current) { asleep.current = false; setSleeping(false); react('surprised', reedMotion.presence.hopMs); act('hop'); }
-  }, [act, react]);
+    if (asleep.current) { asleep.current = false; setSleeping(false); if (isHome) stop(); else { react('surprised', reedMotion.presence.hopMs); act('hop'); } }
+  }, [act, isHome, react, stop]);
   const canIdle = active && !lowPower && state === 'resting';
   useEffect(() => {
     if (!canIdle) { if (idleTimer.current) clearTimeout(idleTimer.current); wake(); return; }

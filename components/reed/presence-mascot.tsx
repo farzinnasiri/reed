@@ -12,7 +12,6 @@ import { reedMotion, reedSprings, reedReanimatedEasing } from '@/design/motion';
 import { reedHomeMascotMetrics } from '@/design/system';
 import { useReedReducedMotion } from '@/design/use-reed-reduced-motion';
 import { MascotTouch } from './presence/mascot-touch';
-import { useEntryAnimation } from '@/design/use-entry-animation';
 import type { ReedPresenceState } from './presence/presence-state';
 import { mascotSizes, ReedMascot, type MascotController } from './mascot';
 import { fitTypingMascot } from './composer-layout';
@@ -45,8 +44,7 @@ type PresenceMascotProps = {
 
 /**
  * The one mascot on home. It lives in an overlay above the thread and glides between the hero
- * slot (today mode) and the corner slot (chat mode) with `reedSprings.morph`. Going to the hero
- * is a cut, not a reverse glide. With Reduce Motion it crossfades instead of travelling.
+ * slot (today mode) and the corner slot (chat mode) with `reedSprings.morph`. Both directions share the same progress. With Reduce Motion it crossfades instead of travelling.
  */
 export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, mascot, placement, scrollY, state, onTalk, editing, headerBottom, keyboardOpen }: PresenceMascotProps) {
   const reduceMotion = useReedReducedMotion();
@@ -59,13 +57,6 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
       duration: reedMotion.composer.editingMs, easing: reedReanimatedEasing.composerEditing,
     }));
   }, [editing, editingProgress, keyboardOpen, reduceMotion]);
-  const entry = useEntryAnimation({ enabled: placement === 'hero', fromScale: reedMotion.today.heroScale, translateY: 0 });
-  const act = mascot.act;
-  useEffect(() => {
-    if (placement !== 'hero') return;
-    const timer = setTimeout(() => act('tick'), reedMotion.today.nodDelayMs);
-    return () => clearTimeout(timer);
-  }, [act, placement]);
   const progress = useSharedValue(placement === 'corner' ? 1 : 0);
   const heroX = useSharedValue(hero?.cx ?? 0);
   const heroY = useSharedValue(hero?.cy ?? 0);
@@ -101,13 +92,10 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
     if (previousPlacementRef.current === placement) return;
     previousPlacementRef.current = placement;
 
-    if (placement === 'hero') {
-      progress.value = 0;
-    } else {
-      progress.value = reduceMotion
-        ? withTiming(1, { duration: reedMotion.durations.standard, reduceMotion: ReduceMotion.Never })
-        : withSpring(1, reedSprings.morph);
-    }
+    const target = placement === 'hero' ? 0 : 1;
+    progress.value = reduceMotion
+      ? withTiming(target, { duration: reedMotion.durations.standard, reduceMotion: ReduceMotion.Never })
+      : withSpring(target, reedSprings.morph);
   }, [placement, progress, reduceMotion]);
 
   const style = useAnimatedStyle(() => {
@@ -123,8 +111,9 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
     const editingT = Math.max(0, Math.min(1, keyboardOpen ? keyboardProgress.get() : editingProgress.get()));
     const normalHeroY = heroY.value - scrollY.value;
     const heroFit = fitTypingMascot(headerBottom + 8, dockTop, normalHeroY, Math.min(heroSize.value, mascotSizes.corner));
-    const restingFit = fitTypingMascot(headerBottom + 8, dockTop, normalHeroY, heroSize.value);
-    const fromY = restingFit.cy + (heroFit.cy - restingFit.cy) * editingT;
+    // A scrolled hero travels out with its own slot. Pinning it to the top covers the note.
+    const restingFit = { cy: normalHeroY, size: heroSize.value };
+    const fromY = restingFit.cy + Math.min(0, heroFit.cy - restingFit.cy) * editingT;
     const fromSize = restingFit.size + (heroFit.size - restingFit.size) * editingT;
     const normalCornerY = cornerY.value - lift;
     const cornerFit = fitTypingMascot(headerBottom + 8, dockTop, normalCornerY, cornerSize.value);
@@ -138,9 +127,10 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
     const visibility = Math.max(0, Math.min(1, (room - 48) / 16));
     const opacity = 1 + (visibility - 1) * editingT;
 
+    const heroVisibility = Math.max(0, Math.min(1, (fromY - headerBottom - fromSize / 2) / 16));
     return {
-      opacity: opacity * (reduceMotion ? Math.abs(raw * 2 - 1) : 1),
-      transform: [{ translateX: cx - BASE_SIZE / 2 }, { translateY: cy - BASE_SIZE / 2 }, { scale: size / BASE_SIZE }],
+      opacity: (heroVisibility + (1 - heroVisibility) * t) * opacity * (reduceMotion ? Math.abs(raw * 2 - 1) : 1),
+      transform: [{ translateX: cx - BASE_SIZE / 2 }, { translateY: cy - headerBottom - BASE_SIZE / 2 }, { scale: size / BASE_SIZE }],
     };
   });
 
@@ -155,9 +145,9 @@ export function PresenceMascot({ corner, hero, keyboardLift, keyboardProgress, m
 
   return (
     <View accessibilityElementsHidden={inactive} importantForAccessibility={inactive ? 'no-hide-descendants' : 'auto'}
-      style={[styles.layer, { opacity: isPlaced ? 1 : 0, pointerEvents: layerPointerEvents }]}>
+      style={[styles.layer, { top: headerBottom, overflow: 'hidden', opacity: isPlaced ? 1 : 0, pointerEvents: layerPointerEvents }]}>
       <Animated.View style={[styles.mascot, style, { pointerEvents: mascotPointerEvents }]}>
-        <Animated.View style={entry}><MascotTouch mascot={mascot} state={state} onTalk={onTalk}><ReedMascot mascot={mascot} size={BASE_SIZE} /></MascotTouch></Animated.View>
+        <MascotTouch mascot={mascot} state={state} onTalk={onTalk}><ReedMascot mascot={mascot} size={BASE_SIZE} /></MascotTouch>
       </Animated.View>
     </View>
   );

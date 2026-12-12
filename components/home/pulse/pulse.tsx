@@ -28,6 +28,9 @@ const EXPANDED_RADIUS = 36;
 const LIVE_RING_ALPHA = 0.35;
 
 type PulseProps = {
+  onAsk: (reference: string) => void;
+  parked: boolean;
+  continueDraft: boolean;
   onOpenYou: () => void;
   /** Open the Pulse once (a `/progress` link or a push notification); the owner clears the request. */
   openRequested: boolean;
@@ -41,7 +44,7 @@ type PulseProps = {
  * the stage behind recedes. While a session is open it is the live activity instead and does not
  * expand.
  */
-export function Pulse({ onOpenRequestHandled, onOpenYou, openRequested, onOpenChanged }: PulseProps) {
+export function Pulse({ onAsk, parked, continueDraft, onOpenRequestHandled, onOpenYou, openRequested, onOpenChanged }: PulseProps) {
   const { theme } = useReedTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -140,9 +143,13 @@ export function Pulse({ onOpenRequestHandled, onOpenYou, openRequested, onOpenCh
                 </GestureDetector>
               </Animated.View>
 
-              {isContentMounted ? (
-                <Animated.View style={[StyleSheet.absoluteFill, contentStyle, { pointerEvents: isOpen ? 'auto' : 'none' }]}>
+              {/* Keep the selected chart and scroll position while asking. The outer strip clips it. */}
+              {isContentMounted || parked ? (
+                <Animated.View aria-hidden={!isOpen} accessibilityElementsHidden={!isOpen} importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'} style={[StyleSheet.absoluteFill, { height: expandedHeight }, contentStyle, { pointerEvents: isOpen ? 'auto' : 'none' }]}>
                   <PulseExpanded
+                    visible={isOpen}
+                    onAsk={reference => { settle(false); onAsk(reference); }}
+                    continueDraft={continueDraft}
                     closeGesture={closeGesture}
                     onClose={() => settle(false)}
                     onOpenSessions={openSessions}

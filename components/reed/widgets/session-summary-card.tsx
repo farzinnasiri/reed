@@ -3,6 +3,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { ExerciseImage } from '@/components/workout/exercise-image';
+import { sessionFigures } from './session-figures';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
 import { useReedTheme } from '@/design/provider';
@@ -16,6 +19,7 @@ type SessionSummaryCardProps = {
   /** Dates and length of the session, when the message carries them. */
   related: ReedRelatedSession | null;
   sessionId: string;
+  compact?: boolean;
 };
 
 /**
@@ -23,7 +27,7 @@ type SessionSummaryCardProps = {
  * badge. It reads the session's insights live, so it is right whenever it is opened. Tapping it
  * opens the session where it already lives.
  */
-export function SessionSummaryCard({ onOpen, related, sessionId }: SessionSummaryCardProps) {
+export function SessionSummaryCard({ onOpen, related, sessionId, compact }: SessionSummaryCardProps) {
   const { theme } = useReedTheme();
   const insights = useQuery(api.liveSessionInsights.getForSession, { sessionId: sessionId as Id<'liveSessions'> });
   const timeline = useQuery(api.liveSessions.getEndedTimeline, { sessionId: sessionId as Id<'liveSessions'> });
@@ -39,9 +43,11 @@ export function SessionSummaryCard({ onOpen, related, sessionId }: SessionSummar
       return bestSet ? [{ bestSet, exerciseName: item.exerciseName, id: item.sessionExerciseId }] : [];
     })
     .slice(0, MAX_EXERCISE_ROWS);
-  const meta = related
-    ? `${formatMessageDate(related.startedAt)} · ${Math.max(1, Math.round(sessionDurationSeconds(related, related.endedAt) / 60))} min`
-    : null;
+  const source = related ?? timeline;
+  const meta = `${formatMessageDate(source.startedAt)} · ${Math.max(1, Math.round(sessionDurationSeconds(source, source.endedAt) / 60))} min`;
+  const figures = sessionFigures(timeline.timeline, summary.output.completedSets, reps, summary.output.totalLoadKg);
+  const cover = timeline.timeline.find(row => row.sets.length && row.imageUrl)?.imageUrl;
+  const title = compact || exercises.length !== 1 ? timeline.presentation.title : 'Session';
 
   return (
     <Pressable
@@ -51,17 +57,19 @@ export function SessionSummaryCard({ onOpen, related, sessionId }: SessionSummar
       style={({ pressed }) => [styles.card, { backgroundColor: theme.colors.surface, borderRadius: theme.radii.card }, getTapScaleStyle(pressed)]}
     >
       <View style={styles.header}>
-        <ReedText variant="headline">Session</ReedText>
-        {meta ? <ReedText tone="muted" variant="caption">{meta}</ReedText> : null}
+        {compact && cover ? <ExerciseImage imageUrl={cover} /> : null}
+        <View style={styles.exerciseName}>
+          <ReedText variant="headline" numberOfLines={2}>{title}</ReedText>
+          <ReedText tone="muted" variant="caption">{meta}</ReedText>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={String(theme.colors.inkSecondary)} />
       </View>
 
-      <View style={[styles.stats, { borderBottomColor: theme.colors.line }]}>
-        <Stat label="sets" value={String(summary.output.completedSets)} />
-        <Stat label="reps" value={String(Math.round(reps))} />
-        <Stat label="kg moved" value={Math.round(summary.output.totalLoadKg).toLocaleString('en')} />
-      </View>
+      {figures.length > 0 ? <View style={[styles.stats, { borderBottomColor: theme.colors.line }, compact && { borderBottomWidth: 0, paddingBottom: 0 }]}>
+        {figures.map(stat => <Stat key={stat.label} label={stat.label} value={stat.value.toLocaleString('en')} />)}
+      </View> : null}
 
-      {exercises.map(entry => (
+      {!compact && exercises.map(entry => (
         <View key={entry.id} style={styles.exerciseRow}>
           <ReedText numberOfLines={1} style={styles.exerciseName}>{entry.exerciseName}</ReedText>
           {prExercises.has(entry.exerciseName) ? (
@@ -104,7 +112,7 @@ function pickBestSet(sets: TimelineSet[]) {
 
 // "62.5 kg × 8 reps · RPE 7" reads as "62.5 kg × 8 reps" here; effort belongs in the full session.
 function formatBestSet(summary: string) {
-  return summary.replace(/\s·\s(?:RPE|Intensity)\s\S+$/, '');
+  return summary.replace(/^0 kg × /, '').replace(/\s·\s(?:RPE|Intensity)\s\S+$/, '');
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -138,7 +146,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   header: {
-    alignItems: 'baseline',
+    alignItems: 'center',
     flexDirection: 'row',
     gap: 12,
     justifyContent: 'space-between',
