@@ -111,7 +111,7 @@ export function MessageActions({
       padding * 2 +
       metrics.moreSize,
   );
-  const pickerHeight = metrics.targetSize + padding * 2;
+  const pickerHeight = metrics.targetSize * (inSheet ? 1 : 2) + padding * 2;
   const scrollWidth = pickerWidth - padding * 2 - metrics.moreSize;
   const maxOffset = Math.max(
     0,
@@ -231,7 +231,7 @@ export function MessageActions({
         x >= rect.x + padding &&
         x < rect.x + rect.width - padding - metrics.moreSize &&
         y >= rect.y &&
-        y <= rect.y + rect.height
+        y <= rect.y + padding + metrics.targetSize
           ? Math.floor(
               (x - rect.x - padding + scrollOffset.current) /
                 metrics.targetSize,
@@ -300,64 +300,15 @@ export function MessageActions({
     );
   }
 
-  return (
-    <View>
-      <GestureDetector gesture={hold}>
-        <View collapsable={false}>{children}</View>
-      </GestureDetector>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: theme.spacing.xxs,
-        }}
-      >
-        {canReact ? (
-          <Pressable
-            ref={trigger}
-            accessibilityRole="button"
-            accessibilityLabel={
-              currentReaction
-                ? `Change reaction ${currentReaction}`
-                : 'React to response'
-            }
-            accessibilityHint="Opens reactions beside this message."
-            disabled={isWorking}
-            onPress={() =>
-              trigger.current?.measureInWindow((x, y, w) =>
-                openAt(x + w / 2, y),
-              )
-            }
-            style={({ pressed }) => [
-              {
-                minWidth: metrics.targetSize,
-                minHeight: metrics.targetSize,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: theme.radii.pill,
-                backgroundColor: currentReaction
-                  ? theme.colors.surfaceRaised
-                  : undefined,
-              },
-              getTapScaleStyle(pressed),
-            ]}
-          >
-            {currentReaction ? (
-              <ReedText variant="body">{currentReaction}</ReedText>
-            ) : (
-              <Ionicons
-                name="happy-outline"
-                size={18}
-                color={String(theme.colors.inkMuted)}
-              />
-            )}
-          </Pressable>
-        ) : null}
+  // The workout sheet retains its inline controls. On home the second row of
+  // the existing picker owns them, so the reaction slide target stays independent.
+  const controls = (
+    <>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copied ? 'Response copied' : 'Copy response'}
           accessibilityHint="Copies this Reed response to the clipboard."
-          onPress={() => void copy()}
+          onPress={() => { close(); void copy(); }}
           style={({ pressed }) => [
             {
               width: metrics.targetSize,
@@ -383,7 +334,7 @@ export function MessageActions({
             accessibilityRole="button"
             accessibilityLabel="Reply to this message"
             accessibilityHint="Quotes it above your next message."
-            onPress={() => { haptics.selection(); onReply(); }}
+            onPress={() => { close(); haptics.selection(); onReply(); }}
             style={({ pressed }) => [
               { width: metrics.targetSize, minHeight: metrics.targetSize, alignItems: 'center', justifyContent: 'center' },
               getTapScaleStyle(pressed),
@@ -392,7 +343,64 @@ export function MessageActions({
             <Ionicons name="arrow-undo-outline" size={17} color={String(theme.colors.inkMuted)} />
           </Pressable>
         ) : null}
-        {off.available ? <OffFlagButton state={off} /> : null}
+        {off.available ? <OffFlagButton state={{ ...off, toggle: () => { close(); off.toggle(); } }} /> : null}
+    </>
+  );
+
+  return (
+    <View>
+      <GestureDetector gesture={hold}>
+        <View collapsable={false}>{children}</View>
+      </GestureDetector>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.spacing.xxs,
+        }}
+      >
+        {canReact ? (
+          <Pressable
+            ref={trigger}
+            accessibilityRole="button"
+            accessibilityLabel={
+              currentReaction
+                ? `Change reaction ${currentReaction}`
+                : inSheet ? 'React to response' : 'Message actions'
+            }
+            accessibilityHint={inSheet ? "Opens reactions beside this message." : "React, reply, copy or flag."}
+            disabled={isWorking}
+            onPress={() =>
+              trigger.current?.measureInWindow((x, y, w) =>
+                openAt(x + w / 2, y),
+              )
+            }
+            style={({ pressed }) => [
+              {
+                minWidth: metrics.targetSize,
+                minHeight: metrics.targetSize,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: theme.radii.pill,
+                backgroundColor: currentReaction
+                  ? theme.colors.surfaceRaised
+                  : undefined,
+              },
+              getTapScaleStyle(pressed),
+            ]}
+          >
+            {currentReaction ? (
+              <ReedText variant="body">{currentReaction}</ReedText>
+            ) : (
+              <Ionicons
+                name={inSheet ? 'happy-outline' : copied ? 'checkmark' : off.flagged ? 'flag-outline' : 'ellipsis-horizontal'}
+                size={18}
+                color={String(theme.colors.inkMuted)}
+              />
+            )}
+          </Pressable>
+        ) : null}
+        {inSheet || !canReact ? controls : null}
       </View>
       {off.available && off.editing ? (
         <OffFlagEditor state={off} inSheet={inSheet} />
@@ -436,12 +444,12 @@ export function MessageActions({
                 <View
                   style={{
                     flex: 1,
-                    flexDirection: 'row',
                     padding,
                     backgroundColor: theme.colors.surfaceRaised,
                     borderRadius: theme.radii.lg,
                   }}
                 >
+                  <View style={{ flexDirection: 'row', height: metrics.targetSize }}>
                   <ScrollView
                     ref={scroll}
                     horizontal
@@ -527,6 +535,8 @@ export function MessageActions({
                       />
                     </Pressable>
                   ) : null}
+                  </View>
+                  {!inSheet ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' }}>{controls}</View> : null}
                 </View>
               </PickerEnter>
             </View>

@@ -127,8 +127,9 @@ test('message reactions close optimistically, serialize saves, roll back failure
       }),
     ),
   );
-  assert.ok(find('Copy response'));
+  assert.equal(find('Copy response'), undefined);
   await click('Change reaction ❤️');
+  assert.ok(find('Copy response'));
   await click('React 💪');
   assert.ok(find('Change reaction 💪'));
   assert.equal(find('Close reactions'), undefined);
@@ -148,7 +149,7 @@ test('message reactions close optimistically, serialize saves, roll back failure
   });
   await click('Change reaction ❤️');
   await click('React ❤️');
-  assert.ok(find('React to response'));
+  assert.ok(find('Message actions'));
   await act(async () => {
     resolve();
   });
@@ -240,7 +241,7 @@ class GestureBuilder {
   }
 }
 
-test('Off flags a reply in one tap, saves an optional note once, and can be removed', async () => {
+test('Off in the action menu flags a reply, saves an optional note once, and can be removed', async () => {
   const calls: unknown[] = [];
   const mutate = async (args: unknown) => {
     calls.push(args);
@@ -264,9 +265,10 @@ test('Off flags a reply in one tap, saves an optional note once, and can be remo
       }),
     ),
   );
+  await click('Message actions');
   await click('Mark reply as off');
   assert.deepEqual(calls, [{ assistantMessageId: 'message' }]);
-  assert.ok(find('Marked off'));
+  assert.equal(find('Marked off'), undefined, 'the menu closes to expose the editor');
   const input = find('What was off about this reply') as HTMLInputElement;
   assert.ok(input);
 
@@ -282,6 +284,7 @@ test('Off flags a reply in one tap, saves an optional note once, and can be remo
   });
   assert.equal(calls.length, 2);
   assert.equal(find('What was off about this reply'), undefined);
+  await click('Message actions');
   assert.ok(find('Marked off: Too long, ask about sleep.'));
 
   // Tapping the mark again reopens the note; collapsing without changes sends nothing.
@@ -290,13 +293,16 @@ test('Off flags a reply in one tap, saves an optional note once, and can be remo
     (find('What was off about this reply') as HTMLInputElement).value,
     'Too long, ask about sleep.',
   );
+  await click('Message actions');
   await click('Marked off: Too long, ask about sleep.');
   assert.equal(calls.length, 2);
 
+  await click('Message actions');
   await click('Marked off: Too long, ask about sleep.');
   await click('Remove off mark');
   assert.deepEqual(calls.at(-1), { assistantMessageId: 'message' });
   assert.equal(calls.length, 3);
+  await click('Message actions');
   assert.ok(find('Mark reply as off'));
   await act(async () => root.unmount());
 });
