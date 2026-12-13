@@ -59,10 +59,10 @@ function SessionButton({ focused, hasOpenSession, onPress }: { focused: boolean;
         hitSlop={4}
         onPress={onPress}
         style={({ pressed }) => [{ alignItems: 'center', width, height: metrics.sessionRest, borderRadius: theme.radii.pill,
-          backgroundColor: theme.colors.accent, flexDirection: 'row', gap: theme.spacing.xs, justifyContent: 'center' }, getTapScaleStyle(pressed)]}
+          backgroundColor: hasOpenSession ? theme.colors.accent : theme.colors.surface, flexDirection: 'row', gap: theme.spacing.xs, justifyContent: 'center' }, getTapScaleStyle(pressed)]}
       >
         {hasOpenSession ? <><LiveDot color={theme.colors.accentText} /><ReedText style={{ color: theme.colors.accentText }} variant="bodyStrong">Resume</ReedText></> : (
-          <View><Ionicons color={String(theme.colors.accentText)} name="barbell" size={24} /></View>
+          <Ionicons color={String(theme.colors.inkSecondary)} name="barbell" size={24} />
         )}
       </Pressable>
     </Animated.View>

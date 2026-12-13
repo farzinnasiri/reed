@@ -30,6 +30,7 @@ import { usePushDevice } from '@/lib/push-device-provider';
 import { appViewRoutes } from './app-routes';
 import { useAppShell } from './app-shell-context';
 import { AccentPreferences } from './accent-preferences';
+import { useFiveMinuteNow } from './use-five-minute-now';
 import { ProfileFacts } from './profile-facts';
 import { ProfileDetails } from './profile/profile-details';
 import { ProfileEditor, profileEditorTitle } from './profile/profile-editor';
@@ -60,6 +61,8 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
   const sheetRef = useRef<BottomSheetModal>(null);
   const pendingActionRef = useRef<(() => void) | null>(null);
   const data = useQuery(api.profiles.viewerTrainingProfile, {});
+  const now = useFiveMinuteNow();
+  const proposals = useQuery(api.journeys.getMap, visible ? { now } : 'skip')?.openProposals ?? 0;
   const notificationPreferences = useQuery(api.notificationPreferences.viewerPreferences, {});
   const notificationDeviceStatus = useQuery(api.notificationDevices.viewerStatus, {});
   const pushDevice = usePushDevice();
@@ -155,6 +158,7 @@ export function YouSheet({ onClose, visible, initialSection, highlight }: YouShe
     {data === undefined ? <View style={{ flexDirection: 'row', gap: theme.spacing.sm, paddingVertical: theme.spacing.lg }}><ActivityIndicator color={String(theme.colors.accent)} /><ReedText tone="secondary">Loading profile.</ReedText></View>
       : data?.trainingProfile.onboarding ? <ProfileFacts profileData={data} onOpen={open} /> : <ReedText tone="secondary">Your training profile is unavailable. Close this sheet and try again.</ReedText>}
     <View style={{ marginTop: theme.spacing.sm }}>
+      <ProfileRow title="Map" icon="compass-outline" detail={proposals ? `${proposals} focus ${proposals === 1 ? 'shift' : 'shifts'} to review` : 'Your goals and training priorities'} onPress={openGoals} />
       <ProfileRow title="How Reed coaches you" icon="megaphone-outline" detail="Push, language, depth, warmth, check-ins" onPress={() => open('coaching')} />
       <ProfileRow title="What Reed knows" icon="bookmark-outline" detail="His picture of you, his notes, and what used to be true" onPress={() => open('memory')} />
       <ProfileRow title="Preferences" icon="options-outline" detail={`${reedAccentPalettes[accentChoice === 'automatic' ? automaticAccent : accentChoice].label} · Coach updates`} onPress={() => open('preferences')} />

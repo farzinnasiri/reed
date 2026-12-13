@@ -139,7 +139,7 @@ export const GREETING_COPY = {
     faces: ['wink', 'relieved'],
     headers: [
       { text: 'Weekend warrior mode', face: ['wink', 'ready'], emoji: '💪' },
-      { text: 'Weekend warrior it is', face: 'wink' },
+      { text: 'Hey{, name}', face: 'wink' },
       { text: 'No alarm clock today?', face: 'sleepy', hours: [5, 12] },
       { text: 'Slow Saturday', face: 'relieved', emoji: '☕', days: [6] },
       { text: 'Sunday{, name}', face: 'relieved', days: [0] },
@@ -147,7 +147,7 @@ export const GREETING_COPY = {
     subs: [
       'Whatever you do today counts double. Not officially, but spiritually.',
       'Training, a long walk, or the couch. All valid.',
-      "What's the damage this time?",
+      "What would feel good to do today?",
       'Nowhere to be, so nothing to rush.',
     ],
   },

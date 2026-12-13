@@ -139,6 +139,15 @@ test('week information waits for the week, and the greeting still works without 
   assert.ok(seeds.some(seed => pickGreeting(quiet, seed).subheader?.startsWith('Nothing logged yet this week')));
 });
 
+test('the opening asks one question at most and leaves the weekly count in the Pulse', () => {
+  const weekend: GreetingContext = { ...quiet, weekday: 0, week: week(['none', 'done', 'none', 'none', 'none', 'none', 'today'], 3) };
+  for (const seed of seeds) {
+    const { header, subheader } = pickGreeting(weekend, seed);
+    assert.ok(!header.includes('?') || !subheader?.includes('?'), `${header} ${subheader}`);
+    assert.ok(!subheader?.includes('1 of 3'));
+  }
+});
+
 test('every greeting comes with a real face that fits it', () => {
   const known = new Set<string>(MASCOT_EXPRESSIONS);
   for (const lines of Object.values(GREETING_COPY) as Lines[]) {

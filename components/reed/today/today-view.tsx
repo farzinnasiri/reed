@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import { ReedText } from '@/components/ui/reed-text';
-import { reedHomeMascotMetrics } from '@/design/system';
+import { reedHomeMascotMetrics, reedHomeUtilityMetrics } from '@/design/system';
 import { getTapScaleStyle } from '@/design/motion';
 import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 import { useReedTheme } from '@/design/provider';
@@ -37,35 +40,32 @@ type TodayViewProps = {
   note: ReedMessage | null;
   followUp?: ReedMessage | null;
   quietRecording?: boolean;
-  onDiscuss?: () => void;
+  onOpenSession: (sessionId: string) => void;
   onAsk: (label: string) => void;
   canSuggest?: boolean;
-  /** Opens the chat, where a long coach note can be read in full. */
-  onReadNote?: () => void;
+  onHistory?: () => void;
   activity: { activeSession: boolean; hasTrainingHistory: boolean; timeZone?: string };
   /** Called once with the face the greeting calls for, so Reed can wear it. Keep it stable. */
   onGreetingFace?: (expression: MascotExpression) => void;
 };
 
-/**
- * Today mode: Reed as the hero. The unseen coach note (with its session summary when it has one),
- * or a deterministic greeting with the starter questions as chips. No history and no model call.
- * The mascot itself is not here: the hero slot only reserves its place.
- */
+// The opening is a preview of Reed's latest unanswered note or a local greeting.
+// The slot reserves space for the same mascot that follows the conversation.
 export function TodayView({
   layout,
   displayName,
   note,
   followUp,
   quietRecording,
-  onDiscuss,
+  onOpenSession,
   onAsk,
-  canSuggest = true,
+  canSuggest = false,
   activity,
   onGreetingFace,
-  onReadNote,
+  onHistory,
 }: TodayViewProps) {
-  const { bottomInset, onHeroLayout, scrollY, topInset } = layout;
+  const { bottomInset, onHeroLayout, scrollY } = layout;
+  const topInset = layout.topInset + (onHistory ? reedHomeUtilityMetrics.target : 0);
   const { theme } = useReedTheme();
   const now = useFiveMinuteNow();
   const [seed] = useState(() => Math.floor(Math.random() * 4294967296));
@@ -95,16 +95,19 @@ export function TodayView({
   }, [heroLayout, onHeroLayout, topInset]);
 
   const { cards, dismiss } = useTodayCards();
-  // A coach note brings its own widget (or its session); older notes only link the session.
-  const session = (note ?? followUp)?.relatedSession;
-  const noteWidget = note?.widget
-    ?? (session ? { kind: 'session_summary' as const, sessionId: session.sessionId as Id<'liveSessions'> } : null);
+  const sessionId = note?.widget?.kind === 'session_summary'
+    ? note.widget.sessionId : (note ?? followUp)?.relatedSession?.sessionId;
+  // Resolve the live title so renaming or deleting a session also updates the opening.
+  const timeline = useQuery(api.liveSessions.getEndedTimeline, sessionId ? { sessionId: sessionId as Id<'liveSessions'> } : 'skip');
+  const sessionTitle = timeline?.presentation.title;
+  const noteWidget = note?.widget?.kind === 'session_summary' ? null : note?.widget;
+  const checkingIn = Boolean(followUp && timeline !== null);
   // An actual note gets the whole stage. The weight log remains available in Progress.
-  const visibleCards = note || followUp ? [] : cards.slice(0, 1);
+  const visibleCards = note || checkingIn ? [] : cards.slice(0, 1);
   const populatedSize = viewport.height < reedHomeMascotMetrics.compactHeight ? mascotSizes.heroSmall : mascotSizes.hero;
   const room = Math.max(0, Math.min(1, (viewport.width - reedHomeMascotMetrics.minWidth) / (reedHomeMascotMetrics.fullWidth - reedHomeMascotMetrics.minWidth)));
   const quietScale = viewport.height < reedHomeMascotMetrics.compactHeight ? 1 : 1 + (reedHomeMascotMetrics.quietScale - 1) * room;
-  const heroSize = !note && !followUp && expandedWidget === null && !visibleCards.length
+  const heroSize = !note && !checkingIn && expandedWidget === null && !visibleCards.length
     ? Math.round(mascotSizes.hero * quietScale) : populatedSize;
   const firstName = displayName.trim().split(/\s+/)[0];
   const name = firstName && firstName !== 'there' ? firstName : null;
@@ -113,83 +116,112 @@ export function TodayView({
     [activity.activeSession, clock.weekday, hour, name, pulse?.week],
   );
   // Offset so the greeting's draws are independent of the starter chips' draws from the same seed.
-  const greeting = useGreeting(greetingContext, seed ^ 0x5bd1e995, !note && !followUp);
+  const greeting = useGreeting(greetingContext, seed ^ 0x5bd1e995, !note && !checkingIn);
   useEffect(() => {
-    if (!note && !followUp && greeting && greeting.expression !== 'idle') onGreetingFace?.(greeting.expression);
-  }, [followUp, greeting, note, onGreetingFace]);
+    if (!note && !checkingIn && greeting && greeting.expression !== 'idle') onGreetingFace?.(greeting.expression);
+  }, [checkingIn, greeting, note, onGreetingFace]);
   const content = useMemo(() => {
     if (note) {
       const { body, headline } = splitCoachNote(note.text);
       return { body, title: headline ?? daypartTitle(name, hour) };
     }
-    if (followUp) return { title: 'About yesterday', body: 'What would you change if you did that session again?' };
+    if (checkingIn) return { title: '', body: 'Thinking back to yesterday, what would you change next time?' };
     return greeting ? { body: greeting.subheader, title: greeting.emoji ? `${greeting.header} ${greeting.emoji}` : greeting.header } : null;
-  }, [followUp, greeting, hour, name, note]);
-  // Sum authored layout offsets in the scroll content. Window measurements sample the animated
-  // presentation position during keyboard collapse and feed that movement back into the mascot.
+  }, [checkingIn, greeting, hour, name, note]);
+  // Offer starters only when the user has focused an empty composer.
   const suggestions = useMemo(() => selectHomeSuggestions({ hour, weekday: clock.weekday, activeSession: activity.activeSession, trainedToday: pulse?.week.days[(clock.weekday + 6) % 7] === 'done', activeDays: pulse?.week.count ?? 0, targetDays: pulse?.week.target ?? null, hasTrainingHistory: activity.hasTrainingHistory || (pulse?.week.count ?? 0) > 0, hasGoal: !!pulse?.nearestGoal }, seed), [activity.activeSession, activity.hasTrainingHistory, clock.weekday, hour, pulse, seed]);
   // Only offer answers Reed actually asked for under a note. Never send a hidden prompt.
   const chips = note
     ? (note.replies ?? []).slice(0, MAX_CHIPS).map(label => ({ id: label, label, icon: undefined }))
-    : followUp ? [] : suggestions.slice(0, MAX_CHIPS);
+    : checkingIn ? [] : suggestions.slice(0, MAX_CHIPS);
   const disclosure = (key: string) => ({ expanded: expandedWidget === key, onChange: (open: boolean) => setExpandedWidget(open ? key : null) });
 
   return (
-    <Animated.ScrollView
-      style={{ marginTop: topInset }}
-      contentContainerStyle={[
-        columnStyles.column,
-        styles.content,
-        { paddingBottom: bottomInset, paddingHorizontal: theme.spacing.gutter },
-      ]}
-      keyboardShouldPersistTaps="handled"
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.stack}>
-        <Animated.View onLayout={e => measure('area', e.nativeEvent.layout.height)} style={[styles.heroArea, { paddingVertical: theme.spacing.xl }]}>
-          <View onLayout={e => measure('content', e.nativeEvent.layout.height)} style={styles.heroContent}>
-            <View
-              collapsable={false}
-              onLayout={e => measure('size', e.nativeEvent.layout.height)}
-              style={{ alignSelf: 'center', height: heroSize, width: heroSize }}
-            />
+    <>
+      {onHistory ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onHistory}
+          style={({ pressed }) => [styles.link, { marginTop: layout.topInset, gap: theme.spacing.xs }, getTapScaleStyle(pressed)]}
+        >
+          <Ionicons name="chevron-up" size={reedHomeUtilityMetrics.icon} color={String(theme.colors.inkMuted)} />
+          <ReedText variant="caption" tone="muted">Earlier messages</ReedText>
+        </Pressable>
+      ) : null}
+      <Animated.ScrollView
+        style={{ marginTop: onHistory ? 0 : layout.topInset }}
+        contentContainerStyle={[
+          columnStyles.column,
+          styles.content,
+          { paddingBottom: bottomInset, paddingHorizontal: theme.spacing.gutter },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.stack}>
+          <Animated.View onLayout={e => measure('area', e.nativeEvent.layout.height)} style={[styles.heroArea, { paddingVertical: theme.spacing.xl }]}>
+            <View onLayout={e => measure('content', e.nativeEvent.layout.height)} style={styles.heroContent}>
+              <View
+                collapsable={false}
+                onLayout={e => measure('size', e.nativeEvent.layout.height)}
+                style={{ alignSelf: 'center', height: heroSize, width: heroSize }}
+              />
 
-            {content ? <HeroText body={content.body} title={content.title} markdown={Boolean(note)} onReadMore={onReadNote} /> : null}
-          </View>
-        </Animated.View>
-
-        <Animated.View style={styles.actions}>
-          {noteWidget ? (
-            <View>
-              <ReedWidgetView compactSession related={session ?? null} widget={noteWidget} disclosure={noteWidget.kind === 'session_summary' ? undefined : disclosure('note')} />
+              {checkingIn && sessionTitle && sessionId ? (
+                <SessionLink title={sessionTitle} onPress={() => onOpenSession(sessionId)} headline />
+              ) : null}
+              {content ? <HeroText body={content.body} title={content.title} markdown={Boolean(note)} onReadMore={onHistory} /> : null}
+              {note && sessionTitle && sessionId && !noteWidget ? (
+                <SessionLink title={sessionTitle} onPress={() => onOpenSession(sessionId)} />
+              ) : null}
             </View>
-          ) : null}
-          {visibleCards.map(card => (
-            <View key={card.kind}>
-              <TodayCardView card={card} onDismiss={() => dismiss(card.kind)} disclosure={disclosure(card.kind)} />
-            </View>
-          ))}
+          </Animated.View>
 
-          {quietRecording ? <ReedText style={styles.centered} variant="caption" tone="secondary">No sound detected</ReedText> : null}
-          {canSuggest && onDiscuss && noteWidget?.kind === 'session_summary' && !chips.length ? (
-            <ReplyChip preview grid label="Talk about this session" icon="chatbubble-outline" onPress={onDiscuss} />
-          ) : null}
-          {canSuggest && chips.length > 0 ? <View style={styles.chips}>
-            {chips.map((chip) => (
-              <View key={chip.id} style={styles.chipCell}><ReplyChip
-                preview
-                grid
-                icon={chip.icon}
-                label={chip.label}
-                onPress={() => onAsk(chip.label)}
-              /></View>
+          <Animated.View style={styles.actions}>
+            {noteWidget ? (
+              <View>
+                <ReedWidgetView related={note?.relatedSession} widget={noteWidget} disclosure={disclosure('note')} />
+              </View>
+            ) : null}
+            {visibleCards.map(card => (
+              <View key={card.kind}>
+                <TodayCardView card={card} onDismiss={() => dismiss(card.kind)} disclosure={disclosure(card.kind)} />
+              </View>
             ))}
-          </View> : null}
-        </Animated.View>
-      </View>
-    </Animated.ScrollView>
+
+            {quietRecording ? <ReedText style={styles.centered} variant="caption" tone="secondary">No sound detected</ReedText> : null}
+            {canSuggest && chips.length > 0 ? <View style={styles.chips}>
+              {chips.map((chip) => (
+                <View key={chip.id} style={styles.chipCell}><ReplyChip
+                  preview
+                  grid
+                  icon={chip.icon}
+                  label={chip.label}
+                  onPress={() => onAsk(chip.label)}
+                /></View>
+              ))}
+            </View> : null}
+          </Animated.View>
+        </View>
+      </Animated.ScrollView>
+    </>
+  );
+}
+
+function SessionLink({ title, onPress, headline = false }: { title: string; onPress: () => void; headline?: boolean }) {
+  const { theme } = useReedTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open session, ${title}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.link, { gap: theme.spacing.xs }, getTapScaleStyle(pressed)]}
+    >
+      <ReedText style={[styles.centered, { flexShrink: 1 }]} numberOfLines={2} variant={headline ? 'display' : 'bodyStrong'} tone={headline ? 'default' : 'secondary'}>{title}</ReedText>
+      <Ionicons name="chevron-forward" size={reedHomeUtilityMetrics.icon} color={String(theme.colors.inkSecondary)} />
+    </Pressable>
   );
 }
 
@@ -201,9 +233,7 @@ function HeroText({ body, title, markdown, onReadMore }: { body: string | null; 
   const preview = body && markdown ? previewBlocks(body, NOTE_PREVIEW_CHARACTERS) : null;
   return (
     <>
-      <Animated.View style={{ gap: theme.spacing.xs }}>
-        {title ? <ReedText style={styles.centered} variant="display">{title.replace(/\*\*/g, '')}</ReedText> : null}
-      </Animated.View>
+      {title ? <ReedText style={styles.centered} variant="display">{title.replace(/\*\*/g, '')}</ReedText> : null}
       {body ? <Animated.View style={[styles.body, { gap: theme.spacing.sm }]}>
         {preview ? <MarkdownText align="center" blocks={preview.blocks} /> : <ReedText style={styles.centered} tone="secondary" variant="voice">{body}</ReedText>}
         {preview?.cut && onReadMore ? (
@@ -219,6 +249,12 @@ function HeroText({ body, title, markdown, onReadMore }: { body: string | null; 
 const styles = StyleSheet.create({
   body: {
     paddingHorizontal: 10,
+  },
+  link: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    flexDirection: 'row',
+    minHeight: reedHomeUtilityMetrics.target,
   },
   readMore: {
     alignSelf: 'center',

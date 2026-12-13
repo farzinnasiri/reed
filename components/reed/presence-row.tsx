@@ -48,7 +48,7 @@ export function PresenceRow({
   aside: boolean;
   reading: boolean;
   onLatest: () => void;
-  onReturn?: () => void;
+  onReturn?: { label: string; press: () => void };
   placement?: "home" | "sheet";
 }) {
   const { theme } = useReedTheme();
@@ -204,9 +204,9 @@ export function PresenceRow({
           <PendingStatus text={hint} />
         </View>
       ) : onReturn ? (
-        <Pressable accessibilityRole="button" onPress={onReturn} style={[styles.latest, { gap: theme.spacing.xxs, minHeight: 44 }]}>
+        <Pressable accessibilityRole="button" onPress={onReturn.press} style={[styles.latest, { gap: theme.spacing.xxs, minHeight: 44 }]}>
           <Ionicons name="chevron-back" size={16} color={String(theme.colors.accentInk)} />
-          <ReedText variant="bodyStrong" tone="accent">Back to Progress</ReedText>
+          <ReedText variant="bodyStrong" tone="accent">{onReturn.label}</ReedText>
         </Pressable>
       ) : null}
     </View>

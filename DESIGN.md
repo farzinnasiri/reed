@@ -333,22 +333,22 @@ Nothing in today's Progress view is dropped. Sections are `card` radius on `surf
 
 **Live state** (a workout session is open): the strip turns `accent-soft` with a 1px `accent` 35% ring and shows a live dot, the session name, elapsed time, date and current exercise ("Bench · set 3") in one horizontal row. Tapping it returns to the session. The expanded Progress view is not reachable in this state.
 
-### Thread: two modes
+### One conversation
 
-**Today mode** (Reed is the hero):
+**Opening**
 
-A two-way Today / Chat switch lives under the Pulse. Use the iOS segmented picker when available and Reed's segmented control elsewhere. The compass opens Map. Both views share the same dock and one measured mascot. Keep a single reversible handoff and reveal the content together. Reduce Motion crossfades at the two endpoints.
+Reed and his question get the first glance. The composer is the way to answer. Keep the same editor and one measured mascot throughout. Map lives in You. A dot on You signals a focus shift to review.
 
-- Give the hero, greeting and supporting line their own flexible area, centred in the space above the cards. Keep widgets and centred chips anchored just above the dock. This moves the greeting into the upper-middle space on quiet days instead of crowding the composer. The hero area has at least `xl` vertical padding; taller content scrolls under the Pulse rather than overlapping. Use a coach note's first sentence as the headline only when it is at most 40 characters; otherwise use the time-of-day greeting and keep the whole note in the body.
-- Centred hero mascot (112 on training days and app open, 100 for other moments) with its own small halo.
-- `display` greeting: Reed's one-line decision or headline.
-- Show one or two centred lines of `voice` only for an actual coach note. The default greeting has no weekly-progress sentence or empty body placeholder; counts already live in the Pulse. The date also lives in the Pulse, without a Today prefix. Dates on previous measurements explicitly describe those measurements.
-- Give the newest unanswered note one widget and up to two short answers. If the last turn is yesterday’s session note, use the session title, date, duration and recorded measurements to ask a follow-up. Tap the card for the log or choose Talk about this session to quote the note. With no note, show at most one applicable card and two contextual starters.
+- Centre Reed, the greeting and the supporting line together in the flexible area above the dock. Give the group at least `xl` vertical padding and let taller content scroll. A quiet Earlier messages link below the Pulse appears only when there is history.
+- Use a short first sentence (up to 40 characters) for the `display` headline. Otherwise keep the note together under a time-of-day greeting. Read the rest reveals the complete message in the thread.
+- Open the workout from its live title. Use it as the headline for yesterday’s check-in or a subdued text link below a new note. Keep the full summary in history. A deleted session leaves no link.
+- A note may carry an interactive widget. With no note, show at most one timely logging prompt. Up to two suggested answers or starters appear only after focusing an empty composer.
 - The starter catalog covers planning, recovery, reflection, check-ins and technique. A small seeded weighted selector uses time of day, week activity, an open session and an active goal. Ineligible choices never enter the draw; the two choices cover different intents. Keep the random seed stable for the Today visit, so background refreshes do not shuffle buttons. Selection uses already-loaded facts and needs no model call or persisted preference.
 - A starter puts its visible text into a recovered, empty draft. Photos, existing text, a quote, a reference or a voice job protect the draft. Generated forms and probes keep their explicit submit action and send their own answer alone.
 
-**Chat mode** (Reed is in the corner):
-- Open Chat with the switch, a draft shortcut or a send. Preserve the mounted thread and its reading position across switches. The switch never sends, clears a draft or starts a chapter.
+**Conversation**
+
+- Earlier messages reveals the mounted conversation without sending or clearing anything. Back to Today returns to the opening while browsing. A send continues the conversation and retires the shortcut. Use the same handoff in both directions. Reduce Motion crossfades.
 - Messages are bottom-anchored. Reed's replies are plain `voice` text at full width with **no avatar, name or bubble**. User messages are `user-bubble`, right-aligned, max 80% width.
 - Day dividers carry time. One 44px message action opens reactions, reply, copy and flag. A thinking prelude exists only while its turn is pending. Thread items are 14px apart, with 12px within a turn.
 - Open at the latest message. Keep the visible row anchored while older pages and their live widgets load, and keep chat mode while reading history. Text scrolls through a gradual fade above the composer and behind the presence row, with no hard viewport edge there.
@@ -365,7 +365,7 @@ Chat mode only. One 96px mascot sits above the dock. The derived presence state 
 
 ### The dock
 
-- **Session button** (56px circle, `accent`, barbell icon): opens a sheet with “Start a workout” and “Sessions.” The first opens an empty session (`intent: start`); the second opens the session list. While a session is open the button becomes a pill with a live dot and “Resume,” and the first sheet option becomes “Resume workout.” Navigate after the sheet dismisses.
+- **Session button** (56px circle, `surface`, secondary barbell icon): opens a sheet with “Start a workout” and “Sessions.” The first opens an empty session (`intent: start`); the second opens the session list. While a session is open the button becomes an `accent` pill with a live dot and “Resume,” and the first sheet option becomes “Resume workout.” Navigate after the sheet dismisses.
 - **Composer** (56px pill, `surface`): `+` on the left, placeholder "Talk to Reed", mic in a 40px `surface-raised` circle on the right. The `+` menu holds **Quick log** (opens the existing quick-log sheet) and the existing attachment actions (camera, library, files).
 - While the keyboard is open, the dock rides the keyboard and the presence row stays above it.
 
@@ -407,7 +407,7 @@ Common anatomy: `card` on `surface`, radius 26, padding 16/18/18. Optional **ori
 
 **Rules:**
 - Today widgets use `ExpandableWidget`: one continuous surface that grows from a full-width summary row at least 72px tall into its controls. The row has a 32px icon, a `bodyStrong` label, `caption` detail and a trailing 20px chevron. Keep the icon and label anchored; crossfade contextual detail and rotate the same chevron as it opens. Expanded children inherit the surface through `WidgetCardEmbeddedContext`, with no second card or gap. Use `md` horizontal padding/gaps and `sm` vertical padding on `surface` with `lg` radius. Direct actions can sit beside it. `WidgetDisclosure` controls expansion; only one Today widget opens at a time. Use built-in Reanimated transitions with `reedMotion.widgets.easing` (ease-out) to reveal the measured content height with clipping and opacity over `reedMotion.widgets.revealMs` (220ms), with `contentY` (8px) travel and `chevronDegrees` (−90°); text and icons retain their natural dimensions. Never apply scaling layout transitions to its ancestors. Reduce Motion settles immediately. Collapsed content remains mounted but hidden from touch and accessibility (inert on web), preserving unsaved drafts. Summaries toggle expansion; they do not silently save or dismiss a widget for the day. Chat-attached widgets keep their existing presentation.
-- Weigh-in remains available all day in Today, independent of proactive reminder timing or dismissal. It starts collapsed as Log weight, with the previous value and measurement date underneath, or Add your first weigh-in when there is no measurement. Expanded, the same header shows today's date and the controls show a separate Previous value + measurement date. Successful Save collapses to Weight logged, with the logged value + Today underneath and a checkmark; retain this compact confirmation for today's measurement. Quick log follows the same disclosure anatomy. `reedWidgetMetrics` defines the summary target and icon sizes.
+- Weigh-in remains available in Progress throughout the day. The opening can offer it as a morning reminder. It starts collapsed as Log weight, with the previous value and measurement date underneath, or Add your first weigh-in when there is no measurement. Expanded, the same header shows today's date and the controls show a separate Previous value + measurement date. Successful Save collapses to Weight logged, with the logged value + Today underneath and a checkmark; retain this compact confirmation for today's measurement. Quick log follows the same disclosure anatomy. `reedWidgetMetrics` defines the summary target and icon sizes.
 - At most two widgets per today moment, and one per chat reply.
 - A widget shows live data from queries, not snapshots. It must render correctly if opened a week later.
 - Proactive prompts leave when their condition is satisfied (you logged something). Today's saved weight retains a compact confirmation. Existing explicit daily-dismiss markers remain local to the device; collapsing a widget never creates one.
@@ -515,7 +515,7 @@ Timings: `micro` 100, `standard` 180, `mode` 240 are unchanged. The ambient toke
 
 ### Choreography
 
-1. **Mascot glide (today → chat).** On the user's first send: the persistent mascot animates `translateX/Y` and `scale` from the hero anchor to the corner anchor with `morph`. Today rises 24px and fades over 240ms; the thread starts its 220ms fade after 120ms. The new user bubble enters with the shared message entrance. The expression switches to `thinking` at the start of the glide. Anchors are measured with `onLayout`; the mascot lives in an absolutely positioned layer in the home surface, not inside the list. There is no reverse glide: today mode only appears on a fresh open or a new moment, where it renders already settled.
+1. **Mascot glide (today → chat).** On the user's first send: the persistent mascot animates `translateX/Y` and `scale` from the hero anchor to the corner anchor with `morph`. Today rises 24px and fades over 240ms; the thread starts its 220ms fade after 120ms. The new user bubble enters with the shared message entrance. The expression switches to `thinking` at the start of the glide. Anchors are measured with `onLayout`; the mascot lives in an absolutely positioned layer in the home surface, not inside the list. Back to Today reverses the glide after browsing history.
 2. **Pulse expand/collapse.** One animated container. On open: the strip's mini content fades out (120ms); the container animates `top/left/right/height/borderRadius/backgroundColor` with `morph`; the full content fades in and moves `-14 → 0` after a 120ms delay; the stage recedes (scale 0.955, opacity 0.55) and the scrim fades in. Close reverses it. Pulling down on the strip drives the same progress value with the finger (Gesture Handler `Pan`), with rubber-banding past the end; release snaps by velocity and position.
 3. **Sheet open/close.** The sheet primitive with `sheet`; the stage recedes as above.
 4. **Messages and widgets.** Whole-message entrances and widget entrances follow Send and receive above. History never animates. Home suggestions appear together.

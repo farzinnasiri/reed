@@ -147,7 +147,10 @@ export function pickGreeting(context: GreetingContext, seed: number, recent: Rec
       .flatMap(situation => GREETING_COPY[situation.id].subs.map(text => ({ text, weight: 1 })))
     : [];
   const subs = [...own, ...borrowed.filter(item => !own.some(candidate => candidate.text === item.text))]
-    .filter(item => render(item.text, vars, useName) !== null);
+    .filter(item => {
+      const line = render(item.text, vars, useName);
+      return line !== null && !(header.text.includes('?') && line.includes('?'));
+    });
   const sub = rolls.sub < SUBHEADER_CHANCE && subs.length > 0
     ? draw(subs, item => item.weight * recentWeight(recent.subs, item.text), random).text
     : null;
@@ -212,14 +215,11 @@ function buildVars(context: GreetingContext): Vars {
   };
 }
 
+// The Pulse already gives the count. Only call out a milestone.
 function describeWeek(count: number, target: number | null) {
-  if (target !== null && count >= target) return `You have reached your goal of ${formatDays(target)} this week.`;
-  if (count === 0) return target !== null ? `Nothing logged yet this week. Your goal is ${formatDays(target)}.` : 'Nothing logged yet this week.';
-  return target !== null ? `${count} of ${formatDays(target)} so far this week.` : `${formatDays(count)} so far this week.`;
-}
-
-function formatDays(count: number) {
-  return `${count} active ${count === 1 ? 'day' : 'days'}`;
+  if (target !== null && count >= target) return 'You hit your goal this week.';
+  if (count === 0) return 'Nothing logged yet this week.';
+  return null;
 }
 
 /** Fills a template, or returns null when a placeholder it needs has no value. */

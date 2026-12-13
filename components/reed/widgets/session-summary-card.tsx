@@ -4,7 +4,6 @@ import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import type { Id } from '@/convex/_generated/dataModel';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ExerciseImage } from '@/components/workout/exercise-image';
 import { sessionFigures } from './session-figures';
 import { ReedText } from '@/components/ui/reed-text';
 import { getTapScaleStyle } from '@/design/motion';
@@ -19,7 +18,6 @@ type SessionSummaryCardProps = {
   /** Dates and length of the session, when the message carries them. */
   related: ReedRelatedSession | null;
   sessionId: string;
-  compact?: boolean;
 };
 
 /**
@@ -27,7 +25,7 @@ type SessionSummaryCardProps = {
  * badge. It reads the session's insights live, so it is right whenever it is opened. Tapping it
  * opens the session where it already lives.
  */
-export function SessionSummaryCard({ onOpen, related, sessionId, compact }: SessionSummaryCardProps) {
+export function SessionSummaryCard({ onOpen, related, sessionId }: SessionSummaryCardProps) {
   const { theme } = useReedTheme();
   const insights = useQuery(api.liveSessionInsights.getForSession, { sessionId: sessionId as Id<'liveSessions'> });
   const timeline = useQuery(api.liveSessions.getEndedTimeline, { sessionId: sessionId as Id<'liveSessions'> });
@@ -46,8 +44,7 @@ export function SessionSummaryCard({ onOpen, related, sessionId, compact }: Sess
   const source = related ?? timeline;
   const meta = `${formatMessageDate(source.startedAt)} · ${Math.max(1, Math.round(sessionDurationSeconds(source, source.endedAt) / 60))} min`;
   const figures = sessionFigures(timeline.timeline, summary.output.completedSets, reps, summary.output.totalLoadKg);
-  const cover = timeline.timeline.find(row => row.sets.length && row.imageUrl)?.imageUrl;
-  const title = compact || exercises.length !== 1 ? timeline.presentation.title : 'Session';
+  const title = exercises.length !== 1 ? timeline.presentation.title : 'Session';
 
   return (
     <Pressable
@@ -57,7 +54,6 @@ export function SessionSummaryCard({ onOpen, related, sessionId, compact }: Sess
       style={({ pressed }) => [styles.card, { backgroundColor: theme.colors.surface, borderRadius: theme.radii.card }, getTapScaleStyle(pressed)]}
     >
       <View style={styles.header}>
-        {compact && cover ? <ExerciseImage imageUrl={cover} /> : null}
         <View style={styles.exerciseName}>
           <ReedText variant="headline" numberOfLines={2}>{title}</ReedText>
           <ReedText tone="muted" variant="caption">{meta}</ReedText>
@@ -65,11 +61,11 @@ export function SessionSummaryCard({ onOpen, related, sessionId, compact }: Sess
         <Ionicons name="chevron-forward" size={18} color={String(theme.colors.inkSecondary)} />
       </View>
 
-      {figures.length > 0 ? <View style={[styles.stats, { borderBottomColor: theme.colors.line }, compact && { borderBottomWidth: 0, paddingBottom: 0 }]}>
+      {figures.length > 0 ? <View style={[styles.stats, { borderBottomColor: theme.colors.line }]}>
         {figures.map(stat => <Stat key={stat.label} label={stat.label} value={stat.value.toLocaleString('en')} />)}
       </View> : null}
 
-      {!compact && exercises.map(entry => (
+      {exercises.map(entry => (
         <View key={entry.id} style={styles.exerciseRow}>
           <ReedText numberOfLines={1} style={styles.exerciseName}>{entry.exerciseName}</ReedText>
           {prExercises.has(entry.exerciseName) ? (

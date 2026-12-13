@@ -413,8 +413,15 @@ test('home mode waits for storage, latches initial history, and returns to today
   await act(async () => root.render(createElement(Home)));
   assert.equal(home.mode, 'today');
   assert.equal(home.note?.id, 'old-note');
+  await act(async () => home.openHistory());
+  assert.equal(home.mode, 'chat');
+  await act(async () => home.returnToOpening!());
+  assert.equal(home.mode, 'today');
+  assert.equal(home.note?.id, 'old-note', 'browsing history preserves the opening');
   messages.push({ ...messages[0], id: 'answered', role: 'user', isCoachNote: false, createdAt: 12 });
   await act(async () => root.render(createElement(Home)));
+  assert.equal(home.mode, 'chat', 'a response elsewhere also reveals the ongoing exchange');
+  assert.equal(home.returnToOpening, undefined);
   assert.equal(home.note, null, 'do not keep offering answers once the user has replied');
   assert.equal(home.followUp, null);
   await act(async () => root.unmount());

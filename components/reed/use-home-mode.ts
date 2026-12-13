@@ -10,13 +10,13 @@ import { useFiveMinuteNow } from '@/components/home/use-five-minute-now';
 
 const LAST_SEEN_COACH_NOTE_KEY = 'reed:home:last-seen-coach-note:v1';
 
-type HomeMode = 'chat' | 'today';
+type HomeMode = 'chat' | 'today' | 'history';
 
 /**
- * Which middle home opens in (plan decision 2.4). Today mode when Reed has a coach note you have
+ * Home opens with Reed when he has a coach note you have
  * not seen, or when the conversation has gone cold (more than an hour since the last message,
  * using the server chapter rule); otherwise chat, resumed at the bottom. The mode is decided once
- * the data is in. The switch can always change it. A new
+ * the data is in. Sending or opening history reveals the thread. A new
  * coach note or cold conversation on returning home or foregrounding starts Today (a newer note
  * replaces the one Today already shows). The "seen" marker is the creation time of the newest
  * coach note shown while the app is in front, kept on this device.
@@ -92,13 +92,21 @@ export function useHomeMode({
     setSeenAt(latestNote.createdAt);
   }
 
+  // A look back is reversible until the user starts a new exchange. A send
+  // (including from another surface) must never leave a stale greeting over it.
   const enterChat = useCallback(() => setMode('chat'), []);
-  const enterToday = useCallback(() => setMode('today'), []);
+  const openHistory = useCallback(() => setMode('history'), []);
+  const returnToOpening = useCallback(() => setMode('today'), []);
 
   // Only surface a still-unanswered note. Yesterday's wording (e.g. “today”) is stale,
   // but a session that just ended is still a good reason to ask how it felt.
   const dayStart = getLocalDayBounds(now).startAt;
   const last = messages.at(-1);
+  const [lastId, setLastId] = useState(last?.id);
+  if (lastId !== last?.id) {
+    setLastId(last?.id);
+    if (mode && mode !== 'chat' && last && !last.isCoachNote) setMode('chat');
+  }
   const current = last && last === latestNote ? last : null;
   const note = current && current.createdAt >= dayStart ? current : null;
   const followUp = !note && current?.relatedSession && current.relatedSession.endedAt >= getLocalDayBounds(dayStart - 1).startAt
@@ -107,8 +115,9 @@ export function useHomeMode({
     dayStart,
     followUp,
     enterChat,
-    enterToday,
-    mode,
+    openHistory,
+    returnToOpening: mode === 'history' ? returnToOpening : undefined,
+    mode: mode === 'history' ? 'chat' as const : mode,
     note,
   };
 }

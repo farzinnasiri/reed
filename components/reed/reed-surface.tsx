@@ -34,7 +34,6 @@ import { ReedGlowField } from './presence/reed-glow-field';
 import { mascotSizes, type MascotExpression } from './mascot';
 import { greetingFaceStep } from './today/greeting';
 import { canStartHomeDraft } from './home-draft';
-import { HomeSwitch } from './home-switch';
 import { useHomeMode } from './use-home-mode';
 import { styles } from './reed.styles';
 import { ReedThread, type ReedThreadScroll } from './reed-thread';
@@ -169,8 +168,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     setHeroSlot(current => current?.centerY === centerY && current.size === size ? current : { centerY, size });
   }, []);
 
-  const switchTop = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
-  const topChromeHeight = switchTop + reedHomeUtilityMetrics.target;
+  const topChromeHeight = insets.top + theme.spacing.lg + PULSE_STRIP_HEIGHT + theme.spacing.xs;
   const hasReference = Boolean(quoteTarget || progressRef);
   const busyDraft = !canStartHomeDraft(composerDraftSeed.text, attachments.length, hasReference, speechState);
   const canStartDraft = () => canStartHomeDraft(sharedDraft.getSnapshot().text, attachments.length, hasReference, speechState);
@@ -179,7 +177,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
   if (progressRef && (!focused || quoteTarget)) setProgressRef(null);
   if (returnToProgress && (!focused || activeWorkout)) setReturnToProgress(false);
   const contentTopPadding = topChromeHeight + TOP_CHROME_FADE_HEIGHT;
-  const { enterChat, enterToday, mode, note: todayNote, followUp, dayStart } = useHomeMode({
+  const { enterChat, openHistory, returnToOpening, mode, note: todayNote, followUp, dayStart } = useHomeMode({
     isLoadingMessages: isLoadingInitialMessages || (!speechState.loaded && !speechState.storageError),
     messages: threadMessages,
     keepPlace,
@@ -260,8 +258,8 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     return () => clearTimeout(timeout);
   }, [voiceToastMessage]);
 
-  // Keep the existing thread mounted and positioned before revealing it. History navigation
-  // uses the same crossfade and mascot glide as sending, and returns through the reverse fade.
+  // Keep the thread positioned behind the opening. Reading earlier messages and
+  // sending the first reply share the same transition and the same mounted editor.
   const hasPlacedModeRef = useRef(false);
   useEffect(() => {
     if (mode === null) return;
@@ -451,6 +449,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
     : [];
   const suggestions = replyChips.slice(0, 3).map(reply => ({ id: reply, label: reply, prompt: reply }));
   const isTodayMode = mode === 'today';
+  const hasHistory = threadMessages.length > 0;
 
   return (
     <ReedWidgetActionsProvider value={widgetActions}>
@@ -485,29 +484,18 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
                 key={dayStart}
                 followUp={checkIn}
                 quietRecording={speechState.quiet}
-                onDiscuss={() => {
-                  const target = todayNote ?? checkIn;
-                  if (target && canStartDraft()) quoteChooser?.choose(target);
-                  enterChat();
-                  composerInputRef.current?.focus();
-                }}
-                layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight + theme.spacing.xs, scrollY: todayScrollY, onHeroLayout: handleHeroLayout }}
+                onOpenSession={openLinkedSession}
+                onHistory={hasHistory ? openHistory : undefined}
+                layout={{ bottomInset: dockClearance + todayKeyboardLift + theme.spacing.sm, topInset: topChromeHeight, scrollY: todayScrollY, onHeroLayout: handleHeroLayout }}
                 displayName={displayName}
                 note={todayNote}
                 onGreetingFace={isTodayMode && !busyDraft && !isComposerFocused && !reply ? showGreetingFace : undefined}
                 onAsk={reviewSuggestion}
-                canSuggest={!busyDraft && !reply}
-                onReadNote={() => { presence.touch(); enterChat(); }}
+                canSuggest={isTodayMode && isComposerFocused && !busyDraft && !reply}
                 activity={{ activeSession: activeWorkout !== null, hasTrainingHistory: threadMessages.some(message => !!message.relatedSession), timeZone: conversationPresence?.timeZone }}
               />
             </Animated.View>
           ) : null}
-
-          {mode ? <HomeSwitch top={switchTop} value={mode} onChange={next => {
-            presence.touch();
-            if (next === 'chat') enterChat();
-            else enterToday();
-          }} /> : null}
 
           <Animated.View style={[styles.threadBottomFade, threadStyle, presenceRowStyle]}>
             <LinearGradient
@@ -522,7 +510,9 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
               <PresenceRow
                 suggestions={suggestions}
                 onReply={reviewSuggestion}
-                onReturn={returnToProgress && !activeWorkout ? () => { Keyboard.dismiss(); setReopenProgress(true); } : undefined}
+                onReturn={returnToProgress && !activeWorkout
+                  ? { label: 'Back to Progress', press: () => { Keyboard.dismiss(); setReopenProgress(true); } }
+                  : returnToOpening && !reply ? { label: 'Back to Today', press: returnToOpening } : undefined}
                 hint={speechState.quiet ? 'No sound detected' : presence.hint}
                 aside={busyDraft || Boolean(reply) || presence.state === 'speaking'}
                 reading={isReadingHistory}
@@ -535,7 +525,7 @@ function ReedHome({ displayName, onPulseOpened, onYouOpened, openPulse, openYou 
             <PresenceMascot
               keyboardOpen={keyboardHeight > 0}
               editing={isComposerFocused || composerLayout.mode === 'recording'}
-              headerBottom={topChromeHeight}
+              headerBottom={topChromeHeight + (isTodayMode && hasHistory ? reedHomeUtilityMetrics.target : 0)}
               corner={cornerAnchor}
               state={presence.state}
               onTalk={() => { presence.touch(); composerInputRef.current?.focus(); }}

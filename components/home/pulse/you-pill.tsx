@@ -1,4 +1,7 @@
-import { Image, Pressable } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { useFiveMinuteNow } from '../use-five-minute-now';
 import { FloatingGlassBackdrop, useFloatingGlass } from '@/components/ui/floating-glass';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useUser } from '@clerk/expo';
@@ -13,10 +16,12 @@ export function YouPill({ onPress }: { onPress: () => void }) {
   const { theme } = useReedTheme();
   const { user } = useUser();
   const glass = useFloatingGlass();
+  const now = useFiveMinuteNow();
+  const hasProposal = (useQuery(api.journeys.getMap, { now })?.openProposals ?? 0) > 0;
 
   return (
     <Pressable
-      accessibilityHint="Opens body, goals, training setup, and settings."
+      accessibilityHint={hasProposal ? 'Your Map has a focus shift to review.' : 'Opens your Map, body, training setup and settings.'}
       accessibilityLabel="You"
       accessibilityRole="button"
       onPress={onPress}
@@ -39,6 +44,7 @@ export function YouPill({ onPress }: { onPress: () => void }) {
       ) : (
         <Ionicons name="person-outline" color={String(theme.colors.inkSecondary)} size={20} />
       )}
+      {hasProposal ? <View style={{ position: 'absolute', top: 7, right: 7, width: 7, height: 7, borderRadius: theme.radii.pill, backgroundColor: theme.colors.accent }} /> : null}
     </Pressable>
   );
 }
